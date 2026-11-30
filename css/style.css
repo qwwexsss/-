@@ -300,3 +300,9 @@ input[type=range]::-moz-range-track { height: 2px; background: var(--ink-3); } i
 #screens, #tabbar { transition: opacity .45s var(--ease), transform .55s var(--ease); }
 body.pl-open #screens { opacity: 0; transform: scale(.97); pointer-events: none; }
 body.pl-open #tabbar, body.pl-open #mini { opacity: 0; transform: translateY(36px); pointer-events: none; }
+
+.taste { display: flex; flex-direction: column; gap: 3px; padding: 14px 16px; margin-top: 18px; font-size: 13px; }
+.taste b { font-weight: 500; } .taste span { color: var(--ink); font-family: var(--font-pen); font-style: italic; font-size: 19px; line-height: 1.2; }
+.taste small { color: var(--ink-2); font-size: 11.5px; }
+.plat { display: flex; flex-wrap: wrap; gap: 8px; } .plat a { color: var(--ink); text-decoration: none; background: transparent; }
+.plat-note { margin-top: 10px; }

@@ -21,10 +21,11 @@ const defaults = {
   preamp: 0,
   volume: 1,
   rate: 1,
-  sources: { audius: true, itunes: true, jamendo: false, local: true },
+  sources: { audius: true, itunes: true, deezer: true, jamendo: false, local: true },
   jamendoKey: '',
   motion: true,
   fx: true,
+  wavePreviews: true,
   lastMood: null,
 };
 const saved = LS.get('settings', {});
@@ -51,6 +52,7 @@ export const lib = {
   dislikedTracks: new Set(LS.get('dtracks', [])),
   dislikedArtists: LS.get('dartists', {}),
   history: LS.get('history', []),
+  plays: LS.get('plays', []),   // что и сколько ты слушал — из этого строится «Моя волна»
 
   isLiked(id) { return this.likes.some((t) => t.id === id); },
   toggleLike(track) {
@@ -77,9 +79,19 @@ export const lib = {
     this.history = [slim(track), ...this.history.filter((t) => t.id !== track.id)].slice(0, 80);
     LS.set('history', this.history);
   },
+  recordPlay(t, secs) {
+    if (!t || secs < 3) return;
+    const dur = t.duration || 0;
+    const completed = dur ? secs >= Math.min(dur * 0.8, dur - 5) : secs > 120;
+    const skipped = !completed && secs < Math.min(30, dur ? dur * 0.35 : 30);
+    this.plays.unshift({ id: t.id, artist: t.artist, genre: t.genre || null, src: t.src, secs: Math.round(secs), completed, skipped, at: Date.now() });
+    this.plays = this.plays.slice(0, 400);
+    LS.set('plays', this.plays);
+    bus.emit('taste');
+  },
   clearAll() {
-    this.likes = []; this.dislikedTracks = new Set(); this.dislikedArtists = {}; this.history = [];
-    LS.set('likes', []); LS.set('dtracks', []); LS.set('dartists', {}); LS.set('history', []);
+    this.likes = []; this.dislikedTracks = new Set(); this.dislikedArtists = {}; this.history = []; this.plays = [];
+    LS.set('likes', []); LS.set('dtracks', []); LS.set('dartists', {}); LS.set('history', []); LS.set('plays', []);
     bus.emit('likes');
   },
 };
