@@ -1,6 +1,7 @@
 // Страница исполнителя: фото, популярные песни, похожие артисты, «Волна артиста».
 import { deezer } from './sources.js';
 import { $, esc, toast } from './util.js';
+import { isFollowing, toggleFollow } from './features.js';
 
 let stack = [];
 export async function openArtist(who, api) {
@@ -16,18 +17,19 @@ export async function openArtist(who, api) {
   const pic = a.picture_xl || a.picture_big || a.picture_medium || '';
   view.innerHTML = `<button class="btn" id="ar-back">${api.ic('back')}Назад</button>
     <div class="ar-head"><div class="ar-pic" style="background-image:url('${esc(pic)}')"></div><h1 class="pen">${esc(a.name)}</h1>${a.nb_fan ? `<small>${Number(a.nb_fan).toLocaleString('ru-RU')} слушателей на Deezer</small>` : ''}
-    <div class="pl-btns"><button class="btn accent" id="ar-play">${api.ic('play')}Слушать</button><button class="btn" id="ar-wave">${api.ic('wave')}Волна артиста</button></div></div>
+    <div class="pl-btns"><button class="btn accent" id="ar-play">${api.ic('play')}Слушать</button><button class="btn" id="ar-wave">${api.ic('wave')}Волна артиста</button><button class="btn ${isFollowing(a.id) ? 'accent' : ''}" id="ar-follow">${isFollowing(a.id) ? '✓ Подписан' : '+ Подписаться'}</button></div></div>
     <h3 class="cap sec-title">Популярные песни</h3><div id="ar-top"></div>
     ${albums.length ? `<h3 class="cap sec-title">Альбомы и синглы</h3><div class="ar-albums">${albums.map((al, i) => `<button class="ar-al" data-al="${i}"><i style="background-image:url('${esc(al.cover_medium || '')}')"></i><b>${esc(al.title)}</b><small>${esc((al.release_date || '').slice(0, 4))}${al.record_type ? ' · ' + ({ album: 'альбом', single: 'сингл', ep: 'EP' }[al.record_type] || al.record_type) : ''}</small></button>`).join('')}</div>` : ''}
     ${rel.length ? `<h3 class="cap sec-title">Похожие исполнители</h3><div class="ar-rel">${rel.map((r, i) => `<button class="ar-chip" data-i="${i}"><i style="background-image:url('${esc(r.picture_medium || '')}')"></i><span>${esc(r.name)}</span></button>`).join('')}</div>` : ''}`;
   $('#ar-back').onclick = () => closeArtist();
   if (top.length) api.renderTracks($('#ar-top'), top); else $('#ar-top').innerHTML = '<div class="empty">Песни не нашлись</div>';
   $('#ar-play').onclick = () => top.length && api.playList(top, 0);
+  $('#ar-follow').onclick = (e) => { const on = toggleFollow(a); e.currentTarget.classList.toggle('accent', on); e.currentTarget.textContent = on ? '✓ Подписан' : '+ Подписаться'; toast(on ? 'Новинки «' + a.name + '» появятся в «Моё» → «Новинки»' : 'Отписался'); };
   $('#ar-wave').onclick = () => { api.startWave('artist:' + a.name); toast('Волна по «' + a.name + '» собирается…'); };
   view.querySelector('.ar-albums')?.addEventListener('click', (e) => { const b = e.target.closest('.ar-al'); if (b) openAlbum(albums[+b.dataset.al], a, api); });
   view.querySelector('.ar-rel')?.addEventListener('click', (e) => { const b = e.target.closest('.ar-chip'); if (b) openArtist(rel[+b.dataset.i], api); });
 }
-async function openAlbum(al, artist, api) {
+export async function openAlbum(al, artist, api) {
   const view = $('#artist-view'); view.scrollTop = 0;
   view.innerHTML = `<button class="btn" id="al-back">${api.ic('back')}${esc(artist.name)}</button><div class="skel" style="height:200px;border-radius:24px"></div>`;
   $('#al-back').onclick = () => { stack.pop(); openArtist(artist, api); };

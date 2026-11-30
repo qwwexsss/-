@@ -97,7 +97,7 @@ export const lib = {
     const dur = t.duration || 0;
     const completed = dur ? secs >= Math.min(dur * 0.8, dur - 5) : secs > 120;
     const skipped = !completed && secs < Math.min(30, dur ? dur * 0.35 : 30);
-    this.plays.unshift({ id: t.id, artist: t.artist, genre: t.genre || null, src: t.src, secs: Math.round(secs), completed, skipped, at: Date.now() });
+    this.plays.unshift({ id: t.id, title: t.title, artist: t.artist, genre: t.genre || null, src: t.src, secs: Math.round(secs), completed, skipped, at: Date.now() });
     this.plays = this.plays.slice(0, 400);
     LS.set('plays', this.plays);
     bus.emit('taste');

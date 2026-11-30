@@ -4,6 +4,7 @@
 import { audius, deezer } from './sources.js';
 import { lib, settings } from './store.js';
 import { rand, shuffled } from './util.js';
+import { kidsOK } from './features.js';
 
 export const MOODS = [
   { id: 'my', name: 'Моя', queries: [], genres: ['Electronic', 'Pop', 'Hip-Hop/Rap'] },
@@ -129,7 +130,7 @@ export async function buildBatch(moodId, { exclude = new Set(), recentArtists = 
   const cyr = /[а-яё]/i;
 
   const score = (t) => {
-    if (!t || exclude.has(t.id) || lib.dislikedTracks.has(t.id)) return null;
+    if (!t || exclude.has(t.id) || lib.dislikedTracks.has(t.id) || !kidsOK(t)) return null;
     const len = t.preview ? t.fullDuration || 180 : t.duration;
     if (len < 45 || len > 900) return null;
     if (/podcast|spoken|audiobook|comedy/i.test(t.genre || '')) return null;

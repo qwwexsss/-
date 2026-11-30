@@ -668,3 +668,32 @@ body[data-orb="blob"] #orb { filter: blur(2.5px) saturate(1); }
 .best-card span { min-width: 0; } .best-card b { font-size: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .best-card em { flex: none; }
 body[data-theme="night"] #wallpaper { filter: blur(1.5px); transform: scale(1.02); }
+
+/* ═══════════════ План суда ═══════════════ */
+/* плеер: 3 инструмента + «Ещё» */
+#t-sleep, #t-full, #t-off { display: none !important; }
+#ed-btn-player { display: none; }
+/* тексты песен — легче читать */
+.lyr-body .ln { font-family: var(--font-ui); font-style: normal; font-weight: 600; font-size: clamp(22px, 6.6vw, 28px); letter-spacing: -.01em; line-height: 1.25; }
+.lyr-body.plain .ln { font-weight: 500; font-size: 20px; }
+/* «Моё»: заголовок с итогами, новинки */
+.lib-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lib-head .btn { padding: 9px 14px; font-size: 13px; }
+.rel-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.rel { display: flex; align-items: center; gap: 14px; text-align: left; padding: 8px; border-radius: 16px; }
+.rel:active { background: var(--chip); }
+.rel i { width: 64px; height: 64px; border-radius: 12px; background: var(--chip) center/cover; flex: none; box-shadow: var(--shadow); }
+.rel b { display: block; font-weight: 500; } .rel small { color: var(--ink-2); font-size: 12.5px; }
+/* итоги */
+#stats-view { position: absolute; inset: 0; z-index: 70; background: var(--bg); overflow-y: auto; animation: fade .3s; }
+.st-in { padding: calc(var(--sat) + 18px) var(--gut) calc(var(--sab) + 40px); }
+.st-in h1 { font-size: 44px; font-weight: 400; margin: 14px 0 12px; }
+.st-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
+.st { background: var(--glass-2); border: 1px solid var(--line); border-radius: 20px; padding: 16px; }
+.st b { display: block; font-family: var(--font-pen); font-style: italic; font-size: 40px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+.st span { font-size: 12.5px; color: var(--ink-2); }
+.st-list { margin: 0 0 8px; padding-left: 22px; font-size: 16px; } .st-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.st-note { color: var(--ink-2); margin: 16px 0; }
+/* импорт */
+.imp { display: flex; flex-direction: column; gap: 8px; padding: 6px 6px 10px; }
+.imp input, .imp textarea { width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--glass); font: inherit; font-size: 16px; outline: none; -webkit-user-select: text; user-select: text; resize: vertical; }

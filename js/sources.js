@@ -4,7 +4,7 @@ import { files } from './files.js';
 
 const AU_HOSTS = ['https://api.audius.co/v1', 'https://discoveryprovider.audius.co/v1'];
 const AU = AU_HOSTS[0];
-const APP = 'app_name=MyWave';
+const APP = 'app_name=Sona';
 
 // Если основной адрес Audius не отвечает — пробуем запасной.
 async function auGet(path) {
@@ -99,7 +99,7 @@ const DZ = 'https://api.deezer.com';
 const enc = encodeURIComponent;
 const mapDz = (t) => ({
   id: 'deezer:' + t.id, dzid: t.id, src: 'deezer', title: t.title, artist: t.artist?.name || '—', album: t.album?.title,
-  cover: t.album?.cover_big || t.album?.cover_medium || null, duration: 30, fullDuration: t.duration, preview: true, url: t.preview,
+  cover: t.album?.cover_big || t.album?.cover_medium || null, duration: 30, fullDuration: t.duration, preview: true, explicit: !!t.explicit_lyrics, url: t.preview,
 });
 export const deezer = {
   id: 'deezer', name: 'Deezer',
@@ -126,7 +126,7 @@ export const PLATFORMS = [
   ['Apple Music', (q) => `https://music.apple.com/search?term=${enc(q)}`],
 ];
 
-export const SRC_LABEL = { audius: 'Audius', jamendo: 'Jamendo', itunes: 'Apple · 30 с', deezer: 'Deezer · 30 с', local: 'Файл', offline: 'Офлайн' };
+export const SRC_LABEL = { audius: 'Audius', jamendo: 'Jamendo', itunes: 'iTunes · 30 с', deezer: 'Deezer · 30 с', local: 'Файл', offline: 'Офлайн' };
 
 const norm = (x) => String(x || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
 export const trackKey = (t) => norm(String(t.artist || '').split(/,|&| feat| ft\.| x /i)[0]) + '|' + norm(t.title);

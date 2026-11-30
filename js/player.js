@@ -152,6 +152,13 @@ export async function next(auto = false) {
     else { engine.pause(); engine.seek(0); return; }
     if (i >= P.queue.length) return;
   }
+  // экран выключен: отрывки и YouTube в фоне не играют — пропускаем к полному треку
+  if (document.hidden && auto) {
+    let j = i, guard = 0;
+    while (j < P.queue.length && P.queue[j]?.preview && guard++ < 12) j++;
+    if (j < P.queue.length) i = j;
+    else if (P.wave) { const keep = settings.wavePreviews; settings.wavePreviews = false; await refill(); settings.wavePreviews = keep; j = P.queue.findIndex((t, k) => k > P.idx && !t.preview); if (j > 0) i = j; }
+  }
   backStack.push(P.idx);
   await go(i);
 }
