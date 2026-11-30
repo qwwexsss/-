@@ -84,7 +84,7 @@ export class YTBackend {
     this.ready = loadApi().then((YT) => new Promise((res) => {
       this.player = new YT.Player(this.hostId, {
         width: '100%', height: '100%',
-        playerVars: { playsinline: 1, controls: 0, rel: 0, modestbranding: 1, iv_load_policy: 3, fs: 0, disablekb: 1, origin: location.origin },
+        playerVars: { playsinline: 1, controls: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, fs: 0, disablekb: 1, origin: location.origin },
         events: {
           onReady: () => { try { this.player.setVolume(this.vol); } catch { /* */ } res(this.player); },
           onStateChange: (e) => this._state(e.data),
@@ -99,10 +99,13 @@ export class YTBackend {
     this.ids = ids; this.i = 0; this.playing = false; this.state = -1;
     await this.ensure();
     if (autoplay) this.player.loadVideoById(ids[0]); else this.player.cueVideoById(ids[0]);
+    // iPhone не даёт видео со звуком стартовать без касания внутри самого видео
+    clearTimeout(this.tapT);
+    if (autoplay) this.tapT = setTimeout(() => { if (this.state !== 1) bus.emit('yt:needtap'); }, 2500);
   }
   _state(s) {
     this.state = s;
-    if (s === 1) { this.playing = true; try { this.player.setPlaybackRate(this.rate); } catch { /* */ } bus.emit('audio:playing'); bus.emit('audio:state'); }
+    if (s === 1) { clearTimeout(this.tapT); bus.emit('yt:started'); this.playing = true; try { this.player.setPlaybackRate(this.rate); } catch { /* */ } bus.emit('audio:playing'); bus.emit('audio:state'); }
     else if (s === 2 || s === 5 || s === -1) { this.playing = false; bus.emit('audio:state'); }
     else if (s === 0) { this.playing = false; bus.emit('audio:state'); bus.emit('audio:ended'); }
     else if (s === 3) bus.emit('audio:waiting');

@@ -516,7 +516,7 @@ function setProgress(p) { $('#seek-fill').style.width = p * 100 + '%'; $('.knob'
 function initPlayer() {
   $('#mini').addEventListener('click', (e) => { if (e.target.closest('#mini-play')) { toggle(); return; } if (e.target.closest('#mini-next')) { next(); return; } openPlayer(); });
   $('#pl-close').addEventListener('click', closePlayer);
-  $('#c-play').addEventListener('click', () => { if (!P.current) { toast('Запусти волну или выбери трек'); return; } toggle(); });
+  $('#c-play').addEventListener('click', () => { if (!P.current) { toast('Запусти волну или выбери трек'); return; } if (P.full === 'yt' && engine.ytb && engine.ytb.state !== 1 && engine.ytb.state !== 2) { $('#yt-tap').hidden = false; toast('Нажми прямо на видео — так iPhone разрешит звук'); } toggle(); });
   $('#c-next').addEventListener('click', () => next()); $('#c-prev').addEventListener('click', () => prev());
   $('#c-shuffle').addEventListener('click', () => setShuffle(!P.shuffle)); $('#c-repeat').addEventListener('click', cycleRepeat);
   $('#pl-like').addEventListener('click', () => { if (!P.current) return; const on = like(); const b = $('#pl-like'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); updateLikeBtn(); if (on) toast('В избранном'); });
@@ -585,16 +585,14 @@ export async function initUI(visuals) {
   ['#pre', '#vol', '#rate'].forEach((id) => $(id)._sync?.()); syncEq();
 
   engine.setYT(new YTBackend('yt-host'));
-  bus.on('yt:loaded', (autoplay) => {
-    if (!autoplay) return;
-    // iOS может не дать YouTube стартовать без касания самого видео
-    setTimeout(() => {
-      if (P.full === 'yt' && !engine.playing && engine.ytb?.state !== 3) {
-        if (!playerOpen) openPlayer();
-        toast('Нажми на видео в плеере — песня запустится', 4000);
-      }
-    }, 3000);
+  bus.on('yt:needtap', () => {
+    if (P.full !== 'yt') return;
+    if (!playerOpen) openPlayer();
+    $('#yt-tap').hidden = false;
+    toast('Нажми на видео — iPhone просит одно касание', 4000);
   });
+  bus.on('yt:started', () => { $('#yt-tap').hidden = true; });
+  bus.on('track', () => { $('#yt-tap').hidden = true; });
   bus.on('track', onTrack); bus.on('state', updateState); bus.on('audio:state', updateState); bus.on('audio:playing', updateState);
   bus.on('wave', updateState); bus.on('sleep', updateState);
   bus.on('queue', () => { if ($('#panel-queue').classList.contains('open')) renderQueue(); });
