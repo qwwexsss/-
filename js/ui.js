@@ -944,14 +944,14 @@ function updateWhy() {
 async function renderReleases(out) {
   $('#lib-actions').innerHTML = '';
   if (!follows().length) {
-    out.innerHTML = `<div class="empty"><span class="pen">Новинок пока нет</span>Открой страницу любимого исполнителя и нажми «+ Подписаться» — здесь появятся его новые релизы.<div class="empty-cta"><button class="btn accent" data-go="search">${ic('search')}Найти исполнителя</button></div></div>`;
+    out.innerHTML = `<div class="empty"><span class="pen">Новинок пока нет</span>Открой страницу любимого исполнителя и нажми «+ Следить» — здесь появятся его новые релизы.<div class="empty-cta"><button class="btn accent" data-go="search">${ic('search')}Найти исполнителя</button></div></div>`;
     out.onclick = (e) => { if (e.target.closest('[data-go]')) { showTab('search'); setTimeout(() => $('#q').focus(), 300); } };
     return;
   }
-  out.innerHTML = `<p class="sub">Подписки: ${follows().map((a) => esc(a.name)).join(', ')}</p>${skeleton(4)}`;
+  out.innerHTML = `<p class="sub">Слежу за: ${follows().map((a) => esc(a.name)).join(', ')}</p>${skeleton(4)}`;
   const list = await releases().catch(() => []);
   if (libTab !== 'news') return;
-  if (!list.length) { out.innerHTML = `<p class="sub">Подписки: ${follows().map((a) => esc(a.name)).join(', ')}</p><div class="empty"><span class="pen">Свежих релизов нет</span>За последние 4 месяца у твоих артистов ничего не выходило.</div>`; return; }
+  if (!list.length) { out.innerHTML = `<p class="sub">Слежу за: ${follows().map((a) => esc(a.name)).join(', ')}</p><div class="empty"><span class="pen">Свежих релизов нет</span>За последние 4 месяца у твоих артистов ничего не выходило.</div>`; return; }
   out.innerHTML = `<div class="rel-list">${list.map((al, i) => `<button class="rel" data-i="${i}"><i style="background-image:url('${esc(al.cover_medium || '')}')"></i><span><b>${esc(al.title)}</b><small>${esc(al.artistName)} · ${new Date(al.release_date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}${al.record_type ? ' · ' + ({ album: 'альбом', single: 'сингл', ep: 'EP' }[al.record_type] || al.record_type) : ''}</small></span></button>`).join('')}</div>`;
   out.onclick = (e) => { const b = e.target.closest('.rel'); if (!b) return; const al = list[+b.dataset.i]; showTab('search'); $('#artist-view').hidden = false; openAlbum(al, { id: al.artistId, name: al.artistName }, API); };
 }
