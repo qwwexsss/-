@@ -1,0 +1,560 @@
+import { $, $$, esc, fmt, clamp, debounce, toast, isIOS, isStandalone, uid } from './util.js';
+import { bus, settings, saveSettings, lib, LS } from './store.js';
+import { engine, PRESETS, BANDS, BAND_LABELS } from './audio.js';
+import { P, playList, next, prev, toggle, jump, addNext, addToQueue, removeFromQueue, setShuffle, cycleRepeat, startWave, like, dislike, setSleep, saveOffline } from './player.js';
+import { files } from './files.js';
+import { searchAll, audius, SRC_LABEL } from './sources.js';
+import { MOODS, moodByTime } from './wave.js';
+import { getLyrics } from './lyrics.js';
+import { readTags } from './id3.js';
+import { THEMES, extractPalette, toCss, accentFrom } from './visuals.js';
+
+const ic = (n) => `<svg class="ico"><use href="#i-${n}"/></svg>`;
+let V = {};               // wallpaper, orb, wavebars
+let tab = 'wave';
+let playerOpen = false;
+let localMap = new Map(); // id → трек (с обложкой) для своих файлов
+
+// ───────────────────────── Вкладки ─────────────────────────
+function showTab(t) {
+  tab = t;
+  $$('.screen').forEach((s) => s.classList.toggle('active', s.dataset.tab === t));
+  $$('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  if (t === 'library') renderLibrary();
+  if (t === 'search') searchHome();
+  if (t === 'wave') V.orb?.resize();
+}
+
+// ───────────────────────── Треки в списках ─────────────────────────
+const hydrate = (t) => localMap.get(t.id) || t;
+function rowHTML(t, i) {
+  t = hydrate(t);
+  const lbl = t.local ? SRC_LABEL.local : files.has(t.id) ? SRC_LABEL.offline : SRC_LABEL[t.src] || t.src;
+  const bg = t.cover ? `style="background-image:url('${esc(t.cover)}')"` : '';
+  return `<div class="row" data-i="${i}" data-id="${esc(t.id)}"><div class="cv" ${bg}><span class="eqi"><i></i><i></i><i></i></span></div>
+    <div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span style="overflow:hidden;text-overflow:ellipsis">${esc(t.artist)}</span><span class="badge">${esc(lbl)}</span></div></div>
+    <span class="dur">${t.duration ? fmt(t.duration) : ''}</span><button class="ic sm" data-act="more" aria-label="Ещё">${ic('more')}</button></div>`;
+}
+function renderTracks(el, tracks, ctx = {}) {
+  el._tracks = tracks;
+  el.innerHTML = tracks.map(rowHTML).join('');
+  markCurrent();
+  if (!el._bound) {
+    el._bound = true;
+    el.addEventListener('click', (e) => {
+      const row = e.target.closest('.row'); if (!row) return;
+      const list = el._tracks, i = +row.dataset.i;
+      if (e.target.closest('[data-act="more"]')) { openTrackSheet(list[i]); return; }
+      playList(list.map(hydrate), i);
+    });
+  }
+}
+function markCurrent() {
+  const cur = P.current?.id, air = engine.playing;
+  $$('.row[data-id]').forEach((r) => { const is = r.dataset.id === cur; r.classList.toggle('cur', is); r.classList.toggle('on-air', is && air); });
+}
+const skeleton = (n = 6) => Array.from({ length: n }, () => '<div class="skel"></div>').join('');
+
+// ───────────────────────── Шторки ─────────────────────────
+function openSheet(html, bind) {
+  const sh = $('#sheet'), card = $('#sheet-card');
+  card.innerHTML = html; sh.hidden = false;
+  const close = () => { sh.hidden = true; };
+  $('.sheet-bg', sh).onclick = close;
+  card.onclick = (e) => { const b = e.target.closest('[data-do]'); if (b) { close(); bind?.(b.dataset.do); } };
+}
+function openTrackSheet(t) {
+  t = hydrate(t);
+  const liked = lib.isLiked(t.id), off = files.has(t.id);
+  openSheet(`<div class="head"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div>
+    <button class="act" data-do="next">${ic('next')}Играть следующим</button>
+    <button class="act" data-do="queue">${ic('queue')}Добавить в очередь</button>
+    <button class="act ${liked ? 'on' : ''}" data-do="like">${ic('heart')}${liked ? 'Убрать из избранного' : 'В избранное'}</button>
+    ${!t.local && !off ? `<button class="act" data-do="offline">${ic('dl')}Сохранить для офлайна</button>` : ''}
+    ${off ? `<button class="act danger" data-do="del">${ic('trash')}Удалить с устройства</button>` : ''}`, async (a) => {
+    if (a === 'next') addNext(t); else if (a === 'queue') addToQueue(t);
+    else if (a === 'like') { lib.toggleLike(t); }
+    else if (a === 'offline') saveOffline(t);
+    else if (a === 'del') { await files.del(t.id); await loadLocal(); bus.emit('files'); toast('Удалено'); }
+  });
+}
+function openSleepSheet() {
+  const opts = [[15, '15 минут'], [30, '30 минут'], [45, '45 минут'], [60, '1 час'], ['end', 'До конца трека']];
+  openSheet(`<div class="head"><b>Таймер сна</b><span>музыка плавно затихнет</span></div>${opts.map(([v, l]) => `<button class="act" data-do="${v}">${ic('moon')}${l}</button>`).join('')}${P.sleep ? `<button class="act danger" data-do="off">${ic('x')}Выключить таймер</button>` : ''}`,
+    (a) => { if (a === 'off') setSleep(null); else setSleep(a === 'end' ? 'end' : +a); toast(a === 'off' ? 'Таймер выключен' : 'Таймер сна включён'); });
+}
+
+// ───────────────────────── ВОЛНА ─────────────────────────
+let selMood = settings.lastMood || moodByTime();
+function initWave() {
+  const h = new Date().getHours();
+  $('#greet').textContent = h < 5 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер';
+  const box = $('#moods');
+  box.innerHTML = MOODS.map((m) => `<button class="mood" data-m="${m.id}">${m.name}</button>`).join('');
+  const sync = () => $$('.mood', box).forEach((b) => b.classList.toggle('on', b.dataset.m === selMood));
+  sync();
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('.mood'); if (!b) return;
+    selMood = b.dataset.m; sync();
+    if (P.wave) startWave(selMood);   // уже играет волна — переключаем настроение сразу
+  });
+  $('#orb-btn').addEventListener('click', () => { if (P.wave && P.current) toggle(); else startWave(selMood); });
+
+  if (isIOS && !isStandalone() && !LS.get('tipClosed', false)) $('#install-tip').hidden = false;
+  $('#tip-close').addEventListener('click', () => { $('#install-tip').hidden = true; LS.set('tipClosed', true); });
+}
+function updateWaveState() {
+  const btn = $('#orb-btn'), st = $('#wave-state');
+  const on = !!P.wave && engine.playing;
+  btn.classList.toggle('playing', on);
+  btn.innerHTML = ic(on ? 'pause' : 'play');
+  if (P.loading && P.wave) st.textContent = 'Собираю волну…';
+  else if (P.wave && P.current) { const m = MOODS.find((x) => x.id === P.wave.mood); st.textContent = `${m?.name || 'Волна'} · ${P.current.title}`; }
+  else st.textContent = 'Выбери настроение и нажми на волну';
+  selMood = P.wave?.mood || selMood;
+  $$('#moods .mood').forEach((b) => b.classList.toggle('on', b.dataset.m === selMood));
+}
+
+// ───────────────────────── ПОИСК ─────────────────────────
+const QUICK = [['Ремиксы', 'remix'], ['Андеграунд', 'underground'], ['Lo-Fi', 'lofi'], ['Techno', 'techno'], ['Phonk', 'phonk'], ['Русский рэп', 'русский рэп'], ['Ambient', 'ambient'], ['House', 'house'], ['Drum & Bass', 'drum and bass'], ['Hyperpop', 'hyperpop']];
+let trendCache = null, seq = 0;
+function initSearch() {
+  const q = $('#q');
+  $('#quick').innerHTML = QUICK.map(([l, v]) => `<button class="chip" data-q="${esc(v)}">${l}</button>`).join('');
+  $('#quick').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; q.value = b.dataset.q; runSearch(); });
+  renderSrcChips();
+  q.addEventListener('input', debounce(runSearch, 420));
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { q.blur(); runSearch(); } });
+}
+function renderSrcChips() {
+  const s = settings.sources;
+  const items = [['audius', 'Audius'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
+  const box = $('#src-chips');
+  box.innerHTML = items.map(([k, l]) => `<button class="chip ${s[k] ? 'on' : ''}" data-s="${k}">${l}</button>`).join('');
+  box.onclick = (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    const k = b.dataset.s;
+    if (k === 'jamendo' && !settings.jamendoKey) { toast('Для Jamendo нужен бесплатный ключ — он в «Ещё»'); return; }
+    s[k] = !s[k]; saveSettings(); renderSrcChips(); runSearch();
+  };
+}
+async function searchHome() {
+  if ($('#q').value.trim()) return;
+  const out = $('#search-out');
+  if (out.dataset.mode === 'home' && trendCache) return;
+  out.dataset.mode = 'home';
+  out.innerHTML = `<h3 class="cap sec-title">В тренде на Audius</h3>${skeleton(5)}`;
+  try {
+    if (!trendCache || Date.now() - trendCache.t > 10 * 60000) trendCache = { t: Date.now(), items: await audius.trending({ limit: 20, time: 'week' }) };
+    if ($('#q').value.trim()) return;
+    out.innerHTML = '<h3 class="cap sec-title">В тренде на Audius</h3><div id="trend-list"></div>';
+    renderTracks($('#trend-list'), trendCache.items);
+  } catch { out.innerHTML = '<div class="empty"><span class="pen">Нет связи</span>Проверь интернет — поиск и «Моя волна» берут музыку из сети. Свои файлы и офлайн-треки играют и так.</div>'; trendCache = null; }
+}
+async function runSearch() {
+  const text = $('#q').value.trim(), out = $('#search-out');
+  if (!text) { out.dataset.mode = ''; searchHome(); return; }
+  const my = ++seq;
+  out.dataset.mode = 'res';
+  out.innerHTML = skeleton(7);
+  const { items, errors } = await searchAll(text);
+  if (my !== seq) return;
+  if (!items.length) {
+    out.innerHTML = `<div class="empty"><span class="pen">Ничего не нашлось</span>${errors.length ? 'Часть источников не ответила — проверь интернет.' : 'Попробуй другое слово или включи больше источников.'}</div>`;
+    return;
+  }
+  out.innerHTML = `<h3 class="cap sec-title">Найдено: ${items.length}${errors.length ? ' · не ответил: ' + errors.join(', ') : ''}</h3><div id="res-list"></div>`;
+  renderTracks($('#res-list'), items);
+}
+
+// ───────────────────────── МОЁ ─────────────────────────
+let libTab = 'likes';
+async function loadLocal() {
+  try { const l = await files.list(); localMap = new Map(l.map((t) => [t.id, t])); } catch { /* нет IndexedDB */ }
+}
+async function renderLibrary() {
+  const out = $('#lib-out'), act = $('#lib-actions');
+  $$('#lib-seg button').forEach((b) => b.classList.toggle('on', b.dataset.k === libTab));
+  let list = [];
+  act.innerHTML = '';
+  if (libTab === 'likes') list = lib.likes;
+  else if (libTab === 'history') list = lib.history;
+  else {
+    await loadLocal();
+    list = [...localMap.values()].filter((t) => (libTab === 'files' ? t.local : !t.local));
+  }
+  if (libTab === 'files') act.innerHTML = `<button class="btn wide accent" id="add-files">${ic('upload')}Добавить треки с телефона</button>`;
+  if (list.length) {
+    act.innerHTML += `<div style="display:flex;gap:8px;margin-top:${libTab === 'files' ? 10 : 0}px"><button class="btn" style="flex:1;justify-content:center" id="lib-play">${ic('play')}Играть</button><button class="btn" style="flex:1;justify-content:center" id="lib-shuf">${ic('shuffle')}Вперемешку</button></div>`;
+    renderTracks(out, list);
+  } else {
+    const msg = { likes: ['Пока пусто', 'Нажми сердечко в плеере — трек появится здесь и научит «Мою волну» твоему вкусу.'], files: ['Здесь будет твоя музыка', 'Добавь mp3/m4a/flac из «Файлов» на iPhone — они останутся в приложении и будут играть без интернета.'], offline: ['Нет офлайн-треков', 'В меню «⋯» у любого трека выбери «Сохранить для офлайна».'], history: ['История пуста', 'Тут будут последние прослушанные треки.'] }[libTab];
+    out.innerHTML = `<div class="empty"><span class="pen">${msg[0]}</span>${msg[1]}</div>`;
+  }
+  $('#add-files')?.addEventListener('click', () => $('#file-in').click());
+  $('#lib-play')?.addEventListener('click', () => playList(list.map(hydrate), 0));
+  $('#lib-shuf')?.addEventListener('click', () => { setShuffle(true); playList(list.map(hydrate).sort(() => Math.random() - 0.5), 0); });
+}
+function initLibrary() {
+  $('#lib-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; libTab = b.dataset.k; renderLibrary(); });
+  $('#file-in').addEventListener('change', async (e) => { const fl = [...e.target.files]; e.target.value = ''; if (fl.length) await importFiles(fl); });
+  bus.on('likes', () => { if (tab === 'library') renderLibrary(); });
+  bus.on('files', () => { if (tab === 'library') renderLibrary(); });
+}
+function audioDuration(file) {
+  return new Promise((res) => {
+    const a = new Audio(), u = URL.createObjectURL(file);
+    const done = (d) => { URL.revokeObjectURL(u); res(isFinite(d) ? d : 0); };
+    a.preload = 'metadata'; a.onloadedmetadata = () => done(a.duration); a.onerror = () => done(0);
+    setTimeout(() => done(0), 5000); a.src = u;
+  });
+}
+async function importFiles(list) {
+  let ok = 0;
+  for (const f of list) {
+    try {
+      const tags = await readTags(f);
+      const base = f.name.replace(/\.[^.]+$/, '');
+      let title = tags.title, artist = tags.artist;
+      if (!title) { const m = base.split(/\s[-–—]\s/); if (m.length > 1) { artist = artist || m[0].trim(); title = m.slice(1).join(' - ').trim(); } else title = base; }
+      const duration = await audioDuration(f);
+      await files.put({ id: 'local:' + uid(), kind: 'local', src: 'local', title, artist: artist || 'Неизвестный исполнитель', album: tags.album, genre: tags.genre, duration, coverBlob: tags.cover || null, added: Date.now() + ok }, f);
+      ok++; toast(`Добавлено ${ok} из ${list.length}`, 1500);
+    } catch (err) { console.warn(err); toast('Не удалось добавить «' + f.name + '»'); }
+  }
+  await loadLocal(); bus.emit('files');
+  if (ok) toast(`Готово: добавлено ${ok}`);
+}
+
+// ───────────────────────── НАСТРОЙКИ ─────────────────────────
+function applyTheme(name) {
+  settings.theme = name; saveSettings();
+  document.body.dataset.theme = name;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', THEMES[name]?.meta || '#cfe4fa');
+  V.wallpaper.setTheme(name);
+  if (name === 'cover') applyCoverAccent(V.wallpaper.coverPal); else clearCoverAccent();
+  refreshColors();
+  $$('.theme').forEach((b) => b.classList.toggle('on', b.dataset.t === name));
+}
+function applyCoverAccent(pal) {
+  if (!pal) return;
+  const b = document.body.style, a = accentFrom(pal[0]);
+  b.setProperty('--accent', toCss(a));
+  b.setProperty('--accent-2', toCss(pal[1] || pal[0]));
+  b.setProperty('--accent-3', toCss((pal[2] || pal[0]).map((v) => Math.round(v + (255 - v) * 0.45))));
+  refreshColors();
+}
+function clearCoverAccent() { ['--accent', '--accent-2', '--accent-3'].forEach((k) => document.body.style.removeProperty(k)); }
+function refreshColors() {
+  const cs = getComputedStyle(document.body);
+  const a = cs.getPropertyValue('--accent').trim(), b = cs.getPropertyValue('--accent-2').trim(), c = cs.getPropertyValue('--accent-3').trim();
+  V.orb?.setColors([a, b, c]); V.wavebars?.setColors(a, b);
+}
+function themePreview(k) {
+  const t = THEMES[k], c = (x) => `rgb(${x.join(',')})`;
+  if (k === 'cover') return `linear-gradient(135deg, #ff9a6b, #7ab8ff 55%, #b79cff)`;
+  return `radial-gradient(circle at 25% 30%, ${c(t.blobs[0])}, transparent 60%), radial-gradient(circle at 75% 70%, ${c(t.blobs[1])}, transparent 60%), linear-gradient(180deg, ${c(t.bg[0])}, ${c(t.bg[1])})`;
+}
+function initSettings() {
+  $('#themes').innerHTML = Object.entries(THEMES).map(([k, t]) => `<button class="theme" data-t="${k}"><div class="sw" style="background:${themePreview(k)}"></div><span>${t.name}</span></button>`).join('');
+  $('#themes').addEventListener('click', (e) => { const b = e.target.closest('.theme'); if (b) applyTheme(b.dataset.t); });
+  const mo = $('#set-motion'); mo.checked = settings.motion !== false;
+  mo.addEventListener('change', () => { settings.motion = mo.checked; saveSettings(); V.wallpaper.motion = mo.checked; });
+
+  const fx = $('#set-fx'); fx.checked = settings.fx !== false;
+  fx.addEventListener('change', () => { settings.fx = fx.checked; saveSettings(); toast('Закрой и снова открой приложение, чтобы применить', 4200); });
+  const srcs = [['audius', 'Audius', 'полные треки, ремиксы, андеграунд'], ['local', 'Мои файлы', 'музыка, добавленная с телефона'], ['jamendo', 'Jamendo', 'свободная музыка (нужен ключ)']];
+  $('#sources-set').innerHTML = srcs.map(([k, n, d]) => `<label class="row-set"><span>${n}<small>${d}</small></span><span class="switch"><input type="checkbox" data-s="${k}" ${settings.sources[k] ? 'checked' : ''}><i></i></span></label>`).join('');
+  $('#sources-set').addEventListener('change', (e) => {
+    const k = e.target.dataset.s; if (!k) return;
+    if (k === 'jamendo' && e.target.checked && !settings.jamendoKey) { e.target.checked = false; toast('Сначала вставь ключ Jamendo ниже'); return; }
+    settings.sources[k] = e.target.checked; saveSettings(); renderSrcChips();
+  });
+  const jk = $('#jam-key'); jk.value = settings.jamendoKey || '';
+  jk.addEventListener('change', () => { settings.jamendoKey = jk.value.trim(); if (settings.jamendoKey) settings.sources.jamendo = true; saveSettings(); renderSrcChips(); $$('#sources-set input[data-s=jamendo]').forEach((i) => { i.checked = !!settings.sources.jamendo; }); toast(settings.jamendoKey ? 'Ключ Jamendo сохранён' : 'Ключ удалён'); });
+
+  $('#set-eq').addEventListener('click', () => { openPlayer(); setTimeout(() => openPanel('eq'), 120); });
+  $('#set-sleep').addEventListener('click', openSleepSheet);
+  $('#set-clear').addEventListener('click', () => openSheet(`<div class="head"><b>Стереть лайки и историю?</b><span>«Моя волна» забудет твой вкус. Файлы останутся.</span></div><button class="act danger" data-do="y">${ic('trash')}Стереть</button><button class="act" data-do="n">${ic('x')}Отмена</button>`, (a) => { if (a === 'y') { lib.clearAll(); toast('Готово'); } }));
+  bus.on('sleep', () => { $('#set-sleep-t').textContent = P.sleep ? (P.sleep.end ? 'Сон: до конца трека' : 'Сон: включён') : 'Таймер сна'; });
+}
+
+// ───────────────────────── ПЛЕЕР ─────────────────────────
+const pl = () => $('#player');
+function openPlayer() { playerOpen = true; document.body.classList.add('pl-open'); pl().classList.add('open'); pl().setAttribute('aria-hidden', 'false'); V.wavebars?.resize(); }
+function closePlayer() { closePanels(); playerOpen = false; document.body.classList.remove('pl-open'); pl().classList.remove('open'); pl().setAttribute('aria-hidden', 'true'); pl().style.transform = ''; }
+function openPanel(n) { closePanels(true); $('#panel-' + n).classList.add('open'); pl().classList.add('sub'); if (n === 'queue') renderQueue(); if (n === 'lyrics') { paintLyrics(); scrollLyrics(true); } if (n === 'eq') syncEq(); }
+function closePanels(keepSub) { $$('.panel.open').forEach((p) => p.classList.remove('open')); if (!keepSub) pl().classList.remove('sub'); }
+
+let lyr = { status: 'none', synced: [], plain: null, idx: -2 };
+let lastTrackId = null;
+
+async function onTrack(t) {
+  if (!t) return;
+  $('#mini').hidden = false;
+  $('#pl-title').textContent = t.title; $('#pl-artist').textContent = t.artist;
+  $('#mini-title').textContent = t.title; $('#mini-artist').textContent = t.artist;
+  const th = hydrate(t);
+  $('#mini-cover').style.backgroundImage = th.cover ? `url('${th.cover}')` : '';
+  const img = $('#cover-img'); img.classList.remove('ready');
+  $('#cover-ph').textContent = (t.title || '♪').trim().charAt(0).toUpperCase();
+  if (th.cover) { img.onload = () => img.classList.add('ready'); img.src = th.cover; $('#cover-ph').style.display = 'none'; } else { img.removeAttribute('src'); $('#cover-ph').style.display = ''; }
+  $('#pl-ctx').textContent = P.wave ? 'Моя волна · ' + (MOODS.find((m) => m.id === P.wave.mood)?.name || '') : (SRC_LABEL[t.src] || 'Плеер');
+  $('#t-dur').textContent = fmt(t.duration);
+  document.title = `${t.title} — ${t.artist}`;
+  updateLikeBtn(); updateOfflineBtn(); markCurrent();
+  loadLyrics(t);
+  const pal = await extractPalette(th.cover, t.title + t.artist);
+  if (P.current?.id !== t.id) return;
+  V.wallpaper.setCoverPalette(pal, settings.theme === 'cover');
+  $('#player').style.setProperty('--glow', `rgba(${pal[0].join(',')},.5)`);
+  if (settings.theme === 'cover') applyCoverAccent(pal);
+  lastTrackId = t.id;
+}
+function updateLikeBtn() { const on = P.current && lib.isLiked(P.current.id); $('#pl-like').classList.toggle('on', !!on); }
+function updateOfflineBtn() {
+  const t = P.current, b = $('#t-off');
+  if (!t) return;
+  b.hidden = !!t.local;
+  const has = files.has(t.id);
+  b.classList.toggle('on', has); $('#t-off-l').textContent = has ? 'Сохранён' : 'Офлайн';
+}
+function updateState() {
+  const playing = engine.playing, loading = P.loading;
+  const icon = ic(playing ? 'pause' : 'play');
+  $('#c-play').firstElementChild.outerHTML = ic(playing ? 'pause' : 'play');
+  $('#mini-play').innerHTML = icon;
+  $('#c-play').classList.toggle('loading', loading);
+  $('#cover').classList.toggle('playing', playing); $('#cover').classList.toggle('paused', !playing);
+  $('#c-shuffle').classList.toggle('on', P.shuffle);
+  const r = $('#c-repeat'); r.classList.toggle('on', P.repeat !== 'off'); r.innerHTML = ic(P.repeat === 'one' ? 'repeat1' : 'repeat');
+  $('#t-dis').hidden = !P.wave;
+  $('#pl-ctx').textContent = P.wave ? 'Моя волна · ' + (MOODS.find((m) => m.id === P.wave.mood)?.name || '') : (SRC_LABEL[P.current?.src] || 'Плеер');
+  $('#mini').classList.toggle('hide', playerOpen);
+  updateWaveState(); markCurrent();
+  const s = P.sleep; $('#t-sleep').classList.toggle('on', !!s); $('#t-sleep-l').textContent = s ? (s.end ? 'До конца' : 'Сон ✓') : 'Сон';
+}
+
+// ---- тексты ----
+async function loadLyrics(t) {
+  lyr = { status: 'loading', synced: [], plain: null, idx: -2, id: t.id };
+  renderLyrics();
+  const r = await getLyrics(t).catch(() => null);
+  if (P.current?.id !== t.id) return;
+  lyr = r ? { status: r.synced.length ? 'synced' : 'plain', synced: r.synced, plain: r.plain, idx: -2, id: t.id } : { status: 'none', synced: [], plain: null, idx: -2, id: t.id };
+  renderLyrics();
+}
+function renderLyrics() {
+  const body = $('#lyr-body'), peek = $('#lyric-now'), pk = $('#lyric-peek');
+  body.classList.toggle('plain', lyr.status === 'plain');
+  pk.classList.toggle('none', lyr.status !== 'synced' && lyr.status !== 'plain');
+  if (lyr.status === 'loading') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Ищу текст…</span></div>'; peek.textContent = 'Ищу текст…'; }
+  else if (lyr.status === 'none') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Текст не найден</span>Для ремиксов и андеграунда текстов часто нет — это нормально.</div>'; peek.textContent = 'Текст не найден'; }
+  else if (lyr.status === 'plain') { body.innerHTML = lyr.plain.split('\n').map((l) => `<p class="ln">${esc(l) || '&nbsp;'}</p>`).join(''); peek.textContent = (lyr.plain.split('\n').find((l) => l.trim()) || '').trim(); }
+  else { body.innerHTML = lyr.synced.map((l, i) => `<p class="ln" data-i="${i}">${esc(l.text) || '♪'}</p>`).join(''); peek.textContent = lyr.synced[0]?.text || '♪'; }
+}
+function scrollLyrics(instant) {
+  const el = $(`#lyr-body .ln[data-i="${lyr.idx}"]`), body = $('#lyr-body');
+  if (!el) return;
+  body.scrollTo({ top: el.offsetTop - body.clientHeight * 0.3, behavior: instant ? 'auto' : 'smooth' });
+}
+function syncLyrics() {
+  if (lyr.status !== 'synced') return;
+  const t = engine.time + 0.2, a = lyr.synced;
+  let lo = 0, hi = a.length - 1, i = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (a[m].t <= t) { i = m; lo = m + 1; } else hi = m - 1; }
+  if (i === lyr.idx) return;
+  lyr.idx = i;
+  $('#lyric-now').textContent = (i >= 0 ? a[i].text : a[0]?.text) || '♪';
+  if ($('#panel-lyrics').classList.contains('open')) { paintLyrics(); scrollLyrics(); }
+}
+function paintLyrics() {
+  if (lyr.status !== 'synced') return;
+  $$('#lyr-body .ln').forEach((el, k) => { el.classList.toggle('act', k === lyr.idx); el.classList.toggle('near', Math.abs(k - lyr.idx) === 1); });
+}
+
+// ---- эквалайзер ----
+const EQ_MAX = 12;
+function buildEq() {
+  const box = $('#eq-bands');
+  box.innerHTML = BANDS.map((f, i) => `<div class="band" data-i="${i}"><span class="db">0</span><div class="rail"><i class="th"></i></div><span class="hz">${BAND_LABELS[i]}</span></div>`).join('');
+  const setFrom = (band, e) => {
+    const r = $('.rail', band).getBoundingClientRect();
+    const g = Math.round((1 - clamp((e.clientY - r.top) / r.height, 0, 1)) * 2 * EQ_MAX - EQ_MAX);
+    setBand(+band.dataset.i, g);
+  };
+  let active = null;
+  box.addEventListener('pointerdown', (e) => { const b = e.target.closest('.band'); if (!b) return; active = b; b.setPointerCapture(e.pointerId); setFrom(b, e); });
+  box.addEventListener('pointermove', (e) => { if (active) setFrom(active, e); });
+  const end = () => { active = null; };
+  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+
+  $('#eq-presets').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<button class="chip" data-p="${k}">${p.name}</button>`).join('');
+  $('#eq-presets').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; settings.eqGains = PRESETS[b.dataset.p].g.slice(); settings.eqPreset = b.dataset.p; settings.eqGains.forEach((g, i) => engine.setGain(i, g)); saveSettings(); syncEq(); });
+  $('#eq-reset').addEventListener('click', () => { settings.eqGains = PRESETS.flat.g.slice(); settings.eqPreset = 'flat'; settings.preamp = 0; engine.setPreamp(0); settings.eqGains.forEach((g, i) => engine.setGain(i, g)); saveSettings(); syncEq(); });
+
+  const rng = (id, key, label, apply) => {
+    const el = $(id);
+    const paint = () => { el.style.setProperty('--v', ((el.value - el.min) / (el.max - el.min)) * 100 + '%'); };
+    el.addEventListener('input', () => { const v = +el.value; settings[key] = v; apply(v); paint(); $(id + '-v').textContent = label(v); saveSettings(); });
+    el._sync = () => { el.value = settings[key]; paint(); $(id + '-v').textContent = label(settings[key]); };
+  };
+  rng('#pre', 'preamp', (v) => `${v > 0 ? '+' : ''}${v} дБ`, (v) => engine.setPreamp(v));
+  rng('#vol', 'volume', (v) => `${Math.round(v * 100)}%`, (v) => engine.setVolume(v));
+  rng('#rate', 'rate', (v) => `${(+v).toFixed(2).replace(/0$/, '').replace(/\.$/, '')}×`, (v) => engine.setRate(v));
+}
+function setBand(i, g) {
+  g = clamp(g, -EQ_MAX, EQ_MAX);
+  if (settings.eqGains[i] === g) return;
+  settings.eqGains[i] = g; settings.eqPreset = Object.keys(PRESETS).find((k) => PRESETS[k].g.every((v, j) => v === settings.eqGains[j])) || 'custom';
+  engine.setGain(i, g); saveSettings(); syncEq(true);
+}
+function syncEq(light) {
+  $$('#eq-bands .band').forEach((b, i) => {
+    const g = settings.eqGains[i];
+    $('.th', b).style.top = (1 - (g + EQ_MAX) / (2 * EQ_MAX)) * 100 + '%';
+    $('.db', b).textContent = g > 0 ? '+' + g : g;
+  });
+  $$('#eq-presets .chip').forEach((c) => c.classList.toggle('on', c.dataset.p === settings.eqPreset));
+  if (!light) ['#pre', '#vol', '#rate'].forEach((id) => $(id)._sync?.());
+  $('#eq-note').textContent = settings.fx === false ? 'Эквалайзер выключен в настройках («Ещё» → Звук).' : engine.graph ? 'Эквалайзер и анализатор звука активны.' : 'Эквалайзер включится, как только начнётся воспроизведение.';
+}
+function drawEqSpec() {
+  const cv = $('#eq-spec'), r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, r.width, r.height);
+  const n = 64, w = r.width / n, col = getComputedStyle(document.body).getPropertyValue('--accent-2').trim() || '#8cc4ff';
+  c.fillStyle = col;
+  for (let i = 0; i < n; i++) { const h = Math.max(2, engine.spectrum[i] * r.height * 0.95); c.globalAlpha = 0.35 + engine.spectrum[i] * 0.5; c.beginPath(); c.roundRect ? c.roundRect(i * w + 1.5, r.height - h, w - 3, h, 3) : c.rect(i * w + 1.5, r.height - h, w - 3, h); c.fill(); }
+  c.globalAlpha = 1;
+}
+
+// ---- очередь ----
+function renderQueue() {
+  const body = $('#q-body');
+  if (!P.queue.length) { body.innerHTML = '<div class="empty"><span class="pen">Очередь пуста</span>Запусти волну или выбери трек.</div>'; return; }
+  const row = (t, i) => `<div class="row ${i === P.idx ? 'cur' : ''}" data-i="${i}"><div class="cv" ${hydrate(t).cover ? `style="background-image:url('${esc(hydrate(t).cover)}')"` : ''}></div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div>${i === P.idx ? '' : `<button class="ic sm rm" data-rm="${i}" aria-label="Убрать">${ic('x')}</button>`}</div>`;
+  const cur = P.queue[P.idx];
+  body.innerHTML = (cur ? `<h3 class="cap group">Сейчас</h3>${row(cur, P.idx)}` : '') + `<h3 class="cap group">${P.wave ? 'Дальше — подбирается автоматически' : 'Дальше'}</h3>` + P.queue.slice(P.idx + 1).map((t, k) => row(t, P.idx + 1 + k)).join('');
+}
+
+// ---- жесты ----
+function initGestures() {
+  const el = pl();
+  let g = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.pl-head, .pl-stage, .pl-info') || e.target.closest('button')) return;
+    g = { x: e.clientX, y: e.clientY, axis: null, t: performance.now(), stage: !!e.target.closest('.pl-stage'), id: e.pointerId };
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.axis && Math.hypot(dx, dy) > 10) g.axis = Math.abs(dy) > Math.abs(dx) ? 'y' : 'x';
+    if (g.axis === 'y' && dy > 0) { el.classList.add('drag'); el.style.transform = `translateY(${dy * 0.9}px)`; g.dy = dy; }
+    if (g.axis === 'x' && g.stage) { $('#cover').style.transform = `translateX(${dx * 0.4}px)`; g.dx = dx; }
+  });
+  const end = (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const v = (g.dy || 0) / Math.max(1, performance.now() - g.t);
+    el.classList.remove('drag'); el.style.transform = '';
+    $('#cover').style.transform = '';
+    if (g.axis === 'y' && ((g.dy || 0) > 140 || v > 0.6)) closePlayer();
+    if (g.axis === 'x' && g.stage && Math.abs(g.dx || 0) > 70) { const c = $('#cover'); const left = g.dx < 0; c.classList.remove('swipe-l', 'swipe-r'); void c.offsetWidth; c.classList.add(left ? 'swipe-l' : 'swipe-r'); left ? next() : prev(); }
+    g = null;
+  };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+
+function initSeek() {
+  const s = $('#seek'); let drag = false, pct = 0;
+  const upd = (e) => { const r = s.getBoundingClientRect(); pct = clamp((e.clientX - r.left) / r.width, 0, 1); setProgress(pct); $('#t-cur').textContent = fmt(pct * engine.duration); };
+  s.addEventListener('pointerdown', (e) => { drag = true; s.setPointerCapture(e.pointerId); s.classList.add('drag'); upd(e); });
+  s.addEventListener('pointermove', (e) => { if (drag) upd(e); });
+  const end = () => { if (!drag) return; drag = false; s.classList.remove('drag'); if (engine.duration) engine.seek(pct * engine.duration); };
+  s.addEventListener('pointerup', end); s.addEventListener('pointercancel', () => { drag = false; s.classList.remove('drag'); });
+  s._dragging = () => drag;
+}
+function setProgress(p) { $('#seek-fill').style.width = p * 100 + '%'; $('.knob', $('#seek')).style.left = p * 100 + '%'; }
+
+function initPlayer() {
+  $('#mini').addEventListener('click', (e) => { if (e.target.closest('#mini-play')) { toggle(); return; } if (e.target.closest('#mini-next')) { next(); return; } openPlayer(); });
+  $('#pl-close').addEventListener('click', closePlayer);
+  $('#c-play').addEventListener('click', () => { if (!P.current) { toast('Запусти волну или выбери трек'); return; } toggle(); });
+  $('#c-next').addEventListener('click', () => next()); $('#c-prev').addEventListener('click', () => prev());
+  $('#c-shuffle').addEventListener('click', () => setShuffle(!P.shuffle)); $('#c-repeat').addEventListener('click', cycleRepeat);
+  $('#pl-like').addEventListener('click', () => { if (!P.current) return; const on = like(); const b = $('#pl-like'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); updateLikeBtn(); if (on) toast('В избранном'); });
+  $('#t-dis').addEventListener('click', dislike);
+  $('#t-eq').addEventListener('click', () => openPanel('eq'));
+  $('#t-lyr').addEventListener('click', () => openPanel('lyrics')); $('#lyric-peek').addEventListener('click', () => openPanel('lyrics'));
+  $('#pl-queue-btn').addEventListener('click', () => openPanel('queue'));
+  $('#t-sleep').addEventListener('click', openSleepSheet);
+  $('#t-off').addEventListener('click', async () => { if (P.current) { await saveOffline(P.current); updateOfflineBtn(); } });
+  $$('[data-close]').forEach((b) => b.addEventListener('click', () => closePanels()));
+  $('#lyr-body').addEventListener('click', (e) => { const l = e.target.closest('.ln[data-i]'); if (l) { engine.seek(lyr.synced[+l.dataset.i].t); engine.play(); } });
+  $('#q-body').addEventListener('click', (e) => { const rm = e.target.closest('[data-rm]'); if (rm) { removeFromQueue(+rm.dataset.rm); renderQueue(); return; } const r = e.target.closest('.row'); if (r) { jump(+r.dataset.i); } });
+  initSeek(); initGestures(); buildEq();
+  addEventListener('keydown', (e) => {
+    if (/input|textarea/i.test(e.target.tagName)) return;
+    if (e.code === 'Space') { e.preventDefault(); toggle(); } else if (e.code === 'ArrowRight') engine.seek(engine.time + 5); else if (e.code === 'ArrowLeft') engine.seek(engine.time - 5);
+  });
+}
+
+// ───────────────────────── Кадр ─────────────────────────
+let lastCur = -1, lastDur = -1, wAcc = 0, lastIdle = 0;
+export function frame(now, dt) {
+  engine.analyse(now, dt);
+  const L = engine.levels, W = V.wallpaper;
+  W.step(dt, L.all, engine.beat);
+  wAcc += dt;
+  const gap = settings.motion === false ? 1000 : engine.playing ? 33 : 50;
+  if (wAcc >= gap) { W.draw(wAcc); wAcc = 0; }
+
+  if (tab === 'wave' && !playerOpen) V.orb.draw(dt, L, engine.beat, engine.playing, P.loading);
+  const d = engine.duration, c = engine.time, p = d ? c / d : 0;
+  $('#mini-fill').style.width = p * 100 + '%';
+  if (!playerOpen) return;
+  const sub = pl().classList.contains('sub');
+  if (!sub) {
+    V.wavebars.draw(dt, engine.spectrum, engine.beat, engine.playing);
+    if (!$('#seek')._dragging()) {
+      setProgress(p);
+      const s = Math.floor(c); if (s !== lastCur) { lastCur = s; $('#t-cur').textContent = fmt(c); }
+      $('#seek-buf').style.width = d ? clamp(engine.buffered / d, 0, 1) * 100 + '%' : '0';
+    }
+    const dd = Math.floor(d); if (dd !== lastDur && d) { lastDur = dd; $('#t-dur').textContent = fmt(d); }
+    const bp = $('#t-bpm'); bp.style.setProperty('--bp', 1 + engine.beat * 0.9); bp.firstElementChild.style.opacity = 0.35 + engine.beat * 0.65;
+    if (now - lastIdle > 400) { lastIdle = now; $('b', bp).textContent = engine.bpm ? Math.round(engine.bpm) : '—'; }
+  }
+  syncLyrics();
+  if ($('#panel-eq').classList.contains('open')) {
+    drawEqSpec();
+    $('#eq-pulse').style.setProperty('--bp', 1 + engine.beat * 0.7);
+    $('#eq-bpm').textContent = engine.bpm ? Math.round(engine.bpm) : '—';
+  }
+}
+
+// ───────────────────────── Старт ─────────────────────────
+export async function initUI(visuals) {
+  V = visuals;
+  V.wallpaper.motion = settings.motion !== false;
+  $$('#tabbar button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  initWave(); initSearch(); initLibrary(); initSettings(); initPlayer();
+  document.body.dataset.theme = settings.theme;
+  V.wallpaper.setTheme(settings.theme);
+  V.wallpaper.pal = JSON.parse(JSON.stringify(V.wallpaper.target));
+  refreshColors();
+  $$('.theme').forEach((b) => b.classList.toggle('on', b.dataset.t === settings.theme));
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', THEMES[settings.theme]?.meta || '#cfe4fa');
+  ['#pre', '#vol', '#rate'].forEach((id) => $(id)._sync?.()); syncEq();
+
+  bus.on('track', onTrack); bus.on('state', updateState); bus.on('audio:state', updateState); bus.on('audio:playing', updateState);
+  bus.on('wave', updateState); bus.on('sleep', updateState);
+  bus.on('queue', () => { if ($('#panel-queue').classList.contains('open')) renderQueue(); });
+  bus.on('likes', () => { updateLikeBtn(); });
+  bus.on('files', () => { updateOfflineBtn(); });
+  bus.on('audio:beat', () => { if (tab === 'wave' && !playerOpen) V.orb.pulse(); });
+  ['pointerdown', 'touchend', 'click'].forEach((ev) => document.addEventListener(ev, () => engine.unlock(), { passive: true }));
+  await loadLocal();
+  if (P.current) onTrack(P.current);
+  updateState();
+}

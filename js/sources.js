@@ -1,0 +1,79 @@
+// Источники музыки. Каждый источник — объект с search(); поиск идёт по всем сразу и результаты смешиваются.
+import { settings } from './store.js';
+import { files } from './files.js';
+
+const AU = 'https://api.audius.co/v1';
+const APP = 'app_name=MyWave';
+
+async function getJSON(url, ms = 12000) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: c.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+const okAu = (t) => t && t.is_streamable !== false && !t.is_delete && !t.is_unlisted && t.duration > 0;
+function mapAu(t) {
+  return {
+    id: 'audius:' + t.id, src: 'audius', title: t.title, artist: t.user?.name || t.user?.handle || '—',
+    cover: t.artwork?.['480x480'] || t.artwork?.['150x150'] || null,
+    duration: t.duration, genre: t.genre, mood: t.mood, plays: t.play_count || 0,
+    remix: !!t.remix_of?.tracks?.length || /remix|bootleg|flip|edit|mashup/i.test(t.title),
+    url: `${AU}/tracks/${t.id}/stream?${APP}`,
+  };
+}
+
+export const audius = {
+  id: 'audius', name: 'Audius',
+  async search(q, { limit = 24, offset = 0, sort } = {}) {
+    const u = `${AU}/tracks/search?query=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}${sort ? `&sort_method=${sort}` : ''}&${APP}`;
+    const j = await getJSON(u);
+    return (j.data || []).filter(okAu).map(mapAu);
+  },
+  async trending({ genre, time = 'week', limit = 24, offset = 0 } = {}) {
+    const u = `${AU}/tracks/trending?limit=${limit}&offset=${offset}&time=${time}${genre ? `&genre=${encodeURIComponent(genre)}` : ''}&${APP}`;
+    const j = await getJSON(u);
+    return (j.data || []).filter(okAu).map(mapAu);
+  },
+};
+
+export const jamendo = {
+  id: 'jamendo', name: 'Jamendo',
+  async search(q, { limit = 20 } = {}) {
+    const key = settings.jamendoKey?.trim();
+    if (!key) return [];
+    const u = `https://api.jamendo.com/v3.0/tracks/?client_id=${encodeURIComponent(key)}&format=json&limit=${limit}&search=${encodeURIComponent(q)}&audioformat=mp32&imagesize=500&include=musicinfo`;
+    const j = await getJSON(u);
+    return (j.results || []).filter((t) => t.audio).map((t) => ({
+      id: 'jamendo:' + t.id, src: 'jamendo', title: t.name, artist: t.artist_name, cover: t.image || t.album_image || null,
+      duration: t.duration, genre: t.musicinfo?.tags?.genres?.[0], url: t.audio,
+    }));
+  },
+};
+
+export const SRC_LABEL = { audius: 'Audius', jamendo: 'Jamendo', local: 'Файл', offline: 'Офлайн' };
+
+export async function searchAll(q, { limit = 24 } = {}) {
+  const s = settings.sources;
+  const jobs = [];
+  if (s.local) jobs.push(['local', files.search(q)]);
+  if (s.audius) jobs.push(['audius', audius.search(q, { limit })]);
+  if (s.jamendo && settings.jamendoKey) jobs.push(['jamendo', jamendo.search(q, { limit: 12 })]);
+  const settled = await Promise.allSettled(jobs.map((j) => j[1]));
+  const lists = [], errors = [];
+  settled.forEach((r, i) => {
+    if (r.status === 'fulfilled') lists.push(r.value);
+    else errors.push(jobs[i][0]);
+  });
+  // «по кругу»: не даём одному источнику забить всю выдачу; свои файлы идут первыми
+  const out = [], seen = new Set();
+  const max = Math.max(0, ...lists.map((l) => l.length));
+  for (let i = 0; i < max; i++) for (const l of lists) {
+    const t = l[i];
+    if (t && !seen.has(t.id)) { seen.add(t.id); out.push(t); }
+  }
+  return { items: out, errors };
+}
