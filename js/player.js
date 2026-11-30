@@ -4,12 +4,14 @@ import { engine } from './audio.js';
 import { files } from './files.js';
 import { buildBatch, MOODS } from './wave.js';
 import { deezer } from './sources.js';
+import { yt } from './youtube.js';
 import { toast, shuffled } from './util.js';
 
 export const P = {
   queue: [], idx: -1, current: null,
   shuffle: false, repeat: 'off',
   wave: null,            // { mood } пока играет «волна»
+  full: null,            // 'yt' — популярная песня играет целиком через YouTube
   loading: false, loaded: false,
   sleep: null,           // { until:number|0, end:boolean }
 };
@@ -48,9 +50,32 @@ async function loadAndPlay(track, autoplay = true) {
   const my = ++token;
   commitListen();
   listen.track = track;
-  P.current = track; P.loading = true; P.loaded = false;
+  P.current = track; P.loading = true; P.loaded = false; P.full = null;
   bus.emit('track', track);
   bus.emit('state');
+
+  // популярная песня (превью 30 с) → пробуем найти её целиком на YouTube
+  if (track.preview && yt.hasKey() && settings.fullYT !== false) {
+    let ids = null;
+    try { ids = await yt.find(track); } catch (e) { ytNotice(e.message); }
+    if (my !== token) return;
+    if (ids?.length) {
+      P.full = 'yt';
+      listen.track = { ...track, duration: track.fullDuration || 0 };
+      bus.emit('track', track);
+      try {
+        await engine.loadYT(ids, autoplay);
+        P.loaded = true;
+        if (autoplay) lib.pushHistory(track); else P.loading = false;
+        bus.emit('yt:loaded', autoplay);
+      } catch (e) { P.full = null; ytNotice('проигрыватель YouTube не загрузился'); }
+      if (P.full) { if (my === token) bus.emit('state'); persist(); return; }
+    }
+  } else if (track.preview && !yt.hasKey() && !previewHint) {
+    previewHint = true;
+    setTimeout(() => toast('Это превью 30 с. Чтобы слушать целиком — добавь ключ YouTube в «Ещё»', 4500), 1200);
+  }
+
   const url = await srcFor(track);
   if (my !== token) return;
   if (!url) { toast('У трека нет ссылки на аудио'); P.loading = false; bus.emit('state'); return; }
@@ -63,6 +88,8 @@ async function loadAndPlay(track, autoplay = true) {
   if (my === token) bus.emit('state');
   persist();
 }
+let previewHint = false, lastYtNotice = 0;
+function ytNotice(msg) { if (Date.now() - lastYtNotice > 20000) { lastYtNotice = Date.now(); toast('Целиком не получилось: ' + msg + '. Играет превью 30 с', 4500); } }
 
 export async function playList(tracks, start = 0, { wave = null } = {}) {
   engine.unlock();
@@ -222,6 +249,12 @@ export function initPlayer() {
   bus.on('audio:playing', () => { P.loading = false; errStreak = 0; bus.emit('state'); });
   bus.on('audio:waiting', () => { if (P.loaded) { P.loading = true; bus.emit('state'); } });
   bus.on('audio:canplay', () => { P.loading = false; bus.emit('state'); });
+  bus.on('yt:error', async () => {
+    const t = P.current; if (!t || P.full !== 'yt') return;
+    P.full = null; ytNotice('владельцы запретили встраивать эту песню');
+    const url = await srcFor(t); if (P.current !== t || !url) return;
+    engine.load(url); await engine.play(); bus.emit('state');
+  });
   bus.on('audio:error', () => {
     if (!P.loaded || !engine.el.src) return;
     P.loading = false; bus.emit('state');

@@ -27,6 +27,8 @@ const defaults = {
   fx: true,
   wavePreviews: true,
   searchScope: 'all',
+  ytKey: '',
+  fullYT: true,
   lastMood: null,
 };
 const saved = LS.get('settings', {});

@@ -104,6 +104,24 @@
       <div class="themes" id="themes"></div>
       <label class="row-set"><span>Движение обоев<small>выключи, чтобы сэкономить батарею</small></span><span class="switch"><input type="checkbox" id="set-motion"><i></i></span></label>
 
+      <h3 class="cap">Полные песни (YouTube)</h3>
+      <div class="card yt-set">
+        <p id="yt-status" class="yt-status">Сейчас популярные песни играют по 30 секунд. С ключом YouTube они будут играть целиком — прямо здесь.</p>
+        <label class="field" style="margin-top:6px"><span>Ключ YouTube</span><input id="yt-key" type="text" placeholder="вставь ключ сюда (начинается с AIza…)" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+        <button class="btn wide accent" id="yt-save" style="margin-top:10px">Сохранить и проверить</button>
+        <details class="yt-howto"><summary>Как получить ключ (бесплатно, ~5 минут)</summary>
+          <ol>
+            <li>Открой <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">console.cloud.google.com/projectcreate</a> и войди в свой Google-аккаунт.</li>
+            <li>В поле «Project name» напиши <b>volna</b> и нажми <b>Create</b>. Подожди 10 секунд.</li>
+            <li>Открой <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">страницу YouTube Data API v3</a> и нажми синюю кнопку <b>Enable</b> (Включить).</li>
+            <li>Открой <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a> → вверху <b>+ Create credentials</b> → <b>API key</b>.</li>
+            <li>Появится ключ вида <b>AIza…</b>. Нажми значок копирования, вернись сюда, вставь в поле выше и нажми «Сохранить и проверить».</li>
+          </ol>
+          <p>Если Google попросит указать страну или принять условия — соглашайся. Карта не нужна. Ключ хранится только на этом телефоне.</p>
+        </details>
+      </div>
+      <label class="row-set"><span>Играть популярное целиком<small>через YouTube, когда ключ добавлен</small></span><span class="switch"><input type="checkbox" id="set-fullyt"><i></i></span></label>
+
       <h3 class="cap">Источники музыки</h3>
       <div class="card list-set" id="sources-set"></div>
       <label class="row-set"><span>Популярное в «Моей волне»<small>добавлять треки похожих исполнителей из Deezer (превью 30 с)</small></span><span class="switch"><input type="checkbox" id="set-wprev"><i></i></span></label>
@@ -145,7 +163,7 @@
       </header>
 
       <div class="pl-stage" id="pl-stage">
-        <div class="cover" id="cover"><img id="cover-img" alt="" draggable="false"><span id="cover-ph" class="ph"></span></div>
+        <div class="cover" id="cover"><img id="cover-img" alt="" draggable="false"><span id="cover-ph" class="ph"></span><div id="yt-wrap"><div id="yt-host"></div></div></div>
         <canvas id="wavebars" aria-hidden="true"></canvas>
       </div>
 
