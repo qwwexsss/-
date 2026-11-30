@@ -128,7 +128,7 @@ function initSearch() {
 }
 function renderSrcChips() {
   const s = settings.sources;
-  const items = [['audius', 'Audius'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
+  const items = [['audius', 'Audius'], ['itunes', 'Apple · 30 с'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
   const box = $('#src-chips');
   box.innerHTML = items.map(([k, l]) => `<button class="chip ${s[k] ? 'on' : ''}" data-s="${k}">${l}</button>`).join('');
   box.onclick = (e) => {
@@ -159,11 +159,16 @@ async function runSearch() {
   out.innerHTML = skeleton(7);
   const { items, errors } = await searchAll(text);
   if (my !== seq) return;
+  const names = { audius: 'Audius', itunes: 'Apple', jamendo: 'Jamendo', local: 'Мои файлы' };
+  const failed = errors.map((e) => names[e] || e).join(', ');
+  const enabled = Object.entries(settings.sources).filter(([k, v]) => v && (k !== 'jamendo' || settings.jamendoKey)).length;
   if (!items.length) {
-    out.innerHTML = `<div class="empty"><span class="pen">Ничего не нашлось</span>${errors.length ? 'Часть источников не ответила — проверь интернет.' : 'Попробуй другое слово или включи больше источников.'}</div>`;
+    const allDown = errors.length >= enabled && enabled > 0;
+    out.innerHTML = `<div class="empty"><span class="pen">${allDown ? 'Нет связи с источниками' : 'Ничего не нашлось'}</span>${allDown ? `Не ответили: ${failed}. Проверь интернет и нажми «Повторить».` : 'Попробуй другое слово, имя исполнителя латиницей или включи больше источников выше.'}<br><br><button class="btn" id="retry">Повторить</button></div>`;
+    $('#retry').onclick = runSearch;
     return;
   }
-  out.innerHTML = `<h3 class="cap sec-title">Найдено: ${items.length}${errors.length ? ' · не ответил: ' + errors.join(', ') : ''}</h3><div id="res-list"></div>`;
+  out.innerHTML = `<h3 class="cap sec-title">Найдено: ${items.length}${failed ? ' · не ответили: ' + failed : ''}</h3><div id="res-list"></div>`;
   renderTracks($('#res-list'), items);
 }
 
@@ -263,7 +268,7 @@ function initSettings() {
 
   const fx = $('#set-fx'); fx.checked = settings.fx !== false;
   fx.addEventListener('change', () => { settings.fx = fx.checked; saveSettings(); toast('Закрой и снова открой приложение, чтобы применить', 4200); });
-  const srcs = [['audius', 'Audius', 'полные треки, ремиксы, андеграунд'], ['local', 'Мои файлы', 'музыка, добавленная с телефона'], ['jamendo', 'Jamendo', 'свободная музыка (нужен ключ)']];
+  const srcs = [['audius', 'Audius', 'полные треки, ремиксы, андеграунд'], ['itunes', 'Apple', 'обычный каталог, но только 30-секундные превью'], ['local', 'Мои файлы', 'музыка, добавленная с телефона'], ['jamendo', 'Jamendo', 'свободная музыка (нужен ключ)']];
   $('#sources-set').innerHTML = srcs.map(([k, n, d]) => `<label class="row-set"><span>${n}<small>${d}</small></span><span class="switch"><input type="checkbox" data-s="${k}" ${settings.sources[k] ? 'checked' : ''}><i></i></span></label>`).join('');
   $('#sources-set').addEventListener('change', (e) => {
     const k = e.target.dataset.s; if (!k) return;

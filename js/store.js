@@ -21,7 +21,7 @@ const defaults = {
   preamp: 0,
   volume: 1,
   rate: 1,
-  sources: { audius: true, jamendo: false, local: true },
+  sources: { audius: true, itunes: true, jamendo: false, local: true },
   jamendoKey: '',
   motion: true,
   fx: true,
