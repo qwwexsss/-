@@ -6,14 +6,15 @@ import { isIOS } from './util.js';
 
 const API = 'https://www.googleapis.com/youtube/v3/search';
 const enc = encodeURIComponent;
-let cache = LS.get('ytmap', {});
+let cache = LS.get('ytmap2', {});
+const bad = new Set(LS.get('ytbad', []));   // видео, которые не запустились — больше не пробуем
 
 const primary = (a) => String(a || '').split(/,|&| feat\.?| ft\.?| x /i)[0].trim();
 const cleanTitle = (t) => String(t || '').replace(/\((feat|ft)[^)]*\)/gi, '').replace(/\s+/g, ' ').trim();
 const low = (s) => String(s || '').toLowerCase();
 
 async function apiSearch(q, key, max = 6) {
-  const r = await fetch(`${API}?part=snippet&type=video&videoEmbeddable=true&maxResults=${max}&q=${enc(q)}&key=${enc(key)}`);
+  const r = await fetch(`${API}?part=snippet&type=video&videoEmbeddable=true&videoSyndicated=true&maxResults=${max}&q=${enc(q)}&key=${enc(key)}`);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const reason = j.error?.errors?.[0]?.reason || '';
@@ -26,15 +27,24 @@ async function apiSearch(q, key, max = 6) {
   return j.items || [];
 }
 
+export function markBad(id) { if (!id) return; bad.add(id); LS.set('ytbad', [...bad].slice(-800)); }
+// запомнить, какое видео реально заиграло, — в следующий раз сразу его
+export function markGood(key, id) {
+  if (!key || !id || !cache[key]) return;
+  cache[key] = [id, ...cache[key].filter((x) => x !== id)];
+  LS.set('ytmap2', cache);
+}
+export const trackKeyYT = (track) => low(primary(track.artist) + ' — ' + cleanTitle(track.title));
+
 export const yt = {
   hasKey: () => !!(settings.ytKey && settings.ytKey.trim()),
   async check(key) { await apiSearch('test', key, 1); return true; },
   // Песня → список подходящих видео (лучшее первым; если первое не встраивается — пробуем следующее)
   async find(track) {
-    const k = low(primary(track.artist) + ' — ' + cleanTitle(track.title));
-    if (cache[k]) return cache[k];
+    const k = trackKeyYT(track);
+    if (cache[k]) { const ok = cache[k].filter((id) => !bad.has(id)); if (ok.length) return ok; }
     const artist = primary(track.artist), title = cleanTitle(track.title);
-    const items = await apiSearch(`${artist} ${title}`, settings.ytKey.trim());
+    const items = await apiSearch(`${artist} ${title}`, settings.ytKey.trim(), 8);
     const wantLive = /live|концерт/i.test(title), wantRemix = /remix|ремикс/i.test(title);
     const scored = items.map((v, i) => {
       const t = low(v.snippet?.title), ch = low(v.snippet?.channelTitle);
@@ -51,12 +61,12 @@ export const yt = {
       if (bare === want || bare.startsWith(want)) s += 2;           // «Исполнитель - Название» без лишнего
       return [s, v.id?.videoId];
     }).filter((x) => x[1]).sort((a, b) => b[0] - a[0]);
-    const ids = scored.slice(0, 4).map((x) => x[1]);
+    const ids = scored.map((x) => x[1]).filter((id) => !bad.has(id)).slice(0, 6);
     if (ids.length) {
       cache[k] = ids;
       const keys = Object.keys(cache);
       if (keys.length > 600) for (const old of keys.slice(0, keys.length - 600)) delete cache[old];
-      LS.set('ytmap', cache);
+      LS.set('ytmap2', cache);
     }
     return ids;
   },
@@ -96,7 +106,8 @@ export class YTBackend {
     this.ready.catch(() => { this.ready = null; });
     return this.ready;
   }
-  async load(ids, autoplay = true) {
+  async load(ids, autoplay = true, key = null) {
+    this.key = key;
     this.ids = ids; this.i = 0; this.playing = false; this.state = -1;
     await this.ensure();
     clearTimeout(this.tapT);
@@ -104,14 +115,23 @@ export class YTBackend {
     // видео, только ставим его (красная кнопка YouTube) — попытка автозапуска «вешает» загрузку.
     if (autoplay && (this.unlocked || !isIOS)) {
       this.player.loadVideoById(ids[0]);
-      this.tapT = setTimeout(() => { if (this.state !== 1) bus.emit('yt:needtap'); }, 3000);
+      this._watch();
+      if (!this.unlocked) this.tapT = setTimeout(() => { if (this.state !== 1) bus.emit('yt:needtap'); }, 3000);
     } else {
       this.player.cueVideoById(ids[0]);
       if (autoplay) bus.emit('yt:needtap');
     }
   }
+  // «зависло на загрузке» → следующее видео (только когда звук уже разрешён касанием)
+  _watch() {
+    clearTimeout(this.stallT);
+    if (!this.unlocked) return;
+    this.stallT = setTimeout(() => { if (this.state !== 1 && this.state !== 2) this._error('stall'); }, 9000);
+  }
   _state(s) {
     this.state = s;
+    if (s === 1) { clearTimeout(this.stallT); this.stallT = null; markGood(this.key, this.ids[this.i]); }
+    if ((s === 3 || s === -1) && this.unlocked && !this.stallT) this._watch();
     if (s === 1) { this.unlocked = true; clearTimeout(this.tapT); bus.emit('yt:started'); this.playing = true; try { this.player.setPlaybackRate(this.rate); } catch { /* */ } bus.emit('audio:playing'); bus.emit('audio:state'); }
     else if (s === 2 || s === 5 || s === -1) { this.playing = false; bus.emit('audio:state'); }
     else if (s === 0) { this.playing = false; bus.emit('audio:state'); bus.emit('audio:ended'); }
@@ -120,7 +140,9 @@ export class YTBackend {
   get videoId() { return this.ids[this.i]; }
   _error(code) {
     // 101/150 — владелец запретил встраивание; пробуем следующее видео
-    if (this.i < this.ids.length - 1) { this.i++; this.player.loadVideoById(this.ids[this.i]); return; }
+    clearTimeout(this.stallT); this.stallT = null;
+    markBad(this.ids[this.i]);
+    if (this.i < this.ids.length - 1) { this.i++; this.player.loadVideoById(this.ids[this.i]); this._watch(); return; }
     this.playing = false;
     bus.emit('yt:error', code);
   }

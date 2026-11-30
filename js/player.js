@@ -4,7 +4,7 @@ import { engine } from './audio.js';
 import { files } from './files.js';
 import { buildBatch, MOODS } from './wave.js';
 import { deezer } from './sources.js';
-import { yt } from './youtube.js';
+import { yt, trackKeyYT } from './youtube.js';
 import { toast, shuffled } from './util.js';
 
 export const P = {
@@ -64,7 +64,7 @@ async function loadAndPlay(track, autoplay = true) {
       listen.track = { ...track, duration: track.fullDuration || 0 };
       bus.emit('track', track);
       try {
-        await engine.loadYT(ids, autoplay);
+        await engine.loadYT(ids, autoplay, trackKeyYT(track));
         P.loaded = true;
         if (autoplay) lib.pushHistory(track); else P.loading = false;
         bus.emit('yt:loaded', autoplay);

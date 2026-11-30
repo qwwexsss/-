@@ -106,13 +106,13 @@ class Engine {
   get playing() { return this.mode === 'yt' ? !!this.ytb?.playing : this._playing; }
   set playing(v) { this._playing = v; }
   setYT(b) { this.ytb = b; }
-  async loadYT(ids, autoplay = true) {
+  async loadYT(ids, autoplay = true, key = null) {
     this.resetBeat();
     this.el.pause();
     this.mode = 'yt';
     this.ytb.setVolume(settings.volume);
     this.ytb.setRate(settings.rate || 1);
-    await this.ytb.load(ids, autoplay);
+    await this.ytb.load(ids, autoplay, key);
   }
   setVolume(v) {
     this.ytb?.setVolume(v);
