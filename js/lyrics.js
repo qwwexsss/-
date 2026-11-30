@@ -47,7 +47,7 @@ export async function getLyrics(track) {
 
   const title = cleanTitle(track.title || '');
   const artist = (track.artist || '').replace(/\b(feat|ft)\.?\s.*$/i, '').trim();
-  const dur = Math.round(track.duration || 0);
+  const dur = Math.round(track.fullDuration || track.duration || 0);
   let found = null;
 
   if (title && artist) {

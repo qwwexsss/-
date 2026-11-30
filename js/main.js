@@ -22,6 +22,9 @@ async function boot() {
   requestAnimationFrame(loop);
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    const had = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } });
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 }

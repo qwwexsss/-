@@ -1,5 +1,5 @@
 // Офлайн-оболочка: интерфейс открывается без интернета. Музыка и API не кэшируются (оффлайн-треки лежат в IndexedDB).
-const VER = 'wave-v1';
+const VER = 'wave-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/main.js', 'js/ui.js', 'js/util.js', 'js/store.js', 'js/files.js', 'js/id3.js', 'js/sources.js', 'js/wave.js', 'js/lyrics.js', 'js/audio.js', 'js/player.js', 'js/visuals.js',
@@ -12,10 +12,14 @@ self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) =
 self.addEventListener('fetch', (e) => {
   const r = e.request;
   if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
-  // сначала кэш, параллельно обновляем — новая версия подхватится при следующем открытии
+  // сначала сеть (чтобы обновления приходили сразу), без интернета — из кэша
   e.respondWith(caches.open(VER).then(async (c) => {
-    const hit = await c.match(r, { ignoreSearch: true });
-    const net = fetch(r).then((res) => { if (res.ok) c.put(r, res.clone()); return res; }).catch(() => hit);
-    return hit || net;
+    try {
+      const res = await Promise.race([fetch(r), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))]);
+      if (res.ok) c.put(r, res.clone());
+      return res;
+    } catch {
+      return (await c.match(r, { ignoreSearch: true })) || Response.error();
+    }
   }));
 });

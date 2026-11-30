@@ -2,8 +2,16 @@
 import { settings } from './store.js';
 import { files } from './files.js';
 
-const AU = 'https://api.audius.co/v1';
+const AU_HOSTS = ['https://api.audius.co/v1', 'https://discoveryprovider.audius.co/v1'];
+const AU = AU_HOSTS[0];
 const APP = 'app_name=MyWave';
+
+// Если основной адрес Audius не отвечает — пробуем запасной.
+async function auGet(path) {
+  let last;
+  for (const h of AU_HOSTS) { try { return await getJSON(h + path); } catch (e) { last = e; } }
+  throw last;
+}
 
 async function getJSON(url, ms = 12000) {
   const c = new AbortController();
@@ -29,13 +37,11 @@ function mapAu(t) {
 export const audius = {
   id: 'audius', name: 'Audius',
   async search(q, { limit = 24, offset = 0, sort } = {}) {
-    const u = `${AU}/tracks/search?query=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}${sort ? `&sort_method=${sort}` : ''}&${APP}`;
-    const j = await getJSON(u);
+    const j = await auGet(`/tracks/search?query=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}${sort ? `&sort_method=${sort}` : ''}&${APP}`);
     return (j.data || []).filter(okAu).map(mapAu);
   },
   async trending({ genre, time = 'week', limit = 24, offset = 0 } = {}) {
-    const u = `${AU}/tracks/trending?limit=${limit}&offset=${offset}&time=${time}${genre ? `&genre=${encodeURIComponent(genre)}` : ''}&${APP}`;
-    const j = await getJSON(u);
+    const j = await auGet(`/tracks/trending?limit=${limit}&offset=${offset}&time=${time}${genre ? `&genre=${encodeURIComponent(genre)}` : ''}&${APP}`);
     return (j.data || []).filter(okAu).map(mapAu);
   },
 };
@@ -54,13 +60,34 @@ export const jamendo = {
   },
 };
 
-export const SRC_LABEL = { audius: 'Audius', jamendo: 'Jamendo', local: 'Файл', offline: 'Офлайн' };
+// Apple Music / iTunes: обычный каталог (в т.ч. русский), но отдаёт только 30-секундные превью.
+function storeCountry() {
+  const parts = (navigator.language || 'en-US').toLowerCase().split('-');
+  const c = parts[1] && /^[a-z]{2}$/.test(parts[1]) ? parts[1] : parts[0] === 'ru' ? 'ru' : 'us';
+  return c;
+}
+export const itunes = {
+  id: 'itunes', name: 'Apple',
+  async search(q, { limit = 20 } = {}) {
+    const u = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&country=${storeCountry()}&limit=${limit}`;
+    let j;
+    try { j = await getJSON(u); } catch { await new Promise((r) => setTimeout(r, 900)); j = await getJSON(u); } // Apple иногда отвечает 403 — один повтор
+    return (j.results || []).filter((r) => r.previewUrl).map((r) => ({
+      id: 'itunes:' + r.trackId, src: 'itunes', title: r.trackName, artist: r.artistName, album: r.collectionName,
+      cover: (r.artworkUrl100 || '').replace('100x100bb', '600x600bb') || null,
+      duration: 30, fullDuration: Math.round((r.trackTimeMillis || 0) / 1000), preview: true, genre: r.primaryGenreName, url: r.previewUrl,
+    }));
+  },
+};
+
+export const SRC_LABEL = { audius: 'Audius', jamendo: 'Jamendo', itunes: 'Apple · 30 с', local: 'Файл', offline: 'Офлайн' };
 
 export async function searchAll(q, { limit = 24 } = {}) {
   const s = settings.sources;
   const jobs = [];
   if (s.local) jobs.push(['local', files.search(q)]);
   if (s.audius) jobs.push(['audius', audius.search(q, { limit })]);
+  if (s.itunes) jobs.push(['itunes', itunes.search(q, { limit: 15 })]);
   if (s.jamendo && settings.jamendoKey) jobs.push(['jamendo', jamendo.search(q, { limit: 12 })]);
   const settled = await Promise.allSettled(jobs.map((j) => j[1]));
   const lists = [], errors = [];
