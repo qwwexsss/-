@@ -43,8 +43,11 @@ async function srcFor(track) {
 
 function persist() {
   const from = Math.max(0, P.idx - 2);
-  LS.set('last', { queue: P.queue.slice(from, from + 30).map(slim), idx: P.idx - from, wave: P.wave });
+  LS.set('last', { queue: P.queue.slice(from, from + 30).map(slim), idx: P.idx - from, wave: P.wave, time: Math.floor(engine.time || 0), shuffle: P.shuffle, repeat: P.repeat });
 }
+// позиция, перемешивание и повтор переживают перезапуск
+setInterval(() => { if (engine.playing) persist(); }, 5000);
+addEventListener('pagehide', () => persist());
 
 async function loadAndPlay(track, autoplay = true) {
   const my = ++token;
@@ -65,6 +68,7 @@ async function loadAndPlay(track, autoplay = true) {
       bus.emit('track', track);
       try {
         await engine.loadYT(ids, autoplay, trackKeyYT(track));
+        if (my !== token) return;
         P.loaded = true;
         if (autoplay) lib.pushHistory(track); else P.loading = false;
         bus.emit('yt:loaded', autoplay);
@@ -73,7 +77,7 @@ async function loadAndPlay(track, autoplay = true) {
     }
   } else if (track.preview && !yt.hasKey() && !previewHint) {
     previewHint = true;
-    setTimeout(() => toast('Это превью 30 с. Чтобы слушать целиком — добавь ключ YouTube в «Ещё»', 4500), 1200);
+    setTimeout(() => bus.emit('preview:first'), 1200);
   }
 
   const url = await srcFor(track);
@@ -81,6 +85,7 @@ async function loadAndPlay(track, autoplay = true) {
   if (!url) { toast('У трека нет ссылки на аудио'); P.loading = false; bus.emit('state'); return; }
   engine.load(url);
   P.loaded = true;
+  if (P.resumeAt) { const at = P.resumeAt; P.resumeAt = 0; engine.el.addEventListener('loadedmetadata', () => engine.seek(at), { once: true }); }
   if (autoplay) {
     lib.pushHistory(track);
     await engine.play();
@@ -88,6 +93,19 @@ async function loadAndPlay(track, autoplay = true) {
   if (my === token) bus.emit('state');
   persist();
 }
+// сторож: если обычный звук «завис» на загрузке 12 с — перезагружаем, при повторе — следующий трек
+let stallT = null, stallCount = 0;
+bus.on('audio:waiting', () => {
+  if (engine.mode !== 'audio') return;
+  clearTimeout(stallT);
+  stallT = setTimeout(() => {
+    if (engine.mode !== 'audio' || engine.playing && !engine.el.paused && engine.el.readyState >= 3) return;
+    stallCount++;
+    if (stallCount >= 2) { stallCount = 0; toast('Трек не грузится — включаю следующий'); next(); return; }
+    const t = engine.time; engine.el.load(); engine.el.addEventListener('loadedmetadata', () => engine.seek(t), { once: true }); engine.play();
+  }, 12000);
+});
+bus.on('audio:playing', () => { clearTimeout(stallT); stallCount = 0; });
 let previewHint = false, lastYtNotice = 0;
 // «Не грузится» — переключиться с YouTube на 30-секундное превью этой же песни
 export async function previewInstead() {
@@ -171,11 +189,14 @@ export async function startWave(moodId) {
   if (wid === mood.id) settings.lastMood = mood.id;
   P.wave = { mood: wid }; P.queue = []; P.idx = -1; backStack = [];
   P.loading = true; bus.emit('wave'); bus.emit('state');
-  const batch = await buildBatch(wid, { exclude: new Set(lib.history.slice(0, 40).map((t) => t.id)) });
+  const excl = new Set(lib.history.slice(0, 40).map((t) => t.id));
+  let batch = await buildBatch(wid, { exclude: excl }).catch(() => []);
+  if (!batch.length) { await new Promise((r) => setTimeout(r, 1500)); batch = await buildBatch(wid, { exclude: excl }).catch(() => []); } // повтор при сбое сети
   if (!batch.length) { P.loading = false; P.wave = null; bus.emit('wave'); bus.emit('state'); toast('Не удалось собрать волну — проверь интернет'); return false; }
   await playList(batch, 0, { wave: { mood: wid } });
   return true;
 }
+let refillTry = 0;
 async function refill() {
   if (!P.wave || refilling) return;
   refilling = true;
@@ -183,11 +204,18 @@ async function refill() {
     const exclude = new Set([...P.queue.map((t) => t.id), ...lib.history.slice(0, 40).map((t) => t.id)]);
     const recent = P.queue.slice(-4).map((t) => (t.artist || '').toLowerCase());
     const batch = await buildBatch(P.wave.mood, { exclude, recentArtists: recent });
-    P.queue.push(...batch);
-    bus.emit('queue');
+    if (!batch.length) throw new Error('empty');
+    P.queue.push(...batch); refillTry = 0;
+    bus.emit('queue'); persist();
+  } catch {
+    // нет сети — ждём и пробуем снова (2 → 5 → 15 с, и сразу при появлении интернета)
+    refillTry++;
+    if (refillTry === 1) toast('Нет сети — волна продолжится, когда появится интернет');
+    setTimeout(() => { if (P.wave && P.queue.length - P.idx <= 2) refill(); }, [2000, 5000, 15000][Math.min(refillTry - 1, 2)]);
   } finally { refilling = false; }
 }
-function maybeRefill() { if (P.wave && P.queue.length - P.idx <= 4) refill(); }
+addEventListener('online', () => { if (P.wave && P.queue.length - P.idx <= 4) refill(); });
+function maybeRefill() { if (P.wave && P.queue.length - P.idx <= 4) refill().catch(() => {}); }
 
 export function like() {
   if (!P.current) return false;
@@ -209,10 +237,13 @@ export function setSleep(minutes) {
   if (minutes === 'end') P.sleep = { end: true };
   else if (minutes) {
     P.sleep = { until: Date.now() + minutes * 60000 };
-    sleepT = setTimeout(async () => { P.sleep = null; bus.emit('sleep'); await engine.fadeOut(5000); toast('Таймер сна: спокойной ночи'); }, minutes * 60000);
+    sleepT = setTimeout(sleepNow, minutes * 60000);
   }
   bus.emit('sleep');
 }
+async function sleepNow() { if (!P.sleep?.until) return; P.sleep = null; clearTimeout(sleepT); bus.emit('sleep'); await engine.fadeOut(5000); toast('Таймер сна: спокойной ночи'); }
+// в фоне iOS тормозит таймеры — дублируем проверку
+setInterval(() => { if (P.sleep?.until && Date.now() >= P.sleep.until) sleepNow(); }, 5000);
 export function clearSleep() { clearTimeout(sleepT); sleepT = null; P.sleep = null; bus.emit('sleep'); }
 
 // ---- Офлайн ----
@@ -234,7 +265,7 @@ function setupMediaSession() {
   if (!('mediaSession' in navigator)) return;
   const ms = navigator.mediaSession;
   const h = (a, f) => { try { ms.setActionHandler(a, f); } catch { /* не поддерживается */ } };
-  h('play', () => toggle()); h('pause', () => toggle());
+  h('play', () => { if (!P.loaded) toggle(); else engine.play(); }); h('pause', () => engine.pause());
   h('previoustrack', () => prev()); h('nexttrack', () => next());
   h('seekto', (d) => engine.seek(d.seekTime));
   h('seekbackward', () => engine.seek(engine.time - 10)); h('seekforward', () => engine.seek(engine.time + 10));
@@ -276,7 +307,8 @@ export function initPlayer() {
   if (last?.queue?.length) {
     P.queue = last.queue; P.idx = Math.min(Math.max(last.idx, 0), last.queue.length - 1); P.wave = last.wave || null;
     P.current = P.queue[P.idx];
-    P.loaded = false;
+    P.loaded = false; P.resumeAt = last.time || 0;
+    P.shuffle = !!last.shuffle; P.repeat = last.repeat || 'off';
     bus.emit('track', P.current); bus.emit('queue'); bus.emit('wave');
   }
 }

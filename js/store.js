@@ -3,7 +3,17 @@ const PREFIX = 'mywave:';
 
 export const LS = {
   get(k, d) { try { const v = localStorage.getItem(PREFIX + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(PREFIX + k, JSON.stringify(v)); } catch { /* квота / приватный режим */ } },
+  set(k, v) {
+    const val = JSON.stringify(v);
+    try { localStorage.setItem(PREFIX + k, val); }
+    catch {
+      // место закончилось — чистим кэш текстов песен и пробуем снова
+      try {
+        Object.keys(localStorage).filter((x) => x.startsWith(PREFIX + 'lyr2:') || x.startsWith(PREFIX + 'lyr:')).forEach((x) => localStorage.removeItem(x));
+        localStorage.setItem(PREFIX + k, val);
+      } catch { /* приватный режим */ }
+    }
+  },
 };
 
 export const bus = (() => {

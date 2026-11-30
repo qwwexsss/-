@@ -14,6 +14,8 @@ export const MOODS = [
 ];
 // Стартовые любимые артисты (из опроса) — пока волна ещё не знает твой вкус
 export const START_ARTISTS = ['Onda Andar', 'CUPSIZE'];
+export const seedList = () => (settings.seedArtists?.length ? settings.seedArtists : START_ARTISTS);
+export const tune = () => ({ char: 'balance', pop: 'all', lang: 'all', ...(settings.waveTune || {}) });
 export const moodLabel = (id) => (String(id).startsWith('artist:') ? 'Волна: ' + String(id).slice(7) : (MOODS.find((m) => m.id === id)?.name || 'Моя'));
 
 export function moodByTime() {
@@ -58,7 +60,7 @@ export function taste() {
   });
   for (const [a, c] of Object.entries(lib.dislikedArtists)) add(artists, primary(a).toLowerCase(), -2.5 * c);
   const top = (o) => Object.entries(o).filter((e) => e[1] > 0.5).sort((a, b) => b[1] - a[1]).map((e) => e[0]);
-  for (const n of START_ARTISTS) { const a = n.toLowerCase(); if (!(a in artists)) { artists[a] = 1.2; names[a] = n; } }
+  for (const n of seedList()) { const a = n.toLowerCase(); if (!(a in artists)) { artists[a] = 1.2; names[a] = n; } }
   const topArtists = top(artists);
   return { artists, genres, names, topArtists, topNames: topArtists.map((a) => names[a] || a), topGenres: top(genres), plays: lib.plays.length, likes: lib.likes.length };
 }
@@ -67,75 +69,105 @@ const guard = (p) => p.then((r) => r, () => []);
 const guard1 = (p) => p.then((r) => r, () => null);
 
 // Похожие исполнители через Deezer → их популярные треки.
-async function deezerRecs(seedNames) {
+const nrm = (x) => String(x || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, '');
+// исполнитель действительно тот (а не похожее слово: «Capsized» ≠ «CUPSIZE»)
+function sameArtist(a, b) {
+  const x = nrm(primary(a)), y = nrm(b);
+  if (!x || !y) return false;
+  if (x === y || x.includes(y) && y.length >= 4) return true;
+  if (Math.abs(x.length - y.length) > 1) return false;
+  let d = 0; for (let i = 0, j = 0; i < x.length || j < y.length; i++, j++) { if (x[i] !== y[j]) { d++; if (x.length > y.length) j--; else if (y.length > x.length) i--; } if (d > 1) return false; }
+  return true;
+}
+
+// Похожие исполнители через Deezer → их популярные треки (с причиной «почему этот трек»)
+async function deezerRecs(seedNames, wantNew) {
   const picks = shuffled(seedNames.slice(0, 8)).slice(0, 3);
   const seeds = (await Promise.all(picks.map((s) => guard1(deezer.artistByName(s))))).filter(Boolean);
   if (!seeds.length) return [];
-  const related = (await Promise.all(seeds.map((a) => guard(deezer.related(a.id, 15))))).flat();
-  const chosen = [...shuffled(related).slice(0, 6), ...shuffled(seeds).slice(0, 1)];
-  const tops = await Promise.all(chosen.map((a) => guard(deezer.top(a.id, 6))));
-  const seedIds = new Set(seeds.map((a) => a.name.toLowerCase()));
-  return tops.flat().map((t) => ({ ...t, _discovery: !seedIds.has(String(t.artist).toLowerCase()) }));
+  const rel = await Promise.all(seeds.map((a) => guard(deezer.related(a.id, 15)).then((list) => list.map((r) => ({ r, from: a.name })))));
+  const related = rel.flat();
+  const chosen = [...shuffled(related).slice(0, wantNew ? 7 : 5).map((x) => ({ a: x.r, why: 'похоже на ' + x.from, disc: true })),
+    ...shuffled(seeds).slice(0, wantNew ? 1 : 2).map((a) => ({ a, why: 'ты слушаешь ' + a.name, disc: false }))];
+  const tops = await Promise.all(chosen.map((c) => guard(deezer.top(c.a.id, 6)).then((list) => list.map((t) => ({ ...t, _why: c.why, _discovery: c.disc })))));
+  return tops.flat();
 }
 
 // Собирает пачку кандидатов, оценивает и возвращает лучшие.
 export async function buildBatch(moodId, { exclude = new Set(), recentArtists = [] } = {}) {
   const artistSeed = String(moodId).startsWith('artist:') ? String(moodId).slice(7) : null;
   const mood = MOODS.find((m) => m.id === moodId) || MOODS[0];
-  const ts = taste();
+  const ts = taste(), T = tune();
   const seeds = artistSeed ? [artistSeed] : ts.topNames;
   const isMy = mood.id === 'my' || !!artistSeed;
   const off = () => Math.floor(Math.random() * 30);
   const auJobs = [], dzJobs = [];
+  const tag = (p, why) => p.then((list) => list.map((t) => ({ ...t, _why: t._why || why })));
 
   let queries = mood.queries;
-  if (isMy && !seeds.length) queries = ['chill', 'upbeat', 'indie', 'remix'];   // вкус ещё не известен
-  for (const q of shuffled(queries).slice(0, 2)) {
-    auJobs.push(guard(audius.search(q, { limit: 20, offset: off(), sort: mood.underground ? 'recent' : undefined })));
+  if (isMy && !seeds.length) queries = ['chill', 'upbeat', 'indie', 'remix'];
+  if (T.pop !== 'popular') {
+    for (const q of shuffled(queries).slice(0, 2)) {
+      auJobs.push(tag(guard(audius.search(q, { limit: 20, offset: off(), sort: T.pop === 'under' ? 'recent' : undefined })), `настроение «${mood.name}»`));
+    }
+    // твои исполнители на Audius — только если это действительно они
+    if (seeds.length && (isMy || Math.random() < 0.4)) {
+      for (const a of shuffled(seeds.slice(0, 8)).slice(0, isMy ? 3 : 1)) {
+        auJobs.push(guard(audius.search(a, { limit: 20 })).then((list) => list.filter((t) => sameArtist(t.artist, a)).map((t) => ({ ...t, _why: 'ты слушаешь ' + a }))));
+      }
+    }
+    const myGenres = ts.topGenres.filter(Boolean);
+    const genre = isMy && myGenres.length ? rand(myGenres) : rand(mood.genres.length ? mood.genres : ['Electronic']);
+    if (T.pop !== 'under') auJobs.push(tag(guard(audius.trending({ genre, time: rand(['week', 'month', 'allTime']), limit: 20, offset: off() })), 'в тренде: ' + genre));
   }
-  // твои исполнители: на Audius это их треки, ремиксы и каверы
-  if (seeds.length && (isMy || Math.random() < 0.4)) {
-    for (const a of shuffled(seeds.slice(0, 8)).slice(0, isMy ? 3 : 1)) auJobs.push(guard(audius.search(a, { limit: 15 })));
-  }
-  const myGenres = ts.topGenres.filter(Boolean);
-  const genre = isMy && myGenres.length ? rand(myGenres) : rand(mood.genres.length ? mood.genres : ['Electronic']);
-  if (!mood.underground) auJobs.push(guard(audius.trending({ genre, time: rand(['week', 'month', 'allTime']), limit: 20, offset: off() })));
-  // популярная музыка похожих исполнителей — для «Моей» (и иногда для других настроений)
-  const usePreviews = settings.wavePreviews !== false && seeds.length && (isMy || (!mood.underground && Math.random() < 0.3));
-  if (usePreviews) dzJobs.push(deezerRecs(seeds).catch(() => []));
+  const usePreviews = settings.wavePreviews !== false && T.pop !== 'under' && seeds.length && (isMy || Math.random() < 0.3 || T.pop === 'popular');
+  if (usePreviews) dzJobs.push(deezerRecs(seeds, T.char === 'new').catch(() => []));
 
   const [auPool, dzPool] = await Promise.all([Promise.all(auJobs).then((x) => x.flat()), Promise.all(dzJobs).then((x) => x.flat())]);
+  const discW = T.char === 'fav' ? 0 : T.char === 'new' ? 1.8 : 0.9;
+  const favW = T.char === 'fav' ? 1.2 : T.char === 'new' ? 0.4 : 0.8;
+  const cyr = /[а-яё]/i;
 
   const score = (t) => {
     if (!t || exclude.has(t.id) || lib.dislikedTracks.has(t.id)) return null;
     const len = t.preview ? t.fullDuration || 180 : t.duration;
     if (len < 45 || len > 900) return null;
     if (/podcast|spoken|audiobook|comedy/i.test(t.genre || '')) return null;
-    if (mood.underground && t.plays > 6000) return null;
+    if (T.pop === 'under' && t.plays > 6000) return null;
+    if (T.lang === 'ru' && !cyr.test(t.title + t.artist)) return null;
+    if (T.lang === 'foreign' && cyr.test(t.title + t.artist)) return null;
     const a = primary(t.artist).toLowerCase();
     let s = Math.random();
-    s += Math.max(-3, Math.min(2.5, ts.artists[a] || 0)) * 0.8;
+    s += Math.max(-3, Math.min(2.5, ts.artists[a] || 0)) * favW;
     s += auGenre(t.genre) && ts.genres[auGenre(t.genre)] > 0 ? 0.5 : 0;
     s -= (lib.dislikedArtists[a] || 0) * 2.5;
     if (recentArtists.includes(a)) s -= 1.5;
-    if (mood.id === 'remix' && t.remix) s += 1;
-    if (t._discovery) s += 0.9;            // новые, но похожие исполнители (своё/новое ≈ пополам)
+    if (t._discovery) s += discW;
+    if (T.pop === 'popular' && t.plays) s += Math.min(1.5, Math.log10(t.plays + 1) / 3);
     return s < -1 ? null : s;
   };
+  // убрать повторы: тот же трек с другой площадки или перезалив
+  const keyOf = (t) => nrm(primary(t.artist)) + '|' + nrm(String(t.title).replace(/\(.*?\)|\[.*?\]/g, ''));
+  const seenKey = new Set(exclude);
   const rank = (pool) => {
     const seen = new Set(), out = [];
     for (const t of pool) { if (seen.has(t.id)) continue; seen.add(t.id); const s = score(t); if (s != null) out.push([s, t]); }
-    return shuffled(out.sort((x, y) => y[0] - x[0]).slice(0, 16)).map((x) => x[1]);
+    return shuffled(out.sort((x, y) => y[0] - x[0]).slice(0, 18)).map((x) => x[1]);
   };
   const au = rank(auPool), dz = rank(dzPool);
-  // смешиваем: полные треки и превью попеременно, не больше 3 подряд от одного исполнителя
-  const out = [];
-  while (out.length < 12 && (au.length || dz.length)) {
-    const from = dz.length && (!au.length || out.length % 2 === 0) ? dz : au;
-    const t = from.shift();
-    const a = primary(t.artist).toLowerCase();
-    if (out.slice(-3).filter((x) => primary(x.artist).toLowerCase() === a).length >= 2) continue;
-    out.push(t);
+  const ratio = T.pop === 'popular' ? 3 : 2;   // сколько превью на один полный трек
+  const out = [], perArtist = {}, later = [];
+  const take = (t) => {
+    const a = primary(t.artist).toLowerCase(), k = keyOf(t);
+    if (seenKey.has(k) || (perArtist[a] || 0) >= 2) return true;
+    if (out.slice(-2).some((x) => primary(x.artist).toLowerCase() === a)) { later.push(t); return true; } // не подряд
+    seenKey.add(k); perArtist[a] = (perArtist[a] || 0) + 1; out.push(t); return true;
+  };
+  let guardN = 0;
+  while (out.length < 12 && (au.length || dz.length) && guardN++ < 200) {
+    const from = dz.length && (!au.length || out.length % ratio !== ratio - 1) ? dz : au;
+    take(from.shift());
   }
+  for (const t of later) { if (out.length >= 12) break; const a = primary(t.artist).toLowerCase(), k = keyOf(t); if (!seenKey.has(k) && (perArtist[a] || 0) < 2) { seenKey.add(k); perArtist[a] = (perArtist[a] || 0) + 1; out.push(t); } }
   return out;
 }

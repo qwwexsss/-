@@ -102,6 +102,11 @@ class Engine {
       this.master.gain.value = settings.volume;
       this.graph = true;
       bus.emit('audio:graph');
+      // iOS приостанавливает звук после звонка/блокировки — возобновляем сами
+      const revive = () => { if (this.ctx.state !== 'running' && !this.el.paused) this.ctx.resume().catch(() => {}); };
+      this.ctx.onstatechange = revive;
+      document.addEventListener('visibilitychange', revive);
+      addEventListener('focus', revive);
     } catch (e) {
       console.warn('WebAudio graph failed', e);
       this.graph = false;

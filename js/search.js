@@ -11,7 +11,7 @@ const SOURCES = {
   local: (q) => files.search(q),
   jamendo: (q, n) => (settings.jamendoKey ? jamendo.search(q, { limit: n }) : Promise.resolve([])),
 };
-export const SCOPES = [['all', 'Везде'], ['deezer', 'Deezer'], ['itunes', 'Apple Music'], ['audius', 'Audius'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
+export const SCOPES = [['all', 'Везде'], ['deezer', 'Deezer'], ['itunes', 'Apple Music'], ['audius', 'Полные треки'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
 
 // ---- транслитерация ----
 const C2L = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
@@ -55,9 +55,20 @@ function wordMatch(qw, text) {
   if (qp.length >= 3 && tw.some((w) => { const p = phon(w); return p.length >= 3 && (p.startsWith(qp) || qp.startsWith(p) || lev(p, qp) <= 1); })) return 1.5;
   return 0;
 }
+// «Скриптонит - Position» от чужого аккаунта на Audius — это перезалив, не оригинал
+function isReupload(t) {
+  if (t.src !== 'audius') return false;
+  const m = String(t.title).split(/\s[-–—]\s/);
+  if (m.length < 2) return false;
+  const left = words(m[0]).join(''), up = words(t.artist).join('');
+  return left.length >= 3 && up && !up.includes(left) && !left.includes(up);
+}
 function relevance(t, qws) {
   let s = 0;
-  for (const w of qws) s += Math.max(wordMatch(w, t.title) * 1.1, wordMatch(w, t.artist), wordMatch(w, t.album) * 0.5);
+  if (isReupload(t)) { t.reupload = true; s -= 1.5; }
+  // совпадение по исполнителю важнее, чем «при участии» в названии
+  for (const w of qws) s += Math.max(wordMatch(w, t.title) * 0.9, wordMatch(w, t.artist) * 1.3, wordMatch(w, t.album) * 0.5);
+  if (t.src === 'audius' && !qws.some((w) => wordMatch(w, t.artist)) && qws.some((w) => wordMatch(w, t.title))) s -= 0.8;
   if (!t.preview) s += 0.3;
   return s;
 }
