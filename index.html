@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sona</title>
 <meta name="description" content="Личный плеер с «Моей волной», эквалайзером, текстами и живыми обоями">
 <meta name="theme-color" content="#cfe4fa">
@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Sona">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=2">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -58,7 +58,7 @@
     <!-- ВОЛНА -->
     <section class="screen active" id="screen-wave" data-tab="wave">
       <div class="wlayer" id="wl-wave"></div>
-      <div class="top-line"><span><b class="brand pen">Sona</b> · <span id="greet">Добрый вечер</span></span><button class="ed-open" id="ed-btn-wave"><svg class="ico"><use href="#i-edit"/></svg>Изменить</button></div>
+      <div class="top-line"><span><b class="brand pen">Sona</b> · <span id="greet">Добрый вечер</span></span><button class="ic ed-open" id="ed-btn-wave" aria-label="Изменить интерфейс"><svg class="ico"><use href="#i-edit"/></svg></button></div>
       <div class="hero">
         <h1 class="pen big">Моя волна</h1>
         <p class="sub">бесконечный поток под твоё настроение</p>
@@ -72,7 +72,7 @@
         <div class="wc-stamp like">нравится</div><div class="wc-stamp nope">не то</div>
         <div class="wc-cover" id="wc-cover"></div>
         <div class="wc-meta"><b id="wc-title">—</b><span id="wc-artist">—</span></div>
-        <small class="wc-hint">← не то · смахни · нравится →</small>
+        <small class="wc-why" id="wc-why"></small>
       </div>
       <div class="wave-state" id="wave-state">Выбери настроение и нажми на волну</div>
       <div class="moods" id="moods"></div>
@@ -112,31 +112,7 @@
     <!-- НАСТРОЙКИ -->
     <section class="screen" id="screen-settings" data-tab="settings">
       <h1 class="pen">Настройки</h1>
-      <h3 class="cap">Тема</h3>
-      <div class="themes" id="themes"></div>
-      <label class="row-set"><span>Тёмная тема как на телефоне<small>когда на iPhone тёмный режим — включается «Ночь»</small></span><span class="switch"><input type="checkbox" id="set-autodark"><i></i></span></label>
-      <label class="row-set" hidden><span>Движение обоев</span><span class="switch"><input type="checkbox" id="set-motion"><i></i></span></label>
-
-      <button class="btn wide accent" id="ed-btn-set" style="margin-top:14px"><svg class="ico"><use href="#i-edit"/></svg>Изменить интерфейс вручную</button>
-
-      <h3 class="cap">Свои цвета для <span id="col-for">«Неба»</span></h3>
-      <div class="card col-set">
-        <label class="col-row"><span>Главный цвет</span><input type="color" id="col-accent"></label>
-        <label class="col-row"><span>Цвет фона</span><input type="color" id="col-bg"></label>
-        <button class="btn" id="col-reset">Вернуть как было</button>
-      </div>
-
-      <h3 class="cap">Своё фото на фон</h3>
-      <div class="card col-set">
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn accent" id="photo-pick">Выбрать фото</button><button class="btn" id="photo-del" hidden>Убрать фото</button></div>
-        <label class="rng" id="photo-blur-row" hidden><span>Размытие</span><input type="range" id="photo-blur" min="0" max="30" step="1"></label>
-        <input type="file" id="photo-in" accept="image/*" hidden>
-      </div>
-
-      <h3 class="cap">Оформление</h3>
-      <div class="card look-set" id="look-set"></div>
-
-      <h3 class="cap">Полные песни (YouTube)</h3>
+      <h3 class="cap" id="yt-section">Полные песни</h3>
       <div class="card yt-set">
         <p id="yt-status" class="yt-status">Сейчас популярные песни играют по 30 секунд. С ключом YouTube они будут играть целиком — прямо здесь.</p>
         <label class="field" style="margin-top:6px"><span>Ключ YouTube</span><input id="yt-key" type="text" placeholder="вставь ключ сюда (начинается с AIza…)" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
@@ -154,19 +130,50 @@
       </div>
       <label class="row-set"><span>Играть популярное целиком<small>через YouTube, когда ключ добавлен</small></span><span class="switch"><input type="checkbox" id="set-fullyt"><i></i></span></label>
 
+      <h3 class="cap">Сон и звук</h3>
+      <div class="sleepset"><button class="btn" id="set-sleep"><svg class="ico"><use href="#i-moon"/></svg><span id="set-sleep-t">Таймер сна</span></button></div>
+      <button class="btn wide" id="set-eq" style="margin-top:10px"><svg class="ico"><use href="#i-eq"/></svg>Звук: Slowed, Speed up, Бас…</button>
+      <label class="row-set"><span>Играть при выключенном экране — надёжно<small>включи, если на iPhone музыка замолкает при блокировке. Режимы звука тогда отключатся.</small></span><span class="switch"><input type="checkbox" id="set-fx"><i></i></span></label>
+
+      <h3 class="cap">Тема</h3>
+      <div class="themes" id="themes"></div>
+      <label class="row-set"><span>Тёмная тема как на телефоне<small>когда на iPhone тёмный режим — включается «Ночь»</small></span><span class="switch"><input type="checkbox" id="set-autodark"><i></i></span></label>
+      <label class="row-set" hidden><span>Движение обоев</span><span class="switch"><input type="checkbox" id="set-motion"><i></i></span></label>
+
+      <details class="grp"><summary>Внешний вид: цвета, фото, оформление</summary>
+      <button class="btn wide accent" id="ed-btn-set" style="margin-top:14px"><svg class="ico"><use href="#i-edit"/></svg>Изменить интерфейс вручную</button>
+      <h3 class="cap">Свои цвета для <span id="col-for">«Неба»</span></h3>
+      <div class="card col-set">
+        <label class="col-row"><span>Главный цвет</span><input type="color" id="col-accent"></label>
+        <label class="col-row"><span>Цвет фона</span><input type="color" id="col-bg"></label>
+        <button class="btn" id="col-reset">Вернуть как было</button>
+      </div>
+
+      <h3 class="cap">Своё фото на фон</h3>
+      <div class="card col-set">
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn accent" id="photo-pick">Выбрать фото</button><button class="btn" id="photo-del" hidden>Убрать фото</button></div>
+        <label class="rng" id="photo-blur-row" hidden><span>Размытие</span><input type="range" id="photo-blur" min="0" max="30" step="1"></label>
+        <input type="file" id="photo-in" accept="image/*" hidden>
+      </div>
+      <h3 class="cap">Оформление</h3>
+      <div class="card look-set" id="look-set"></div>
+      </details>
+
+      <details class="grp"><summary>«Моя волна»</summary>
+      <button class="btn wide" id="ob-again" style="margin-top:12px"><svg class="ico"><use href="#i-lib"/></svg>Изменить любимых исполнителей</button>
+      <label class="row-set"><span>Популярное в «Моей волне»<small>добавлять треки похожих исполнителей (отрывки 30 с или целиком через YouTube)</small></span><span class="switch"><input type="checkbox" id="set-wprev"><i></i></span></label>
+      </details>
+
+      <details class="grp"><summary>Для опытных: источники музыки</summary>
       <h3 class="cap">Источники музыки</h3>
       <div class="card list-set" id="sources-set"></div>
-      <label class="row-set"><span>Популярное в «Моей волне»<small>добавлять треки похожих исполнителей из Deezer (превью 30 с)</small></span><span class="switch"><input type="checkbox" id="set-wprev"><i></i></span></label>
+      
       <label class="field"><span>Jamendo — бесплатный ключ (необязательно)</span><input id="jam-key" type="text" placeholder="client_id с developer.jamendo.com" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-
-      <h3 class="cap">Звук</h3>
-      <label class="row-set"><span>Эквалайзер и анализ звука<small>если на iPhone музыка глохнет при блокировке экрана — выключи и перезапусти приложение</small></span><span class="switch"><input type="checkbox" id="set-fx"><i></i></span></label>
-      <button class="btn wide" id="set-eq"><svg class="ico"><use href="#i-eq"/></svg>Открыть эквалайзер</button>
-      <div class="sleepset"><button class="btn" id="set-sleep"><svg class="ico"><use href="#i-moon"/></svg><span id="set-sleep-t">Таймер сна</span></button></div>
+      </details>
 
       <h3 class="cap">Данные</h3>
       <button class="btn wide danger" id="set-clear"><svg class="ico"><use href="#i-trash"/></svg>Стереть лайки и историю</button>
-      <p class="foot">Всё хранится только на этом устройстве. Без рекламы, без аккаунтов, бесплатно.</p>
+      <p class="foot">Sona · всё хранится только на этом телефоне · без рекламы и аккаунтов</p>
     </section>
   </main>
 
@@ -191,7 +198,7 @@
       <div class="wlayer" id="wl-player"></div>
       <header class="pl-head" id="pl-drag">
         <button class="ic" id="pl-close" aria-label="Свернуть"><svg class="ico"><use href="#i-down"/></svg></button>
-        <div class="pl-ctx"><span class="cap">Сейчас играет</span><span id="pl-ctx">—</span></div>
+        <div class="pl-ctx"><span class="cap">Сейчас играет</span><span id="pl-ctx">—</span><small id="pl-why" hidden></small></div>
         <div class="hd-r"><button class="ic" id="ed-btn-player" aria-label="Изменить"><svg class="ico"><use href="#i-edit"/></svg></button><button class="ic" id="pl-queue-btn" aria-label="Очередь"><svg class="ico"><use href="#i-queue"/></svg></button></div>
       </header>
 
@@ -267,11 +274,12 @@
     </div>
   </div>
 
+  <div id="onboard" hidden></div>
   <div id="sheet" hidden><div class="sheet-bg"></div><div class="sheet-card" id="sheet-card"></div></div>
   <div id="ed-frame" hidden><i class="ed-h" data-h="rot"></i><i class="ed-h" data-h="size"></i></div>
   <div id="ed-bar" hidden></div>
   <input type="file" id="ed-photo" accept="image/*" hidden>
-  <div id="toast" role="status"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
 </div>
 
 <input type="file" id="file-in" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac" multiple hidden>

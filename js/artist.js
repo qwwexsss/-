@@ -12,18 +12,34 @@ export async function openArtist(who, api) {
   try { if (!a) a = await deezer.artistByName(who); } catch { /* нет связи */ }
   if (!a) { view.innerHTML = `<button class="btn" id="ar-back">${api.ic('prev')}Назад</button><div class="empty"><span class="pen">Исполнитель не найден</span>Попробуй написать имя иначе.</div>`; $('#ar-back').onclick = () => closeArtist(); return; }
   stack.push(a);
-  const [top, rel] = await Promise.all([deezer.top(a.id, 25).catch(() => []), deezer.related(a.id, 14).catch(() => [])]);
+  const [top, rel, albums] = await Promise.all([deezer.top(a.id, 25).catch(() => []), deezer.related(a.id, 14).catch(() => []), deezer.albums(a.id).catch(() => [])]);
   const pic = a.picture_xl || a.picture_big || a.picture_medium || '';
   view.innerHTML = `<button class="btn" id="ar-back">${api.ic('prev')}Назад</button>
     <div class="ar-head"><div class="ar-pic" style="background-image:url('${esc(pic)}')"></div><h1 class="pen">${esc(a.name)}</h1>${a.nb_fan ? `<small>${Number(a.nb_fan).toLocaleString('ru-RU')} слушателей на Deezer</small>` : ''}
     <div class="pl-btns"><button class="btn accent" id="ar-play">${api.ic('play')}Слушать</button><button class="btn" id="ar-wave">${api.ic('wave')}Волна артиста</button></div></div>
     <h3 class="cap sec-title">Популярные песни</h3><div id="ar-top"></div>
+    ${albums.length ? `<h3 class="cap sec-title">Альбомы и синглы</h3><div class="ar-albums">${albums.map((al, i) => `<button class="ar-al" data-al="${i}"><i style="background-image:url('${esc(al.cover_medium || '')}')"></i><b>${esc(al.title)}</b><small>${esc((al.release_date || '').slice(0, 4))}${al.record_type ? ' · ' + ({ album: 'альбом', single: 'сингл', ep: 'EP' }[al.record_type] || al.record_type) : ''}</small></button>`).join('')}</div>` : ''}
     ${rel.length ? `<h3 class="cap sec-title">Похожие исполнители</h3><div class="ar-rel">${rel.map((r, i) => `<button class="ar-chip" data-i="${i}"><i style="background-image:url('${esc(r.picture_medium || '')}')"></i><span>${esc(r.name)}</span></button>`).join('')}</div>` : ''}`;
   $('#ar-back').onclick = () => closeArtist();
   if (top.length) api.renderTracks($('#ar-top'), top); else $('#ar-top').innerHTML = '<div class="empty">Песни не нашлись</div>';
   $('#ar-play').onclick = () => top.length && api.playList(top, 0);
   $('#ar-wave').onclick = () => { api.startWave('artist:' + a.name); toast('Волна по «' + a.name + '» собирается…'); };
+  view.querySelector('.ar-albums')?.addEventListener('click', (e) => { const b = e.target.closest('.ar-al'); if (b) openAlbum(albums[+b.dataset.al], a, api); });
   view.querySelector('.ar-rel')?.addEventListener('click', (e) => { const b = e.target.closest('.ar-chip'); if (b) openArtist(rel[+b.dataset.i], api); });
+}
+async function openAlbum(al, artist, api) {
+  const view = $('#artist-view'); view.scrollTop = 0;
+  view.innerHTML = `<button class="btn" id="al-back">${api.ic('prev')}${esc(artist.name)}</button><div class="skel" style="height:200px;border-radius:24px"></div>`;
+  $('#al-back').onclick = () => { stack.pop(); openArtist(artist, api); };
+  let data = null; try { data = await deezer.album(al.id); } catch { /* нет связи */ }
+  const tracks = data?.tracks || [];
+  view.innerHTML = `<button class="btn" id="al-back">${api.ic('prev')}${esc(artist.name)}</button>
+    <div class="ar-head"><div class="al-pic" style="background-image:url('${esc(al.cover_xl || al.cover_big || al.cover_medium || '')}')"></div><h1 class="pen">${esc(al.title)}</h1><small>${esc(artist.name)}${al.release_date ? ' · ' + esc(al.release_date.slice(0, 4)) : ''}${tracks.length ? ' · ' + tracks.length + ' треков' : ''}</small>
+    <div class="pl-btns"><button class="btn accent" id="al-play">${api.ic('play')}Слушать</button><button class="btn" id="al-shuf">${api.ic('shuffle')}Перемешать</button></div></div><div id="al-tracks"></div>`;
+  $('#al-back').onclick = () => { stack.pop(); openArtist(artist, api); };
+  if (tracks.length) api.renderTracks($('#al-tracks'), tracks); else $('#al-tracks').innerHTML = '<div class="empty">Треки не загрузились</div>';
+  $('#al-play').onclick = () => tracks.length && api.playList(tracks, 0);
+  $('#al-shuf').onclick = () => tracks.length && api.playList(tracks.slice().sort(() => Math.random() - 0.5), 0);
 }
 export function closeArtist() {
   stack.pop();

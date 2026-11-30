@@ -24,7 +24,13 @@ async function boot() {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     const had = !!navigator.serviceWorker.controller;
     let reloaded = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } });
+    // обновление применяем, только когда музыка на паузе — песня не оборвётся
+    const { engine } = await import('./audio.js');
+    const tryReload = () => { if (had && !reloaded && !engine.playing) { reloaded = true; location.reload(); } };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { pendingReload = true; tryReload(); });
+    let pendingReload = false;
+    const { bus } = await import('./store.js');
+    bus.on('audio:state', () => { if (pendingReload) setTimeout(tryReload, 500); });
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 }

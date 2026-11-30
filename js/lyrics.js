@@ -46,7 +46,7 @@ export function parseLRC(text) {
 async function j(url) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const c = new AbortController();
-    const t = setTimeout(() => c.abort(), 10000);
+    const t = setTimeout(() => c.abort(), 7000);
     try {
       const r = await fetch(url, { signal: c.signal });
       if (r.status === 404) return null;
@@ -93,18 +93,20 @@ export async function getLyrics(track, { force = false } = {}) {
   }
   const dur = Math.round(track.fullDuration || (track.preview ? 0 : track.duration) || 0);
   let netFail = false, pool = [];
+  // все способы поиска для варианта названия — параллельно (быстро даже в плохой сети)
   for (const [artist, title] of variants(track)) {
-    // 1) точное совпадение
-    const exact = await j(`${API}/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}${dur ? `&duration=${dur}` : ''}`);
-    if (exact === undefined) netFail = true;
-    if (exact && (exact.syncedLyrics || exact.plainLyrics || exact.instrumental)) pool.push(exact);
-    // 2) поиск по полям и по строке
-    for (const qs of [`track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`, `q=${encodeURIComponent(`${artist} ${title}`)}`, `track_name=${encodeURIComponent(title)}`]) {
-      const list = await j(`${API}/search?${qs}`);
-      if (list === undefined) { netFail = true; continue; }
-      if (Array.isArray(list)) pool.push(...list.slice(0, 15));
-      if (pool.some((x) => score(x, artist, title, dur) >= 10)) break;
-    }
+    const urls = [
+      `${API}/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}${dur ? `&duration=${dur}` : ''}`,
+      `${API}/search?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`,
+      `${API}/search?q=${encodeURIComponent(`${artist} ${title}`)}`,
+      `${API}/search?track_name=${encodeURIComponent(title)}`,
+    ];
+    const res = await Promise.all(urls.map(j));
+    res.forEach((r) => {
+      if (r === undefined) netFail = true;
+      else if (Array.isArray(r)) pool.push(...r.slice(0, 15));
+      else if (r && (r.syncedLyrics || r.plainLyrics || r.instrumental)) pool.push(r);
+    });
     if (pool.some((x) => score(x, artist, title, dur) >= 10)) break;
   }
   const [a0, t0] = variants(track)[0] || ['', ''];

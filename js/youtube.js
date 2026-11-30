@@ -107,9 +107,11 @@ export class YTBackend {
     return this.ready;
   }
   async load(ids, autoplay = true, key = null) {
+    const req = this.req = (this.req || 0) + 1;
     this.key = key;
     this.ids = ids; this.i = 0; this.playing = false; this.state = -1;
     await this.ensure();
+    if (req !== this.req || this.cancelled) { this.cancelled = false; return; }
     clearTimeout(this.tapT);
     // iPhone не даёт видео со звуком стартовать само: пока пользователь ни разу не нажал ▶ внутри
     // видео, только ставим его (красная кнопка YouTube) — попытка автозапуска «вешает» загрузку.
@@ -148,7 +150,7 @@ export class YTBackend {
   }
   play() { try { this.player?.playVideo(); } catch { /* */ } }
   pause() { try { this.player?.pauseVideo(); } catch { /* */ } }
-  stop() { try { this.player?.stopVideo(); } catch { /* */ } this.playing = false; }
+  stop() { this.req = (this.req || 0) + 1; clearTimeout(this.tapT); clearTimeout(this.stallT); try { this.player?.stopVideo(); } catch { /* */ } this.playing = false; }
   seek(t) { try { this.player?.seekTo(t, true); } catch { /* */ } }
   get time() { try { return this.player?.getCurrentTime?.() || 0; } catch { return 0; } }
   get duration() { try { return this.player?.getDuration?.() || 0; } catch { return 0; } }

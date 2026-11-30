@@ -17,6 +17,7 @@ const ITEMS = {
 };
 const WIDGETS = [['clock', 'Часы'], ['text', 'Свой текст'], ['photo', 'Фото-стикер'], ['viz', 'Мини-волна'], ['np', 'Что играет']];
 
+let confirmReset = false;
 let api = null, editing = null, sel = null, saveT = null;
 const L = () => (settings.layout = settings.layout || {});
 const WG = () => (settings.widgets = settings.widgets || { wave: [], player: [] });
@@ -149,6 +150,8 @@ function act(a) {
   if (a === 'flipbar') { $('#ed-bar').classList.toggle('top'); return; }
   if (a === 'add') return openAdd();
   if (a === 'resetall') {
+    if (!confirmReset) { confirmReset = true; toast('Нажми «Сброс всего» ещё раз, чтобы вернуть экран как был'); setTimeout(() => { confirmReset = false; }, 4000); return; }
+    confirmReset = false;
     for (const [k] of ITEMS[editing]) delete L()[k];
     WG()[editing] = []; save(); applyLayout(); select(null); toast('Вернул как было'); return;
   }
