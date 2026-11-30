@@ -13,6 +13,14 @@ export const LOOK = [
   ['tabs', 'Нижнее меню', [['labels', 'С подписями'], ['icons', 'Только иконки'], ['capsule', 'Капсула']]],
   ['lyr', 'Текст песни', [['peek', 'Строчка'], ['big', 'Крупно'], ['off', 'Скрыть']]],
   ['results', 'Результаты поиска', [['list', 'Список'], ['grid', 'Плитка']]],
+  ['corners', 'Скругление', [['soft', 'Мягкое'], ['round', 'Круглое'], ['sharp', 'Строгое']]],
+  ['glass', 'Стекло', [['glass', 'Стекло'], ['clear', 'Прозрачнее'], ['solid', 'Плотное']]],
+  ['size', 'Размер интерфейса', [['m', 'Обычный'], ['s', 'Компактный'], ['l', 'Крупный']]],
+  ['playbtn', 'Кнопка ▶', [['circle', 'Круг'], ['square', 'Мягкий квадрат'], ['ghost', 'Без фона']]],
+  ['mini', 'Мини-плеер', [['capsule', 'Капсула'], ['bar', 'Полоса'], ['hidden', 'Скрыть']]],
+  ['coversize', 'Размер обложки', [['m', 'Средняя'], ['l', 'Большая'], ['s', 'Маленькая']]],
+  ['orbsize', 'Размер волны', [['m', 'Средняя'], ['l', 'Большая'], ['s', 'Маленькая']]],
+  ['speed', 'Анимации', [['normal', 'Обычно'], ['calm', 'Спокойно'], ['lively', 'Живо']]],
   ['fade', 'Переход между песнями', [['0', 'Сразу'], ['3', 'Плавно'], ['6', 'Очень плавно']]],
   ['wp', 'Живые обои', [['clouds', 'Облака'], ['flow', 'Переливы'], ['still', 'Без движения']]],
 ];
@@ -33,7 +41,8 @@ const hex2rgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) &
 const mix = (c, w, t) => c.map((v, i) => Math.round(v + (w[i] - v) * t));
 const css = (c) => `rgb(${c.join(',')})`;
 const WHITE = [255, 255, 255];
-export const DEFAULT_COLORS = { sky: { accent: '#3b82f6', bg: '#b0d2f5' }, sun: { accent: '#ff7a2f', bg: '#ffd0aa' } };
+export const DEFAULT_COLORS = { sky: { accent: '#4a9ff0', bg: '#bad9f8' }, sun: { accent: '#ff8a3d', bg: '#ffd8b8' } };
+export const SWATCHES = ['#4a9ff0', '#6c8cff', '#8b7cf6', '#3cc2c8', '#36b37e', '#ff8a3d', '#f2668b', '#f5b301'];
 
 let api = null, mq = null;
 
@@ -63,6 +72,8 @@ export function applyAppearance() {
   W.motion = L.wp !== 'still' && settings.motion !== false;
   W.noClouds = L.wp === 'flow';
   api.V.orb.style = L.orb;
+  api.V.speed = L.speed === 'calm' ? 0.55 : L.speed === 'lively' ? 1.6 : 1;
+  setTimeout(() => api.V.orb.resize(), 80);
   api.V.wavebars.style = L.viz;
   applyPhoto();
   api.refreshColors();
@@ -125,6 +136,11 @@ export function initCustom(a) {
 
   // свои цвета
   const ca = $('#col-accent'), cb = $('#col-bg');
+  // цвет в один тап
+  const sw = document.createElement('div'); sw.className = 'swatches';
+  sw.innerHTML = SWATCHES.map((c) => `<button class="sw-dot" data-c="${c}" style="background:${c}" aria-label="Цвет ${c}"></button>`).join('');
+  ca.closest('.col-set').prepend(sw);
+  sw.addEventListener('click', (e) => { const b = e.target.closest('.sw-dot'); if (!b) return; ca.value = b.dataset.c; setCol(); });
   const syncColors = () => {
     const t = settings.theme === 'sun' ? 'sun' : 'sky';
     const c = settings.colors?.[t] || DEFAULT_COLORS[t];

@@ -99,7 +99,7 @@ const DZ = 'https://api.deezer.com';
 const enc = encodeURIComponent;
 const mapDz = (t) => ({
   id: 'deezer:' + t.id, dzid: t.id, src: 'deezer', title: t.title, artist: t.artist?.name || '—', album: t.album?.title,
-  cover: t.album?.cover_big || t.album?.cover_medium || null, duration: 30, fullDuration: t.duration, preview: true, explicit: !!t.explicit_lyrics, url: t.preview,
+  cover: t.album?.cover_big || t.album?.cover_medium || null, duration: 30, fullDuration: t.duration, preview: true, explicit: !!t.explicit_lyrics, rank: t.rank || 0, url: t.preview,
 });
 export const deezer = {
   id: 'deezer', name: 'Deezer',

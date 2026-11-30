@@ -61,7 +61,7 @@ function pack(r) {
   if (!r) return null;
   if (r.instrumental) return { synced: [], plain: null, instrumental: true, id: r.id };
   const synced = r.syncedLyrics ? parseLRC(r.syncedLyrics) : [];
-  if (synced.length) return { synced, plain: r.plainLyrics || null, id: r.id, name: `${r.artistName} — ${r.trackName}` };
+  if (synced.length) return { synced, plain: r.plainLyrics || null, id: r.id, dur: r.duration || 0, name: `${r.artistName} — ${r.trackName}` };
   if (r.plainLyrics) return { synced: [], plain: r.plainLyrics, id: r.id, name: `${r.artistName} — ${r.trackName}` };
   return null;
 }

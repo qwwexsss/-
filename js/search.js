@@ -109,6 +109,9 @@ export async function smartSearch(q, scope = 'all') {
     seen.add(t.id); seenKey.add(k);
     out.push({ t, s: relevance(t, qws), i });
   });
+  // при равной похожести выше — популярнее (Deezer rank, прослушивания Audius)
+  const pop = (t) => (t.rank ? Math.log10(t.rank + 1) / 6 : t.plays ? Math.log10(t.plays + 1) / 7 : 0);
+  out.forEach((x) => { x.s += pop(x.t) * 0.9; });
   out.sort((a, b) => b.s - a.s || a.i - b.i);
   let items = out.map((x) => x.t);
   if (relaxed) items = out.filter((x) => x.s > 0).map((x) => x.t).concat(out.filter((x) => x.s <= 0).map((x) => x.t)).slice(0, 40);

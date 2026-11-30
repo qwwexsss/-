@@ -17,7 +17,7 @@ import { needOnboarding, openOnboarding } from './onboarding.js';
 import { tune } from './wave.js';
 import { exportBackup, importBackup, importPlaylist, renderStats, follows, releases, GENRES, genreChart } from './features.js';
 import { openAlbum } from './artist.js';
-import { SCBackend, oembed as scOembed } from './soundcloud.js';
+import { SCBackend, oembed as scOembed, findArtist } from './soundcloud.js';
 import { diag } from './player.js';
 import { deezer } from './sources.js';
 import { getLyrics, candidates, choose, getOffset, setOffset } from './lyrics.js';
@@ -442,7 +442,7 @@ async function loadLyrics(t, force = false) {
   const off = getOffset(t.id);
   if (r?.error) lyr = { status: 'error', synced: [], plain: null, idx: -2, id: t.id };
   else if (r?.instrumental) lyr = { status: 'instr', synced: [], plain: null, idx: -2, id: t.id };
-  else if (r) lyr = { status: r.synced.length ? 'synced' : 'plain', synced: r.synced, plain: r.plain, idx: -2, id: t.id, name: r.name, off };
+  else if (r) lyr = { status: r.synced.length ? 'synced' : 'plain', synced: r.synced, plain: r.plain, idx: -2, id: t.id, name: r.name, off, dur: r.dur || 0, fixed: false };
   else lyr = { status: 'none', synced: [], plain: null, idx: -2, id: t.id };
   renderLyrics();
 }
@@ -473,7 +473,17 @@ function scrollLyrics(instant) {
   if (!el) return;
   body.scrollTo({ top: el.offsetTop - body.clientHeight * 0.3, behavior: instant ? 'auto' : 'smooth' });
 }
+let lyrSyncMode = false;
+function autoFixLyrics() {
+  if (lyr.status !== 'synced' || lyr.fixed || !P.current || lyr.id !== P.current.id) return;
+  const d = engine.duration; if (!d || d < 45 || !engine.playing || engine.time < 3) return;
+  lyr.fixed = true;
+  if (!lyr.dur || Math.abs(d - lyr.dur) <= 5 || getOffset(P.current.id)) return;
+  const best = candidates(P.current.id).filter((c) => c.synced && c.dur && Math.abs(c.dur - d) <= 3).sort((a, b) => Math.abs(a.dur - d) - Math.abs(b.dur - d))[0];
+  if (best && best.name !== lyr.name) { choose(P.current.id, best.id); loadLyrics(P.current, true); toast('Подобрал версию текста под эту запись'); }
+}
 function syncLyrics() {
+  autoFixLyrics();
   if (lyr.status !== 'synced') return;
   const t = engine.time + 0.2 + (lyr.off || 0), a = lyr.synced;
   let lo = 0, hi = a.length - 1, i = -1;
@@ -610,7 +620,21 @@ function initPlayer() {
   $('#t-sleep').addEventListener('click', openSleepSheet);
   $('#t-off').addEventListener('click', async () => { if (P.current) { await saveOffline(P.current); updateOfflineBtn(); } });
   $$('[data-close]').forEach((b) => b.addEventListener('click', () => closePanels()));
-  $('#lyr-body').addEventListener('click', (e) => { const l = e.target.closest('.ln[data-i]'); if (l) { engine.seek(lyr.synced[+l.dataset.i].t); engine.play(); } });
+  $('#lyr-body').addEventListener('click', (e) => {
+    const l = e.target.closest('.ln[data-i]'); if (!l) return;
+    const line = lyr.synced[+l.dataset.i];
+    if (lyrSyncMode) {
+      lyr.off = Math.round((line.t - engine.time) * 10) / 10; setOffset(P.current.id, lyr.off); lyr.idx = -2;
+      $('#lyr-off-v').textContent = (lyr.off > 0 ? '+' : '') + lyr.off.toFixed(1) + ' с';
+      lyrSyncMode = false; $('#lyr-sync').classList.remove('on'); $('#lyr-body').classList.remove('syncing');
+      toast('Текст подогнан под песню'); return;
+    }
+    engine.seek(Math.max(0, line.t - (lyr.off || 0))); engine.play();
+  });
+  $('#lyr-sync').addEventListener('click', () => {
+    lyrSyncMode = !lyrSyncMode; $('#lyr-sync').classList.toggle('on', lyrSyncMode); $('#lyr-body').classList.toggle('syncing', lyrSyncMode);
+    if (lyrSyncMode) toast('Нажми на строку в тот момент, когда её поют', 4000);
+  });
   $('#q-body').addEventListener('click', (e) => { if (e.target.closest('#q-save')) { const p = PL.create('Очередь ' + new Date().toLocaleDateString('ru-RU'), null); P.queue.forEach((t) => PL.add(p.id, t)); toast('Плейлист «' + p.name + '» сохранён в «Моё»'); return; } const rm = e.target.closest('[data-rm]'); if (rm) { removeFromQueue(+rm.dataset.rm); renderQueue(); return; } const r = e.target.closest('.row'); if (r) { jump(+r.dataset.i); } });
   initSeek(); initGestures(); buildEq(); buildSound();
   $('#t-full').addEventListener('click', () => {
@@ -634,10 +658,10 @@ export function frame(now, dt) {
   W.step(dt, L.all, engine.beat);
   wAcc += dt;
   const gap = settings.motion === false ? 1000 : engine.playing ? 40 : (tab === 'wave' && !playerOpen ? 60 : 250);
-  if (wAcc >= gap) { W.draw(wAcc); wAcc = 0; }
+  if (wAcc >= gap) { W.draw(wAcc * (V.speed || 1)); wAcc = 0; }
 
   orbAcc += dt;
-  if (tab === 'wave' && !playerOpen && orbAcc >= 33) { V.orb.draw(orbAcc, L, engine.beat, engine.playing, P.loading); orbAcc = 0; }
+  if (tab === 'wave' && !playerOpen && orbAcc >= 33) { V.orb.draw(orbAcc * (V.speed || 1), L, engine.beat, engine.playing, P.loading); orbAcc = 0; }
   const d = engine.duration, c = engine.time, p = d ? c / d : 0;
   fadeTick(c, d);
   tickWidgets(); drawWidgets(engine.spectrum, lookCache._accent || (lookCache._accent = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#3b82f6'));
@@ -645,7 +669,7 @@ export function frame(now, dt) {
   if (!playerOpen) return;
   const sub = pl().classList.contains('sub');
   if (!sub) {
-    if (lookCache.viz !== 'ring' && lookCache.viz !== 'none') V.wavebars.draw(dt, engine.spectrum, engine.beat, engine.playing);
+    if (lookCache.viz !== 'ring' && lookCache.viz !== 'none') V.wavebars.draw(dt * (V.speed || 1), engine.spectrum, engine.beat, engine.playing);
     else $('#cover').style.setProperty('--beat', (engine.levels.bass * 0.6 + engine.beat * 0.6).toFixed(3));
     if (!$('#seek')._dragging()) {
       setProgress(p);
@@ -884,6 +908,11 @@ async function bestArtist(q, my) {
     if (!a || my !== seq) return;
     const box = $('#best'); if (!box) return;
     box.innerHTML = `<h3 class="cap sec-title">Лучший результат</h3><button class="best-card" id="best-open"><i style="background-image:url('${esc(a.picture_medium || '')}')"></i><span><b>${esc(a.name)}</b><small>исполнитель${a.nb_fan ? ' · ' + Number(a.nb_fan).toLocaleString('ru-RU') + ' слушателей' : ''}</small></span><em>${ic('wave')}<i>Волна</i></em></button>`;
+    findArtist(a.name).then((sc) => {
+      if (!sc || my !== seq || !$('#best')) return;
+      $('#best').insertAdjacentHTML('beforeend', `<button class="best-sc" id="best-sc"><span>☁</span><b>SoundCloud · ${esc(sc.name)}</b><small>слушать целиком здесь</small></button>`);
+      $('#best-sc').onclick = () => playList([{ id: 'sc:' + sc.url, src: 'soundcloud', sc: sc.url, scRadio: true, title: 'SoundCloud · ' + sc.name, artist: a.name, cover: a.picture_big || a.picture_medium || sc.cover }], 0);
+    }).catch(() => {});
     $('#best-open').onclick = (e) => { if (e.target.closest('em')) { startWave('artist:' + a.name); toast('Волна по «' + a.name + '»'); } else openArtist(a, API); };
   } catch { /* без лучшего результата */ }
 }
