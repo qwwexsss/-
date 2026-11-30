@@ -14,7 +14,7 @@ import { openArtist } from './artist.js';
 import { SOUND_MODES, applySound } from './sound.js';
 import { initEditor, drawWidgets, tickWidgets } from './editor.js';
 import { deezer } from './sources.js';
-import { getLyrics } from './lyrics.js';
+import { getLyrics, candidates, choose, getOffset, setOffset } from './lyrics.js';
 import { readTags } from './id3.js';
 import { THEMES, extractPalette, toCss, accentFrom } from './visuals.js';
 
@@ -400,22 +400,38 @@ function updateState() {
 }
 
 // ---- тексты ----
-async function loadLyrics(t) {
+async function loadLyrics(t, force = false) {
   lyr = { status: 'loading', synced: [], plain: null, idx: -2, id: t.id };
   renderLyrics();
-  const r = await getLyrics(t).catch(() => null);
+  const r = await getLyrics(t, { force }).catch(() => ({ error: true }));
   if (P.current?.id !== t.id) return;
-  lyr = r ? { status: r.synced.length ? 'synced' : 'plain', synced: r.synced, plain: r.plain, idx: -2, id: t.id } : { status: 'none', synced: [], plain: null, idx: -2, id: t.id };
+  const off = getOffset(t.id);
+  if (r?.error) lyr = { status: 'error', synced: [], plain: null, idx: -2, id: t.id };
+  else if (r?.instrumental) lyr = { status: 'instr', synced: [], plain: null, idx: -2, id: t.id };
+  else if (r) lyr = { status: r.synced.length ? 'synced' : 'plain', synced: r.synced, plain: r.plain, idx: -2, id: t.id, name: r.name, off };
+  else lyr = { status: 'none', synced: [], plain: null, idx: -2, id: t.id };
   renderLyrics();
+}
+// «Другой вариант»: выбрать текст из найденных
+function openLyricsChoice() {
+  const t = P.current; if (!t) return;
+  const list = candidates(t.id);
+  if (!list.length) { toast('Других вариантов нет — нажми «Искать снова»'); return; }
+  openSheet(`<div class="head"><b>Выбери текст</b><span>найденные варианты для этой песни</span></div>${list.map((c) => `<button class="act ${c.name === lyr.name ? 'on' : ''}" data-do="${c.id}">${ic('lyrics')}${esc(c.name)}${c.synced ? ' · синхр.' : ''}${c.dur ? ' · ' + fmt(c.dur) : ''}</button>`).join('')}`,
+    (id) => { choose(t.id, +id); loadLyrics(t, true); });
 }
 function renderLyrics() {
   const body = $('#lyr-body'), peek = $('#lyric-now'), pk = $('#lyric-peek');
   body.classList.toggle('plain', lyr.status === 'plain');
   pk.classList.toggle('none', lyr.status !== 'synced' && lyr.status !== 'plain');
   if (lyr.status === 'loading') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Ищу текст…</span></div>'; peek.textContent = 'Ищу текст…'; }
-  else if (lyr.status === 'none') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Текст не найден</span>Для ремиксов и андеграунда текстов часто нет — это нормально.</div>'; peek.textContent = 'Текст не найден'; }
+  else if (lyr.status === 'none') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Текст не найден</span>Для ремиксов и андеграунда текстов часто нет. Попробуй «Искать снова» или «Другой вариант» вверху.</div>'; peek.textContent = 'Текст не найден'; }
+  else if (lyr.status === 'error') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Нет связи с базой текстов</span>Нажми «Искать снова» вверху.</div>'; peek.textContent = 'Текст не загрузился — нажми, чтобы повторить'; }
+  else if (lyr.status === 'instr') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Без слов</span>Это инструментальная песня.</div>'; peek.textContent = '♪ инструментал'; }
   else if (lyr.status === 'plain') { body.innerHTML = lyr.plain.split('\n').map((l) => `<p class="ln">${esc(l) || '&nbsp;'}</p>`).join(''); peek.textContent = (lyr.plain.split('\n').find((l) => l.trim()) || '').trim(); }
   else { body.innerHTML = lyr.synced.map((l, i) => `<p class="ln" data-i="${i}">${esc(l.text) || '♪'}</p>`).join(''); peek.textContent = lyr.synced[0]?.text || '♪'; }
+  const tools = $('#lyr-tools'); if (tools) tools.hidden = lyr.status !== 'synced';
+  const ov = $('#lyr-off-v'); if (ov) ov.textContent = ((lyr.off || 0) > 0 ? '+' : '') + (lyr.off || 0).toFixed(1) + ' с';
 }
 function scrollLyrics(instant) {
   const el = $(`#lyr-body .ln[data-i="${lyr.idx}"]`), body = $('#lyr-body');
@@ -424,7 +440,7 @@ function scrollLyrics(instant) {
 }
 function syncLyrics() {
   if (lyr.status !== 'synced') return;
-  const t = engine.time + 0.2, a = lyr.synced;
+  const t = engine.time + 0.2 + (lyr.off || 0), a = lyr.synced;
   let lo = 0, hi = a.length - 1, i = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (a[m].t <= t) { i = m; lo = m + 1; } else hi = m - 1; }
   if (i === lyr.idx) return;
@@ -549,7 +565,12 @@ function initPlayer() {
   $('#pl-like').addEventListener('click', () => { if (!P.current) return; const on = like(); const b = $('#pl-like'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); updateLikeBtn(); if (on) toast('В избранном'); });
   $('#t-dis').addEventListener('click', dislike);
   $('#t-eq').addEventListener('click', () => openPanel('eq'));
-  $('#t-lyr').addEventListener('click', () => openPanel('lyrics')); $('#lyric-peek').addEventListener('click', () => openPanel('lyrics'));
+  $('#t-lyr').addEventListener('click', () => openPanel('lyrics'));
+  $('#lyric-peek').addEventListener('click', () => { if (lyr.status === 'error' && P.current) loadLyrics(P.current, true); else openPanel('lyrics'); });
+  $('#lyr-retry').addEventListener('click', () => { if (P.current) { toast('Ищу текст заново…'); loadLyrics(P.current, true); } });
+  $('#lyr-alt').addEventListener('click', openLyricsChoice);
+  const shift = (d) => { if (!P.current || lyr.status !== 'synced') return; lyr.off = Math.round(((lyr.off || 0) + d) * 10) / 10; setOffset(P.current.id, lyr.off); lyr.idx = -2; $('#lyr-off-v').textContent = (lyr.off > 0 ? '+' : '') + lyr.off.toFixed(1) + ' с'; };
+  $('#lyr-earlier').addEventListener('click', () => shift(0.5)); $('#lyr-later').addEventListener('click', () => shift(-0.5));
   $('#pl-queue-btn').addEventListener('click', () => openPanel('queue'));
   $('#t-sleep').addEventListener('click', openSleepSheet);
   $('#t-off').addEventListener('click', async () => { if (P.current) { await saveOffline(P.current); updateOfflineBtn(); } });

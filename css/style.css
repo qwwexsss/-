@@ -493,3 +493,8 @@ body.editing .widget { pointer-events: auto; }
 .ed-main button, .ed-tools button { white-space: nowrap; font-size: 13px; }
 .ed-main button[data-a="flipbar"] { flex: none; }
 #ed-bar.top { top: calc(var(--sat) + 8px); bottom: auto; }
+
+.lyr-actions { display: flex; gap: 8px; justify-content: center; padding: 4px 18px 0; flex: none; }
+.lyr-actions .chip { font-size: 12.5px; padding: 7px 14px; }
+.lyr-tools { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px calc(max(var(--sab), 10px) + 6px); font-size: 12px; color: var(--ink-2); }
+.lyr-tools .chip { padding: 6px 12px; font-size: 12px; } .lyr-tools b { font-weight: 500; color: var(--ink); min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
