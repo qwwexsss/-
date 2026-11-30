@@ -5,6 +5,7 @@ import { P, playList, next, prev, toggle, jump, addNext, addToQueue, removeFromQ
 import { files } from './files.js';
 import { audius, SRC_LABEL, PLATFORMS } from './sources.js';
 import { smartSearch, SCOPES } from './search.js';
+import { yt, YTBackend } from './youtube.js';
 import { MOODS, moodByTime, taste } from './wave.js';
 import { getLyrics } from './lyrics.js';
 import { readTags } from './id3.js';
@@ -280,6 +281,18 @@ function initSettings() {
   const mo = $('#set-motion'); mo.checked = settings.motion !== false;
   mo.addEventListener('change', () => { settings.motion = mo.checked; saveSettings(); V.wallpaper.motion = mo.checked; });
 
+  const yk = $('#yt-key'); yk.value = settings.ytKey || '';
+  const fy = $('#set-fullyt'); fy.checked = settings.fullYT !== false;
+  fy.addEventListener('change', () => { settings.fullYT = fy.checked; saveSettings(); });
+  const ytStatus = (ok, msg) => { const el = $('#yt-status'); el.textContent = msg; el.classList.toggle('ok', ok === true); el.classList.toggle('bad', ok === false); };
+  if (settings.ytKey) ytStatus(true, 'Ключ YouTube добавлен — популярные песни играют целиком.');
+  $('#yt-save').addEventListener('click', async () => {
+    const k = yk.value.trim();
+    if (!k) { settings.ytKey = ''; saveSettings(); ytStatus(null, 'Ключ удалён. Популярные песни снова по 30 секунд.'); return; }
+    ytStatus(null, 'Проверяю ключ…');
+    try { await yt.check(k); settings.ytKey = k; saveSettings(); ytStatus(true, 'Готово! Ключ работает — популярные песни теперь играют целиком.'); toast('Ключ YouTube работает'); }
+    catch (e) { ytStatus(false, 'Не получилось: ' + e.message + '. Проверь, что ключ скопирован полностью.'); }
+  });
   const wp = $('#set-wprev'); wp.checked = settings.wavePreviews !== false;
   wp.addEventListener('change', () => { settings.wavePreviews = wp.checked; saveSettings(); });
   const fx = $('#set-fx'); fx.checked = settings.fx !== false;
@@ -350,7 +363,10 @@ function updateState() {
   $('#c-shuffle').classList.toggle('on', P.shuffle);
   const r = $('#c-repeat'); r.classList.toggle('on', P.repeat !== 'off'); r.innerHTML = ic(P.repeat === 'one' ? 'repeat1' : 'repeat');
   $('#t-dis').hidden = !P.wave;
-  $('#pl-ctx').textContent = P.wave ? 'Моя волна · ' + (MOODS.find((m) => m.id === P.wave.mood)?.name || '') : (SRC_LABEL[P.current?.src] || 'Плеер');
+  $('#cover').classList.toggle('yt', P.full === 'yt');
+  const tr = P.current;
+  $('#t-off').hidden = !tr || !!tr.local || !!tr.preview;
+  $('#pl-ctx').textContent = (P.wave ? 'Моя волна · ' + (MOODS.find((m) => m.id === P.wave.mood)?.name || '') : (P.full === 'yt' ? 'Целиком · YouTube' : SRC_LABEL[P.current?.src] || 'Плеер')) + (P.wave && P.full === 'yt' ? ' · целиком' : '');
   $('#mini').classList.toggle('hide', playerOpen);
   updateWaveState(); markCurrent();
   const s = P.sleep; $('#t-sleep').classList.toggle('on', !!s); $('#t-sleep-l').textContent = s ? (s.end ? 'До конца' : 'Сон ✓') : 'Сон';
@@ -438,7 +454,7 @@ function syncEq(light) {
   });
   $$('#eq-presets .chip').forEach((c) => c.classList.toggle('on', c.dataset.p === settings.eqPreset));
   if (!light) ['#pre', '#vol', '#rate'].forEach((id) => $(id)._sync?.());
-  $('#eq-note').textContent = settings.fx === false ? 'Эквалайзер выключен в настройках («Ещё» → Звук).' : engine.graph ? 'Эквалайзер и анализатор звука активны.' : 'Эквалайзер включится, как только начнётся воспроизведение.';
+  $('#eq-note').textContent = P.full === 'yt' ? 'Эта песня играет через YouTube — эквалайзер на неё не действует.' : settings.fx === false ? 'Эквалайзер выключен в настройках («Ещё» → Звук).' : engine.graph ? 'Эквалайзер и анализатор звука активны.' : 'Эквалайзер включится, как только начнётся воспроизведение.';
 }
 function drawEqSpec() {
   const cv = $('#eq-spec'), r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
@@ -568,6 +584,17 @@ export async function initUI(visuals) {
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', THEMES[settings.theme]?.meta || '#cfe4fa');
   ['#pre', '#vol', '#rate'].forEach((id) => $(id)._sync?.()); syncEq();
 
+  engine.setYT(new YTBackend('yt-host'));
+  bus.on('yt:loaded', (autoplay) => {
+    if (!autoplay) return;
+    // iOS может не дать YouTube стартовать без касания самого видео
+    setTimeout(() => {
+      if (P.full === 'yt' && !engine.playing && engine.ytb?.state !== 3) {
+        if (!playerOpen) openPlayer();
+        toast('Нажми на видео в плеере — песня запустится', 4000);
+      }
+    }, 3000);
+  });
   bus.on('track', onTrack); bus.on('state', updateState); bus.on('audio:state', updateState); bus.on('audio:playing', updateState);
   bus.on('wave', updateState); bus.on('sleep', updateState);
   bus.on('queue', () => { if ($('#panel-queue').classList.contains('open')) renderQueue(); });

@@ -306,3 +306,14 @@ body.pl-open #tabbar, body.pl-open #mini { opacity: 0; transform: translateY(36p
 .taste small { color: var(--ink-2); font-size: 11.5px; }
 .plat { display: flex; flex-wrap: wrap; gap: 8px; } .plat a { color: var(--ink); text-decoration: none; background: transparent; }
 .plat-note { margin-top: 10px; }
+
+#yt-wrap { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .5s; }
+#yt-wrap iframe, #yt-host { width: 100%; height: 100%; border: 0; display: block; }
+.cover.yt #yt-wrap { opacity: 1; pointer-events: auto; }
+.cover.yt img, .cover.yt .ph { opacity: 0 !important; }
+.yt-set { padding: 16px; }
+.yt-status { font-size: 13px; color: var(--ink-2); } .yt-status.ok { color: #1f9d55; } .yt-status.bad { color: #d6453d; }
+.yt-howto { margin-top: 14px; font-size: 13px; color: var(--ink-2); }
+.yt-howto summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+.yt-howto ol { padding-left: 20px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.yt-howto a { color: var(--accent); }

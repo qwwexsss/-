@@ -22,7 +22,9 @@ class Engine {
     el.setAttribute('playsinline', '');
     this.ctx = null;
     this.graph = false;
-    this.playing = false;
+    this._playing = false;
+    this.mode = 'audio';   // 'audio' — свой звук; 'yt' — проигрыватель YouTube
+    this.ytb = null;
     this.levels = { bass: 0, mid: 0, high: 0, all: 0 };
     this.beat = 0;       // 1 в момент бита, затем затухает
     this.bpm = 0;
@@ -32,14 +34,15 @@ class Engine {
     this._intervals = [];
     this._phase = 0;
 
-    const fire = (name) => () => bus.emit('audio:' + name);
-    el.addEventListener('play', () => { this.playing = true; bus.emit('audio:state'); });
-    el.addEventListener('pause', () => { this.playing = false; bus.emit('audio:state'); });
-    el.addEventListener('ended', () => { this.playing = false; bus.emit('audio:ended'); });
+    const on = () => this.mode === 'audio';
+    const fire = (name) => () => { if (on()) bus.emit('audio:' + name); };
+    el.addEventListener('play', () => { this._playing = true; if (on()) bus.emit('audio:state'); });
+    el.addEventListener('pause', () => { this._playing = false; if (on()) bus.emit('audio:state'); });
+    el.addEventListener('ended', () => { this._playing = false; if (on()) bus.emit('audio:ended'); });
     el.addEventListener('waiting', fire('waiting'));
-    el.addEventListener('playing', () => { this.playing = true; bus.emit('audio:playing'); });
+    el.addEventListener('playing', () => { this._playing = true; if (on()) bus.emit('audio:playing'); });
     el.addEventListener('canplay', fire('canplay'));
-    el.addEventListener('error', () => bus.emit('audio:error', el.error));
+    el.addEventListener('error', () => { if (on()) bus.emit('audio:error', el.error); });
     el.addEventListener('durationchange', fire('duration'));
   }
 
@@ -100,13 +103,27 @@ class Engine {
 
   setGain(i, db) { if (this.filters) this.filters[i].gain.setTargetAtTime(db, this.ctx.currentTime, 0.02); }
   setPreamp(db) { if (this.pre) this.pre.gain.setTargetAtTime(Math.pow(10, db / 20), this.ctx.currentTime, 0.02); }
+  get playing() { return this.mode === 'yt' ? !!this.ytb?.playing : this._playing; }
+  set playing(v) { this._playing = v; }
+  setYT(b) { this.ytb = b; }
+  async loadYT(ids, autoplay = true) {
+    this.resetBeat();
+    this.el.pause();
+    this.mode = 'yt';
+    this.ytb.setVolume(settings.volume);
+    this.ytb.setRate(settings.rate || 1);
+    await this.ytb.load(ids, autoplay);
+  }
   setVolume(v) {
+    this.ytb?.setVolume(v);
     if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
     else this.el.volume = v;
   }
-  setRate(r) { this.el.playbackRate = r; this.el.defaultPlaybackRate = r; }
+  setRate(r) { this.el.playbackRate = r; this.el.defaultPlaybackRate = r; this.ytb?.setRate(r); }
 
   load(url) {
+    if (this.mode === 'yt') this.ytb?.stop();
+    this.mode = 'audio';
     this.resetBeat();
     this.el.src = url;
     this.el.load();
@@ -114,15 +131,17 @@ class Engine {
   }
   async play() {
     this.unlock();
+    if (this.mode === 'yt') { this.ytb.play(); return true; }
     try { await this.el.play(); return true; } catch (e) { if (e?.name !== 'AbortError') console.warn('play()', e); return false; }
   }
-  pause() { this.el.pause(); }
-  seek(t) { if (isFinite(t)) this.el.currentTime = clamp(t, 0, this.duration || t); }
-  get time() { return this.el.currentTime || 0; }
-  get duration() { return isFinite(this.el.duration) ? this.el.duration : 0; }
-  get buffered() { try { const b = this.el.buffered; return b.length ? b.end(b.length - 1) : 0; } catch { return 0; } }
+  pause() { if (this.mode === 'yt') this.ytb.pause(); else this.el.pause(); }
+  seek(t) { if (!isFinite(t)) return; if (this.mode === 'yt') this.ytb.seek(Math.max(0, t)); else this.el.currentTime = clamp(t, 0, this.duration || t); }
+  get time() { return this.mode === 'yt' ? this.ytb.time : this.el.currentTime || 0; }
+  get duration() { if (this.mode === 'yt') return this.ytb.duration; return isFinite(this.el.duration) ? this.el.duration : 0; }
+  get buffered() { if (this.mode === 'yt') return this.ytb.loaded; try { const b = this.el.buffered; return b.length ? b.end(b.length - 1) : 0; } catch { return 0; } }
 
   fadeOut(ms = 4000) {
+    if (this.mode === 'yt') return new Promise((res) => setTimeout(() => { this.pause(); res(); }, Math.min(ms, 1500)));
     return new Promise((res) => {
       const done = () => { this.pause(); this.setVolume(settings.volume); res(); };
       if (this.master) { this.master.gain.setTargetAtTime(0, this.ctx.currentTime, ms / 3500); setTimeout(done, ms); }
@@ -141,7 +160,7 @@ class Engine {
     const decay = Math.pow(0.9, dt / 16);
     this.beat *= Math.pow(0.88, dt / 16);
 
-    if (this.graph && this.playing && this.ctx.state === 'running') {
+    if (this.graph && this.mode === 'audio' && this.playing && this.ctx.state === 'running') {
       this.analyser.getByteFrequencyData(this.freq);
       this.beatAn.getByteFrequencyData(this.bfreq);
       const bw = this.ctx.sampleRate / 2 / this.freq.length;
@@ -189,7 +208,7 @@ class Engine {
       const idle = this.playing ? 0.12 + 0.06 * Math.sin(this._phase * 2) : 0;
       L.bass += (idle - L.bass) * 0.08; L.mid += (idle * 0.7 - L.mid) * 0.08; L.high += (idle * 0.5 - L.high) * 0.08;
       L.all = (L.bass + L.mid + L.high) / 3;
-      if (this.playing && !this.graph) {
+      if (this.playing && (!this.graph || this.mode === 'yt')) {
         // анализатор выключен (режим «фон»): рисуем мягкую имитацию, чтобы визуал не замирал
         const t = this._phase;
         for (let b = 0; b < 64; b++) {
