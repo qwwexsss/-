@@ -1,0 +1,228 @@
+// Контроллер: очередь, перемешивание, повтор, «Моя волна», таймер сна, медиа-сессия (экран блокировки).
+import { bus, LS, lib, settings, slim } from './store.js';
+import { engine } from './audio.js';
+import { files } from './files.js';
+import { buildBatch, MOODS } from './wave.js';
+import { toast, shuffled } from './util.js';
+
+export const P = {
+  queue: [], idx: -1, current: null,
+  shuffle: false, repeat: 'off',
+  wave: null,            // { mood } пока играет «волна»
+  loading: false, loaded: false,
+  sleep: null,           // { until:number|0, end:boolean }
+};
+
+let token = 0, objUrl = null, refilling = false, errStreak = 0, backStack = [];
+
+async function srcFor(track) {
+  if (track.local || files.has(track.id)) {
+    try {
+      const blob = await files.blob(track.id);
+      if (blob) {
+        if (objUrl) URL.revokeObjectURL(objUrl);
+        objUrl = URL.createObjectURL(blob);
+        return objUrl;
+      }
+    } catch { /* упадём на сетевой url */ }
+  }
+  return track.url;
+}
+
+function persist() {
+  const from = Math.max(0, P.idx - 2);
+  LS.set('last', { queue: P.queue.slice(from, from + 30).map(slim), idx: P.idx - from, wave: P.wave });
+}
+
+async function loadAndPlay(track, autoplay = true) {
+  const my = ++token;
+  P.current = track; P.loading = true; P.loaded = false;
+  bus.emit('track', track);
+  bus.emit('state');
+  const url = await srcFor(track);
+  if (my !== token) return;
+  if (!url) { toast('У трека нет ссылки на аудио'); P.loading = false; bus.emit('state'); return; }
+  engine.load(url);
+  P.loaded = true;
+  if (autoplay) {
+    lib.pushHistory(track);
+    await engine.play();
+  } else P.loading = false;
+  if (my === token) bus.emit('state');
+  persist();
+}
+
+export async function playList(tracks, start = 0, { wave = null } = {}) {
+  engine.unlock();
+  P.queue = tracks.slice();
+  P.wave = wave;
+  backStack = [];
+  P.idx = start;
+  bus.emit('queue');
+  bus.emit('wave');
+  await loadAndPlay(P.queue[start]);
+  maybeRefill();
+}
+
+export async function playOne(track) { return playList([track], 0); }
+
+async function go(i) {
+  if (i < 0 || i >= P.queue.length) return;
+  P.idx = i;
+  bus.emit('queue');
+  await loadAndPlay(P.queue[i]);
+  maybeRefill();
+}
+
+export async function next(auto = false) {
+  if (P.sleep?.end && auto) { clearSleep(); engine.pause(); toast('Таймер сна: остановлено'); return; }
+  if (!P.queue.length) return;
+  if (auto && P.repeat === 'one') { engine.seek(0); engine.play(); return; }
+  let i;
+  if (P.shuffle && !P.wave && P.queue.length > 1) {
+    do { i = Math.floor(Math.random() * P.queue.length); } while (i === P.idx);
+  } else i = P.idx + 1;
+  if (i >= P.queue.length) {
+    if (P.wave) { await refill(); i = P.idx + 1; }
+    else if (P.repeat === 'all') i = 0;
+    else { engine.pause(); engine.seek(0); return; }
+    if (i >= P.queue.length) return;
+  }
+  backStack.push(P.idx);
+  await go(i);
+}
+
+export async function prev() {
+  if (engine.time > 3 || !backStack.length && P.idx <= 0) { engine.seek(0); return; }
+  const i = backStack.length ? backStack.pop() : P.idx - 1;
+  await go(i);
+}
+
+export async function toggle() {
+  engine.unlock();
+  if (!P.current) return;
+  if (!P.loaded) { await loadAndPlay(P.current); return; }
+  if (engine.el.paused) { await engine.play(); } else engine.pause();
+}
+
+export function jump(i) { backStack.push(P.idx); return go(i); }
+export function addNext(t) { P.queue.splice(P.idx + 1, 0, t); bus.emit('queue'); toast('Сыграет следующим'); persist(); }
+export function addToQueue(t) { P.queue.push(t); bus.emit('queue'); toast('Добавлено в очередь'); persist(); }
+export function removeFromQueue(i) {
+  if (i === P.idx) return;
+  P.queue.splice(i, 1);
+  if (i < P.idx) P.idx--;
+  bus.emit('queue'); persist();
+}
+export function setShuffle(v) { P.shuffle = v; bus.emit('state'); }
+export function cycleRepeat() { P.repeat = P.repeat === 'off' ? 'all' : P.repeat === 'all' ? 'one' : 'off'; bus.emit('state'); }
+
+// ---- Моя волна ----
+export async function startWave(moodId) {
+  engine.unlock();
+  const mood = MOODS.find((m) => m.id === moodId) || MOODS[0];
+  settings.lastMood = mood.id;
+  P.wave = { mood: mood.id }; P.queue = []; P.idx = -1; backStack = [];
+  P.loading = true; bus.emit('wave'); bus.emit('state');
+  const batch = await buildBatch(mood.id, { exclude: new Set(lib.history.slice(0, 40).map((t) => t.id)) });
+  if (!batch.length) { P.loading = false; P.wave = null; bus.emit('wave'); bus.emit('state'); toast('Не удалось собрать волну — проверь интернет'); return false; }
+  await playList(batch, 0, { wave: { mood: mood.id } });
+  return true;
+}
+async function refill() {
+  if (!P.wave || refilling) return;
+  refilling = true;
+  try {
+    const exclude = new Set([...P.queue.map((t) => t.id), ...lib.history.slice(0, 40).map((t) => t.id)]);
+    const recent = P.queue.slice(-4).map((t) => (t.artist || '').toLowerCase());
+    const batch = await buildBatch(P.wave.mood, { exclude, recentArtists: recent });
+    P.queue.push(...batch);
+    bus.emit('queue');
+  } finally { refilling = false; }
+}
+function maybeRefill() { if (P.wave && P.queue.length - P.idx <= 4) refill(); }
+
+export function like() {
+  if (!P.current) return false;
+  const on = lib.toggleLike(P.current);
+  if (on && P.wave) refill();
+  return on;
+}
+export function dislike() {
+  if (!P.current) return;
+  lib.dislike(P.current);
+  toast('Таких треков станет меньше');
+  next();
+}
+
+// ---- Таймер сна ----
+let sleepT = null;
+export function setSleep(minutes) {
+  clearSleep();
+  if (minutes === 'end') P.sleep = { end: true };
+  else if (minutes) {
+    P.sleep = { until: Date.now() + minutes * 60000 };
+    sleepT = setTimeout(async () => { P.sleep = null; bus.emit('sleep'); await engine.fadeOut(5000); toast('Таймер сна: спокойной ночи'); }, minutes * 60000);
+  }
+  bus.emit('sleep');
+}
+export function clearSleep() { clearTimeout(sleepT); sleepT = null; P.sleep = null; bus.emit('sleep'); }
+
+// ---- Офлайн ----
+export async function saveOffline(track) {
+  if (!track || track.local || files.has(track.id)) return;
+  try {
+    toast('Сохраняю для офлайна…');
+    const r = await fetch(track.url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    await files.put({ id: track.id, kind: 'offline', src: track.src, title: track.title, artist: track.artist, coverUrl: track.cover, duration: track.duration, genre: track.genre, url: track.url, added: Date.now() }, blob);
+    toast('Сохранено — играет без интернета');
+    bus.emit('files');
+  } catch (e) { console.warn(e); toast('Не удалось сохранить трек'); }
+}
+
+// ---- Медиа-сессия (экран блокировки / наушники) ----
+function setupMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  const ms = navigator.mediaSession;
+  const h = (a, f) => { try { ms.setActionHandler(a, f); } catch { /* не поддерживается */ } };
+  h('play', () => toggle()); h('pause', () => toggle());
+  h('previoustrack', () => prev()); h('nexttrack', () => next());
+  h('seekto', (d) => engine.seek(d.seekTime));
+  h('seekbackward', () => engine.seek(engine.time - 10)); h('seekforward', () => engine.seek(engine.time + 10));
+  bus.on('track', (t) => {
+    if (!t) return;
+    ms.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album || 'Моя волна', artwork: t.cover ? [{ src: t.cover, sizes: '512x512' }] : [] });
+  });
+  bus.on('audio:state', () => { ms.playbackState = engine.playing ? 'playing' : 'paused'; });
+  let last = 0;
+  setInterval(() => {
+    if (!engine.playing || Date.now() - last < 900) return;
+    last = Date.now();
+    try { if (engine.duration) ms.setPositionState({ duration: engine.duration, position: Math.min(engine.time, engine.duration), playbackRate: engine.el.playbackRate }); } catch { /* ignore */ }
+  }, 1000);
+}
+
+export function initPlayer() {
+  setupMediaSession();
+  bus.on('audio:ended', () => next(true));
+  bus.on('audio:playing', () => { P.loading = false; errStreak = 0; bus.emit('state'); });
+  bus.on('audio:waiting', () => { if (P.loaded) { P.loading = true; bus.emit('state'); } });
+  bus.on('audio:canplay', () => { P.loading = false; bus.emit('state'); });
+  bus.on('audio:error', () => {
+    if (!P.loaded || !engine.el.src) return;
+    P.loading = false; bus.emit('state');
+    errStreak++;
+    toast('Не удалось загрузить «' + (P.current?.title || 'трек') + '»');
+    if (errStreak < 3 && P.queue.length > 1) setTimeout(() => next(), 700);
+  });
+  // восстановить последнюю сессию (без автозапуска)
+  const last = LS.get('last', null);
+  if (last?.queue?.length) {
+    P.queue = last.queue; P.idx = Math.min(Math.max(last.idx, 0), last.queue.length - 1); P.wave = last.wave || null;
+    P.current = P.queue[P.idx];
+    P.loaded = false;
+    bus.emit('track', P.current); bus.emit('queue'); bus.emit('wave');
+  }
+}

@@ -1,0 +1,21 @@
+// Офлайн-оболочка: интерфейс открывается без интернета. Музыка и API не кэшируются (оффлайн-треки лежат в IndexedDB).
+const VER = 'wave-v1';
+const SHELL = [
+  './', 'index.html', 'manifest.webmanifest', 'css/style.css',
+  'js/main.js', 'js/ui.js', 'js/util.js', 'js/store.js', 'js/files.js', 'js/id3.js', 'js/sources.js', 'js/wave.js', 'js/lyrics.js', 'js/audio.js', 'js/player.js', 'js/visuals.js',
+  'fonts/cormorant-italic-cyrillic.woff2', 'fonts/cormorant-italic-latin.woff2', 'fonts/cormorant-normal-cyrillic.woff2', 'fonts/cormorant-normal-latin.woff2',
+  'fonts/montserrat-normal-cyrillic.woff2', 'fonts/montserrat-normal-latin.woff2',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+];
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(VER).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VER).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('fetch', (e) => {
+  const r = e.request;
+  if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
+  // сначала кэш, параллельно обновляем — новая версия подхватится при следующем открытии
+  e.respondWith(caches.open(VER).then(async (c) => {
+    const hit = await c.match(r, { ignoreSearch: true });
+    const net = fetch(r).then((res) => { if (res.ok) c.put(r, res.clone()); return res; }).catch(() => hit);
+    return hit || net;
+  }));
+});
