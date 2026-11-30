@@ -4,6 +4,7 @@ import { settings, saveSettings, LS } from './store.js';
 import { $, esc, toast } from './util.js';
 
 export const LOOK = [
+  ['skin', 'Стиль', [['sona', 'Sona'], ['classic', 'Классика'], ['stage', 'Сцена'], ['vision', 'Стекло'], ['paper', 'Журнал'], ['mono', 'Моно'], ['brut', 'Брутализм'], ['clay', 'Пластилин'], ['retro', 'Ретро-пульт'], ['aurora', 'Аврора']]],
   ['font', 'Шрифт', [['pen', 'Перо'], ['hand', 'Рукописный'], ['strict', 'Строгий'], ['bold', 'Жирный']]],
   ['orb', '«Моя волна»', [['blob', 'Капля'], ['sphere', 'Шар'], ['lines', 'Линии'], ['particles', 'Частицы']]],
   ['layout', 'Плеер', [['big', 'Большая обложка'], ['side', 'Обложка + волна'], ['vinyl', 'Винил']]],
@@ -27,9 +28,28 @@ export const LOOK = [
 const DEF = Object.fromEntries(LOOK.map(([k, , o]) => [k, o[0][0]]));
 export const look = () => ({ ...DEF, ...(settings.look || {}) });
 
+const G = 'https://fonts.googleapis.com/css2?family=';
 const FONTS = {
-  hand: 'https://fonts.googleapis.com/css2?family=Marck+Script&display=swap',
-  bold: 'https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600&display=swap',
+  hand: G + 'Marck+Script&display=swap',
+  bold: G + 'Unbounded:wght@400;600&display=swap',
+  inter: G + 'Inter:wght@300;400;500;600;700;800&display=swap',
+  manrope: G + 'Manrope:wght@400;500;600;700;800&display=swap',
+  playfair: G + 'Playfair+Display:ital,wght@0,500;0,700;1,500&display=swap',
+  jbmono: G + 'JetBrains+Mono:wght@300;400;500;700&display=swap',
+  nunito: G + 'Nunito:wght@400;600;700;800;900&display=swap',
+  plexmono: G + 'IBM+Plex+Mono:wght@400;500;600&display=swap',
+};
+// Стили целиком: своя тема под ними + шрифты. Цвета и формы — в css (body[data-skin])
+export const SKINS = {
+  classic: { theme: 'cover', fonts: ['inter'] },
+  stage: { theme: 'night', fonts: ['manrope'] },
+  vision: { theme: 'cover', fonts: ['inter'] },
+  paper: { theme: 'sky', fonts: ['playfair', 'inter'] },
+  mono: { theme: 'night', fonts: ['jbmono', 'inter'] },
+  brut: { theme: 'sky', fonts: ['bold', 'manrope'] },
+  clay: { theme: 'sky', fonts: ['nunito'] },
+  retro: { theme: 'sky', fonts: ['plexmono'] },
+  aurora: { theme: 'night', fonts: ['inter'] },
 };
 function loadFont(f) {
   if (!FONTS[f] || document.querySelector(`link[data-font="${f}"]`)) return;
@@ -55,11 +75,13 @@ export function applyAppearance() {
   const L = look(), b = document.body;
   for (const [k] of LOOK) b.dataset[k] = L[k];
   loadFont(L.font);
-  const theme = effectiveTheme();
+  const SK = SKINS[L.skin];
+  SK?.fonts.forEach(loadFont);
+  const theme = SK ? SK.theme : effectiveTheme();
   api.paintTheme(theme);
   // свои цвета для «Неба» и «Апельсина»
   const cc = settings.colors?.[theme];
-  if (cc && (theme === 'sky' || theme === 'sun')) {
+  if (!SK && cc && (theme === 'sky' || theme === 'sun')) {
     const a = hex2rgb(cc.accent), g = hex2rgb(cc.bg);
     b.style.setProperty('--accent', css(a)); b.style.setProperty('--accent-2', css(mix(a, WHITE, 0.45))); b.style.setProperty('--accent-3', css(mix(a, WHITE, 0.75)));
     b.style.setProperty('--bg', css(mix(g, WHITE, 0.5)));

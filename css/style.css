@@ -765,3 +765,95 @@ body[data-speed="lively"] .screen, body[data-speed="lively"] #player, body[data-
 .best-sc { flex-wrap: nowrap; } .best-sc > b { display: flex; flex-direction: column; } 
 .best-sc small { display: none; }
 .best-sc::after { content: 'целиком'; font-size: 11.5px; color: #ff5500; font-weight: 500; flex: none; }
+
+/* ═════════ Стили целиком (Настройки → Оформление → Стиль) ═════════ */
+body[data-skin]:not([data-skin="sona"]) .pen { font-style: normal; }
+/* — Классика: белый, крупные жирные заголовки, красный акцент, плеер в цветах обложки — */
+body[data-skin="classic"] { --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; --ink: #1c1c1e !important; --ink-2: rgba(60, 60, 67, .62); --ink-3: rgba(60, 60, 67, .3); --bg: #ffffff;
+  --glass: rgba(242, 242, 247, .92); --glass-2: #f2f2f7; --line: rgba(0, 0, 0, .06); --chip: #f2f2f7; --shadow: 0 1px 0 rgba(0, 0, 0, .04); --on-accent: #fff; }
+body[data-skin="classic"]:not(.pl-open) { --accent: #fa2d48 !important; --accent-2: #ff7d8e !important; --accent-3: #ffd0d7 !important; }
+body[data-skin="classic"] { font-weight: 400; }
+body[data-skin="classic"]:not(.pl-open) #wallpaper { opacity: 0; }
+body[data-skin="classic"] #wallpaper { transition: opacity .5s; }
+body[data-skin="classic"] .pen { font-family: 'Inter', -apple-system, sans-serif; font-weight: 800; letter-spacing: -.035em; }
+body[data-skin="classic"] .hero .big { font-size: clamp(40px, 12vw, 56px); }
+body[data-skin="classic"] #tabbar { background: rgba(249, 249, 249, .86); border-color: rgba(0, 0, 0, .06); box-shadow: 0 6px 24px rgba(0, 0, 0, .08); }
+body[data-skin="classic"] #player { background: rgba(255, 255, 255, .22); }
+body[data-skin="classic"] .cover { box-shadow: 0 30px 60px -18px rgba(0, 0, 0, .45); }
+/* — Сцена: чёрный, зелёный, плотные карточки — */
+body[data-skin="stage"] { --font-ui: 'Manrope', sans-serif; --bg: #121212; --ink: #ffffff; --ink-2: #b3b3b3; --ink-3: rgba(255, 255, 255, .3);
+  --accent: #1ed760 !important; --accent-2: #169c46 !important; --accent-3: #0e5b2a !important; --on-accent: #000;
+  --glass: #1f1f1f; --glass-2: #2a2a2a; --line: transparent; --chip: #2a2a2a; --shadow: none; font-weight: 500; }
+body[data-skin="stage"] #wallpaper, body[data-skin="mono"] #wallpaper, body[data-skin="paper"] #wallpaper, body[data-skin="brut"] #wallpaper, body[data-skin="clay"] #wallpaper, body[data-skin="retro"] #wallpaper { opacity: 0; }
+body[data-skin="stage"] .pen { font-family: 'Manrope', sans-serif; font-weight: 800; letter-spacing: -.04em; }
+body[data-skin="stage"] #player { background: linear-gradient(180deg, #2c4a3a 0%, #181818 55%, #121212); }
+body[data-skin="stage"] #tabbar { left: 0; right: 0; bottom: 0; border-radius: 0; height: calc(var(--tab-h) + var(--sab)); padding-bottom: var(--sab); background: linear-gradient(180deg, rgba(18, 18, 18, .6), #000 60%); border: 0; }
+body[data-skin="stage"] .mood.on, body[data-skin="stage"] .chip.on { box-shadow: none; }
+/* — Стекло: яркие обои под матовым стеклом — */
+body[data-skin="vision"] { --font-ui: 'Inter', sans-serif; --ink: #ffffff !important; --ink-2: rgba(255, 255, 255, .72); --ink-3: rgba(255, 255, 255, .38);
+  --accent: #ffffff !important; --accent-2: rgba(255, 255, 255, .6) !important; --accent-3: rgba(255, 255, 255, .3) !important; --on-accent: #1b1b1f;
+  --glass: rgba(255, 255, 255, .14); --glass-2: rgba(255, 255, 255, .2); --line: rgba(255, 255, 255, .28); --chip: rgba(255, 255, 255, .14); --shadow: 0 20px 50px rgba(0, 0, 0, .25); font-weight: 400; }
+body[data-skin="vision"] #wallpaper { filter: brightness(.62) saturate(1.5); }
+body[data-skin="vision"] .pen { font-family: 'Inter', sans-serif; font-weight: 600; letter-spacing: -.03em; }
+body[data-skin="vision"] #player { background: rgba(30, 30, 40, .28); }
+body[data-skin="vision"] .orb-btn { background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .4); color: #fff; }
+/* — Журнал: бумага, антиква, тонкие линейки — */
+body[data-skin="paper"] { --font-ui: 'Inter', sans-serif; --bg: #f5f1ea; --ink: #16130f !important; --ink-2: rgba(22, 19, 15, .64); --ink-3: rgba(22, 19, 15, .3);
+  --accent: #c8321e !important; --accent-2: #e07a68 !important; --accent-3: #f2cfc6 !important; --on-accent: #fff;
+  --glass: #fbf8f3; --glass-2: #fffdf9; --line: rgba(22, 19, 15, .14); --chip: transparent; --shadow: none; }
+body[data-skin="paper"] .pen { font-family: 'Playfair Display', Georgia, serif; font-style: italic; font-weight: 500; letter-spacing: -.01em; }
+body[data-skin="paper"] .card, body[data-skin="paper"] .glass, body[data-skin="paper"] .btn, body[data-skin="paper"] .chip, body[data-skin="paper"] .mood { border-radius: 2px; }
+body[data-skin="paper"] .cover { border-radius: 2px; box-shadow: 0 18px 40px -20px rgba(0, 0, 0, .5); }
+body[data-skin="paper"] #player { background: #f5f1ea; }
+body[data-skin="paper"] #tabbar { left: 0; right: 0; bottom: 0; border-radius: 0; height: calc(var(--tab-h) + var(--sab)); padding-bottom: var(--sab); border: 0; border-top: 1px solid var(--ink); background: #f5f1ea; }
+body[data-skin="paper"] .play { border-radius: 2px; }
+/* — Моно: чёрный экран, моноширинный шрифт, одна красная точка — */
+body[data-skin="mono"] { --font-ui: 'Inter', sans-serif; --bg: #000; --ink: #f2f2f2 !important; --ink-2: rgba(242, 242, 242, .6); --ink-3: rgba(242, 242, 242, .26);
+  --accent: #ff2d2d !important; --accent-2: #ffffff !important; --accent-3: #555 !important; --on-accent: #fff;
+  --glass: #0c0c0c; --glass-2: #141414; --line: rgba(255, 255, 255, .16); --chip: transparent; --shadow: none; }
+body[data-skin="mono"] .pen, body[data-skin="mono"] .cap { font-family: 'JetBrains Mono', monospace; font-style: normal; font-weight: 400; text-transform: uppercase; letter-spacing: .02em; }
+body[data-skin="mono"] .hero .big { font-size: clamp(34px, 10vw, 48px); }
+body[data-skin="mono"] #player { background: #000; }
+body[data-skin="mono"] .play { background: #f2f2f2; color: #000; box-shadow: none; }
+body[data-skin="mono"] .mood.on, body[data-skin="mono"] .chip.on { background: #f2f2f2; color: #000; box-shadow: none; }
+/* — Брутализм: жёлтый, толстые чёрные рамки, жёсткие тени — */
+body[data-skin="brut"] { --font-ui: 'Manrope', sans-serif; --bg: #ffc900; --ink: #000 !important; --ink-2: rgba(0, 0, 0, .72); --ink-3: rgba(0, 0, 0, .4);
+  --accent: #ff90e8 !important; --accent-2: #000 !important; --accent-3: #ffffff !important; --on-accent: #000;
+  --glass: #ffffff; --glass-2: #ffffff; --line: #000; --chip: #ffffff; --shadow: 4px 4px 0 #000; font-weight: 600; }
+body[data-skin="brut"] .glass, body[data-skin="brut"] .card, body[data-skin="brut"] .btn, body[data-skin="brut"] .chip, body[data-skin="brut"] .mood, body[data-skin="brut"] .search, body[data-skin="brut"] .cover, body[data-skin="brut"] .play, body[data-skin="brut"] .orb-btn { border: 2px solid #000 !important; box-shadow: 4px 4px 0 #000 !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+body[data-skin="brut"] .card, body[data-skin="brut"] .glass, body[data-skin="brut"] .btn, body[data-skin="brut"] .search { border-radius: 8px; }
+body[data-skin="brut"] .cover { border-radius: 8px; }
+body[data-skin="brut"] .pen { font-family: 'Unbounded', sans-serif; font-weight: 600; letter-spacing: -.03em; }
+body[data-skin="brut"] .hero .big { font-size: clamp(36px, 11vw, 52px); }
+body[data-skin="brut"] #player { background: #ff90e8; }
+body[data-skin="brut"] .orb-btn { background: #fff; }
+/* — Пластилин: мягкие объёмные кнопки, пастель — */
+body[data-skin="clay"] { --font-ui: 'Nunito', sans-serif; --bg: #e9e6ff; --ink: #2a2350 !important; --ink-2: rgba(42, 35, 80, .66); --ink-3: rgba(42, 35, 80, .32);
+  --accent: #7b61ff !important; --accent-2: #b3a4ff !important; --accent-3: #ddd6ff !important; --on-accent: #fff;
+  --glass: #f6f4ff; --glass-2: #ffffff; --line: transparent; --chip: #f6f4ff;
+  --shadow: inset 0 -5px 10px rgba(90, 70, 200, .1), inset 0 4px 8px rgba(255, 255, 255, .9), 0 14px 28px rgba(90, 70, 200, .18); font-weight: 600; }
+body[data-skin="clay"] .card, body[data-skin="clay"] .btn, body[data-skin="clay"] .chip, body[data-skin="clay"] .mood, body[data-skin="clay"] .search { box-shadow: var(--shadow); }
+body[data-skin="clay"] .card, body[data-skin="clay"] .glass, body[data-skin="clay"] .btn, body[data-skin="clay"] .search { border-radius: 28px; }
+body[data-skin="clay"] .cover { border-radius: 36px; }
+body[data-skin="clay"] .pen { font-family: 'Nunito', sans-serif; font-weight: 900; letter-spacing: -.02em; }
+body[data-skin="clay"] .play { box-shadow: inset 0 -6px 12px rgba(0, 0, 0, .18), inset 0 5px 10px rgba(255, 255, 255, .35), 0 16px 30px rgba(123, 97, 255, .4); }
+body[data-skin="clay"] #player { background: #e9e6ff; }
+/* — Ретро-пульт: серый пластик, оранжевые клавиши, моноширинный — */
+body[data-skin="retro"] { --font-ui: 'IBM Plex Mono', monospace; --bg: #d6d5d0; --ink: #141414 !important; --ink-2: rgba(20, 20, 20, .66); --ink-3: rgba(20, 20, 20, .32);
+  --accent: #ff5a1f !important; --accent-2: #ff9a70 !important; --accent-3: #ffd4c2 !important; --on-accent: #141414;
+  --glass: #e8e7e3; --glass-2: #f1f0ec; --line: rgba(0, 0, 0, .16); --chip: #e8e7e3; --shadow: 0 2px 0 rgba(0, 0, 0, .18); font-weight: 400; }
+body[data-skin="retro"] .pen { font-family: 'IBM Plex Mono', monospace; font-weight: 500; letter-spacing: -.04em; }
+body[data-skin="retro"] .hero .big { font-size: clamp(34px, 10vw, 48px); }
+body[data-skin="retro"] .card, body[data-skin="retro"] .glass, body[data-skin="retro"] .btn, body[data-skin="retro"] .search, body[data-skin="retro"] .chip, body[data-skin="retro"] .mood { border-radius: 6px; }
+body[data-skin="retro"] .cover { border-radius: 4px; }
+body[data-skin="retro"] .play { border-radius: 10px; box-shadow: 0 4px 0 #b83a0c; }
+body[data-skin="retro"] #player { background: #d6d5d0; }
+/* — Аврора: тёмная ночь с северным сиянием, градиентный заголовок — */
+body[data-skin="aurora"] { --font-ui: 'Inter', sans-serif; --bg: #07061a; --ink: #f4f2ff !important; --ink-2: rgba(244, 242, 255, .66); --ink-3: rgba(244, 242, 255, .3);
+  --accent: #a78bfa !important; --accent-2: #f0abfc !important; --accent-3: #4c3a9a !important; --on-accent: #0b0820;
+  --glass: rgba(255, 255, 255, .06); --glass-2: rgba(255, 255, 255, .1); --line: rgba(255, 255, 255, .12); --chip: rgba(255, 255, 255, .06); font-weight: 400; }
+body[data-skin="aurora"] #wallpaper { filter: hue-rotate(55deg) saturate(1.8) brightness(.9); }
+body[data-skin="aurora"] .pen { font-family: 'Inter', sans-serif; font-weight: 600; letter-spacing: -.04em; }
+body[data-skin="aurora"] .hero .big { background: linear-gradient(90deg, #a5f3fc, #c4b5fd 45%, #f0abfc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+body[data-skin="aurora"] .play { background: linear-gradient(135deg, #818cf8, #e879f9); }
+body[data-skin="aurora"] #player { background: rgba(7, 6, 26, .55); }
