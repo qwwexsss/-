@@ -167,12 +167,13 @@ export function cycleRepeat() { P.repeat = P.repeat === 'off' ? 'all' : P.repeat
 export async function startWave(moodId) {
   engine.unlock();
   const mood = MOODS.find((m) => m.id === moodId) || MOODS[0];
-  settings.lastMood = mood.id;
-  P.wave = { mood: mood.id }; P.queue = []; P.idx = -1; backStack = [];
+  const wid = String(moodId).startsWith('artist:') ? moodId : mood.id;
+  if (wid === mood.id) settings.lastMood = mood.id;
+  P.wave = { mood: wid }; P.queue = []; P.idx = -1; backStack = [];
   P.loading = true; bus.emit('wave'); bus.emit('state');
-  const batch = await buildBatch(mood.id, { exclude: new Set(lib.history.slice(0, 40).map((t) => t.id)) });
+  const batch = await buildBatch(wid, { exclude: new Set(lib.history.slice(0, 40).map((t) => t.id)) });
   if (!batch.length) { P.loading = false; P.wave = null; bus.emit('wave'); bus.emit('state'); toast('Не удалось собрать волну — проверь интернет'); return false; }
-  await playList(batch, 0, { wave: { mood: mood.id } });
+  await playList(batch, 0, { wave: { mood: wid } });
   return true;
 }
 async function refill() {

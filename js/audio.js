@@ -85,6 +85,12 @@ class Engine {
       node.connect(this.pre); node = this.pre;
       for (const f of this.filters) { node.connect(f); node = f; }
       node.connect(this.limiter);
+      // эхо: задержка с обратной связью, подмешивается к сухому звуку
+      this.delay = c.createDelay(1.5); this.delay.delayTime.value = 0.28;
+      this.fb = c.createGain(); this.fb.gain.value = 0.35;
+      this.wet = c.createGain(); this.wet.gain.value = 0;
+      node.connect(this.delay); this.delay.connect(this.fb); this.fb.connect(this.delay);
+      this.delay.connect(this.wet); this.wet.connect(this.limiter);
       this.limiter.connect(this.analyser);
       this.limiter.connect(this.beatAn);
       this.limiter.connect(this.master);
@@ -95,6 +101,7 @@ class Engine {
       this.pre.gain.value = Math.pow(10, (settings.preamp || 0) / 20);
       this.master.gain.value = settings.volume;
       this.graph = true;
+      bus.emit('audio:graph');
     } catch (e) {
       console.warn('WebAudio graph failed', e);
       this.graph = false;
@@ -118,6 +125,16 @@ class Engine {
     this.ytb?.setVolume(v);
     if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
     else this.el.volume = v;
+  }
+  setPitchLock(v) { const el = this.el; el.preservesPitch = v; el.webkitPreservesPitch = v; el.mozPreservesPitch = v; }
+  setEcho(wet, time = 0.28, fb = 0.35) {
+    if (!this.wet) return;
+    const t = this.ctx.currentTime;
+    this.wet.gain.setTargetAtTime(wet, t, 0.05); this.delay.delayTime.setTargetAtTime(time, t, 0.05); this.fb.gain.setTargetAtTime(fb, t, 0.05);
+  }
+  // плавные переходы между песнями
+  rampVolume(to, sec) {
+    if (this.master) { const t = this.ctx.currentTime; this.master.gain.cancelScheduledValues(t); this.master.gain.setValueAtTime(this.master.gain.value, t); this.master.gain.linearRampToValueAtTime(to, t + sec); }
   }
   setRate(r) { this.el.playbackRate = r; this.el.defaultPlaybackRate = r; this.ytb?.setRate(r); }
 
