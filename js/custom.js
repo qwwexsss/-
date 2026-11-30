@@ -4,7 +4,7 @@ import { settings, saveSettings, LS } from './store.js';
 import { $, esc, toast } from './util.js';
 
 export const LOOK = [
-  ['skin', 'Стиль', [['sona', 'Sona'], ['classic', 'Классика'], ['stage', 'Сцена'], ['vision', 'Стекло'], ['paper', 'Журнал'], ['mono', 'Моно'], ['brut', 'Брутализм'], ['clay', 'Пластилин'], ['retro', 'Ретро-пульт'], ['aurora', 'Аврора']]],
+  ['skin', 'Стиль', [['minimal', 'Минимал'], ['sona', 'Облака'], ['classic', 'Классика'], ['stage', 'Сцена'], ['vision', 'Стекло'], ['paper', 'Журнал'], ['mono', 'Моно'], ['brut', 'Брутализм'], ['clay', 'Пластилин'], ['retro', 'Ретро-пульт'], ['aurora', 'Аврора']]],
   ['font', 'Шрифт', [['pen', 'Перо'], ['hand', 'Рукописный'], ['strict', 'Строгий'], ['bold', 'Жирный']]],
   ['orb', '«Моя волна»', [['blob', 'Капля'], ['sphere', 'Шар'], ['lines', 'Линии'], ['particles', 'Частицы']]],
   ['layout', 'Плеер', [['big', 'Большая обложка'], ['side', 'Обложка + волна'], ['vinyl', 'Винил']]],
@@ -25,7 +25,8 @@ export const LOOK = [
   ['fade', 'Переход между песнями', [['0', 'Сразу'], ['3', 'Плавно'], ['6', 'Очень плавно']]],
   ['wp', 'Живые обои', [['clouds', 'Облака'], ['flow', 'Переливы'], ['still', 'Без движения']]],
 ];
-const DEF = Object.fromEntries(LOOK.map(([k, , o]) => [k, o[0][0]]));
+// «Минимал» по умолчанию: чистые линии в волне и у обложки
+const DEF = { ...Object.fromEntries(LOOK.map(([k, , o]) => [k, o[0][0]])), orb: 'lines', viz: 'lines' };
 export const look = () => ({ ...DEF, ...(settings.look || {}) });
 
 const G = 'https://fonts.googleapis.com/css2?family=';
@@ -39,6 +40,27 @@ const FONTS = {
   nunito: G + 'Nunito:wght@400;600;700;800;900&display=swap',
   plexmono: G + 'IBM+Plex+Mono:wght@400;500;600&display=swap',
 };
+// Мягкие палитры: одна светлота у всех акцентов (OKLCH L≈0.63), контраст проверен
+export const PALETTES = {"sky": {"name_ru": "Небо","accent": "#468FCA","accent2": "#91BDE3","accent3": "#E1EFFC","bg": "#FBFDFF","surface": "#F0F5FA","ink": "#151F28","ink2": "#5A6672","line": "#DEE4E9","tint": "#CAE3FA"},"apricot": {"name_ru": "Абрикос","accent": "#C57036","accent2": "#E1A988","accent3": "#FCE8DD","bg": "#FFFCFB","surface": "#FAF3EF","ink": "#281B13","ink2": "#726157","line": "#E9E1DC","tint": "#FAD8C4"},"sage": {"name_ru": "Шалфей","accent": "#5B9A69","accent2": "#9CC3A3","accent3": "#E4F1E6","bg": "#FCFDFC","surface": "#F1F6F2","ink": "#182119","ink2": "#5D685F","line": "#DFE5E0","tint": "#D0E7D4"},"lavender": {"name_ru": "Лаванда","accent": "#8E7AC7","accent2": "#BAAFE1","accent3": "#EDEAFB","bg": "#FDFCFE","surface": "#F5F3F9","ink": "#1F1C28","ink2": "#656271","line": "#E3E2E9","tint": "#E1DBF9"},"rose": {"name_ru": "Пудра","accent": "#C16C7C","accent2": "#DEA6AF","accent3": "#FBE7EA","bg": "#FEFCFC","surface": "#F9F2F3","ink": "#271A1C","ink2": "#716062","line": "#E9E0E2","tint": "#F8D5DB"},"sand": {"name_ru": "Песок","accent": "#AA8052","accent2": "#CDB296","accent3": "#F4EBE2","bg": "#FEFCFB","surface": "#F7F4F0","ink": "#231D16","ink2": "#6B635B","line": "#E6E2DE","tint": "#EDDDCC"},"mist": {"name_ru": "Туман","accent": "#6F8EA4","accent2": "#A7BAC9","accent3": "#E7EEF3","bg": "#FCFDFE","surface": "#F2F5F7","ink": "#1A1F23","ink2": "#5F666B","line": "#E0E3E6","tint": "#D6E1EA"},"night": {"name_ru": "Ночь","accent": "#8FC4F1","accent2": "#5F8BB1","accent3": "#1C3346","bg": "#0F1726","surface": "#192232","ink": "#EBF1F7","ink2": "#A3B0BB","line": "#283040","tint": "#1C2E49"}};
+export const curPal = () => {
+  const dark = settings.autoDark !== false && matchMedia('(prefers-color-scheme: dark)').matches;
+  return dark ? 'night' : (PALETTES[settings.pal] ? settings.pal : 'sky');
+};
+// Пресеты: стиль + палитра + вид в один тап
+export const PRESETS = [
+  ['Минимал', { skin: 'minimal', orb: 'lines', viz: 'lines', layout: 'big' }, 'sky'],
+  ['Абрикос', { skin: 'minimal', orb: 'lines', viz: 'lines', layout: 'big' }, 'apricot'],
+  ['Шалфей', { skin: 'minimal', orb: 'sphere', viz: 'bars', layout: 'side' }, 'sage'],
+  ['Пластинка', { skin: 'minimal', orb: 'particles', viz: 'ring', layout: 'vinyl' }, 'lavender'],
+  ['Пудра', { skin: 'minimal', orb: 'blob', viz: 'lines', layout: 'big', seek: 'wave' }, 'rose'],
+  ['Песок', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'big', seek: 'dashed' }, 'sand'],
+  ['Классика', { skin: 'classic', orb: 'blob', viz: 'none', layout: 'big' }],
+  ['Стекло', { skin: 'vision', orb: 'blob', viz: 'ring', layout: 'big' }],
+  ['Журнал', { skin: 'paper', orb: 'lines', viz: 'lines', layout: 'side', playbtn: 'square' }],
+  ['Ретро-пульт', { skin: 'retro', orb: 'lines', viz: 'bars', layout: 'side', seek: 'dashed', playbtn: 'square' }],
+  ['Облака', { skin: 'sona', orb: 'blob', viz: 'lines', layout: 'big' }],
+];
+const PV = { classic: ['#ffffff', '#1c1c1e', '#fa2d48'], vision: ['#7d8fa8', '#ffffff', '#ffffff'], paper: ['#f5f1ea', '#16130f', '#c8321e'], retro: ['#d6d5d0', '#141414', '#ff5a1f'], sona: ['#e8f3fe', '#0f1c3d', '#4a9ff0'] };
 // Стили целиком: своя тема под ними + шрифты. Цвета и формы — в css (body[data-skin])
 export const SKINS = {
   classic: { theme: 'cover', fonts: ['inter'] },
@@ -77,8 +99,20 @@ export function applyAppearance() {
   loadFont(L.font);
   const SK = SKINS[L.skin];
   SK?.fonts.forEach(loadFont);
-  const theme = SK ? SK.theme : effectiveTheme();
+  const MIN = L.skin === 'minimal';
+  if (MIN) loadFont('plexmono');
+  const pal = PALETTES[curPal()];
+  const theme = MIN ? (curPal() === 'night' ? 'night' : 'cover') : SK ? SK.theme : effectiveTheme();
   api.paintTheme(theme);
+  const PK = ['--accent', '--accent-2', '--accent-3', '--bg', '--surface', '--ink', '--ink-2', '--line', '--tint', '--on-accent'];
+  PK.forEach((k) => b.style.removeProperty(k));
+  if (MIN) {
+    const own = settings.colors?.minimal;
+    const v = { '--accent': own?.accent || pal.accent, '--accent-2': own ? css(mix(hex2rgb(own.accent), WHITE, 0.45)) : pal.accent2, '--accent-3': own ? css(mix(hex2rgb(own.accent), WHITE, 0.85)) : pal.accent3,
+      '--bg': pal.bg, '--surface': pal.surface, '--ink': pal.ink, '--ink-2': pal.ink2, '--line': pal.line, '--tint': pal.tint, '--on-accent': curPal() === 'night' ? pal.bg : '#ffffff' };
+    for (const k in v) b.style.setProperty(k, v[k], 'important');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', pal.bg);
+  }
   // свои цвета для «Неба» и «Апельсина»
   const cc = settings.colors?.[theme];
   if (!SK && cc && (theme === 'sky' || theme === 'sun')) {
@@ -88,7 +122,7 @@ export function applyAppearance() {
     const W = api.V.wallpaper;
     W.target.blobs = [mix(a, WHITE, 0.25), mix(a, WHITE, 0.5), mix(g, WHITE, 0.3)];
     W.target.bg = [g, mix(g, WHITE, 0.7)];
-  } else if (theme !== 'cover') { ['--accent', '--accent-2', '--accent-3', '--bg'].forEach((k) => b.style.removeProperty(k)); }
+  } else if (theme !== 'cover' && !MIN) { ['--accent', '--accent-2', '--accent-3', '--bg'].forEach((k) => b.style.removeProperty(k)); }
   // обои и волны
   const W = api.V.wallpaper;
   W.motion = L.wp !== 'still' && settings.motion !== false;
@@ -138,8 +172,38 @@ export function initCustom(a) {
     const k = b.parentElement.dataset.k;
     settings.look = { ...look(), [k]: b.dataset.v }; saveSettings();
     b.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b));
-    applyAppearance();
+    applyAppearance(); api.onLookChange?.();
   });
+
+  // пресеты и палитры
+  const prBox = $('#presets'), palBox = $('#palettes');
+  const pvOf = ([, lk, pk]) => { const P = PALETTES[pk || 'sky']; return lk.skin === 'minimal' ? [P.bg, P.ink, P.accent] : PV[lk.skin]; };
+  prBox.innerHTML = PRESETS.map((pr, i) => { const [bg, ink, ac] = pvOf(pr); return `<button class="preset" data-i="${i}"><span class="pv" style="background:${bg};color:${ink}"><i class="t1">Волна</i><i class="l1" style="background:${ink}"></i><i class="l2" style="background:${ink}"></i><i class="dot" style="background:${ac}"></i><i class="bar" style="background:${ink}"></i></span>${esc(pr[0])}</button>`; }).join('');
+  palBox.innerHTML = Object.entries(PALETTES).map(([k, P]) => `<button class="palette" data-k="${k}" style="background:${P.bg};--a:${P.accent}" aria-label="${esc(P.name_ru)}"></button>`).join('');
+  const syncPresets = () => {
+    const L2 = look();
+    prBox.querySelectorAll('.preset').forEach((b) => { const [, lk, pk] = PRESETS[b.dataset.i]; b.classList.toggle('on', Object.keys(lk).every((k) => L2[k] === lk[k]) && (!pk || pk === (settings.pal || 'sky'))); });
+    const cp = curPal();
+    palBox.querySelectorAll('.palette').forEach((b) => b.classList.toggle('on', b.dataset.k === cp));
+    $('#pal-cur').textContent = PALETTES[cp].name_ru; $('#pal-name').textContent = PALETTES[cp].name_ru + (cp === 'night' && settings.pal !== 'night' ? ' — включается сама, когда на телефоне тёмный режим' : '');
+    $('#pal-box').hidden = L2.skin !== 'minimal';
+    $('#theme-box').hidden = L2.skin !== 'sona';
+    box.querySelectorAll('.chips').forEach((c) => c.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', L2[c.dataset.k] === x.dataset.v)));
+  };
+  prBox.addEventListener('click', (e) => {
+    const b = e.target.closest('.preset'); if (!b) return;
+    const [name, lk, pk] = PRESETS[b.dataset.i];
+    settings.look = { ...look(), ...lk }; if (pk) settings.pal = pk;
+    if (settings.colors) delete settings.colors.minimal;
+    saveSettings(); applyAppearance(); syncPresets(); toast(`Стиль «${name}»`);
+  });
+  palBox.addEventListener('click', (e) => {
+    const b = e.target.closest('.palette'); if (!b) return;
+    settings.pal = b.dataset.k; if (settings.colors) delete settings.colors.minimal;
+    if (b.dataset.k === 'night') settings.autoDark = false;
+    saveSettings(); applyAppearance(); syncPresets(); syncColors();
+  });
+  api.onLookChange = syncPresets;
 
   // фото
   const pin = $('#photo-in');
@@ -164,26 +228,32 @@ export function initCustom(a) {
   ca.closest('.col-set').prepend(sw);
   sw.addEventListener('click', (e) => { const b = e.target.closest('.sw-dot'); if (!b) return; ca.value = b.dataset.c; setCol(); });
   const syncColors = () => {
+    if (look().skin === 'minimal') {
+      ca.value = settings.colors?.minimal?.accent || PALETTES[curPal()].accent; cb.closest('label').hidden = true;
+      $('#col-for').textContent = '«Минимала»'; return;
+    }
+    cb.closest('label').hidden = false;
     const t = settings.theme === 'sun' ? 'sun' : 'sky';
     const c = settings.colors?.[t] || DEFAULT_COLORS[t];
     ca.value = c.accent; cb.value = c.bg;
     $('#col-for').textContent = t === 'sun' ? '«Апельсин»' : '«Небо»';
   };
   const setCol = () => {
+    if (look().skin === 'minimal') { settings.colors = { ...(settings.colors || {}), minimal: { accent: ca.value } }; saveSettings(); applyAppearance(); return; }
     const t = settings.theme === 'sun' ? 'sun' : 'sky';
     if (settings.theme !== t) { settings.theme = t; }
     settings.colors = { ...(settings.colors || {}), [t]: { accent: ca.value, bg: cb.value } }; saveSettings(); applyAppearance();
   };
   ca.addEventListener('input', setCol); cb.addEventListener('input', setCol);
-  $('#col-reset').addEventListener('click', () => { const t = settings.theme === 'sun' ? 'sun' : 'sky'; const c = { ...(settings.colors || {}) }; delete c[t]; settings.colors = c; saveSettings(); syncColors(); applyAppearance(); });
+  $('#col-reset').addEventListener('click', () => { if (look().skin === 'minimal') { const c = { ...(settings.colors || {}) }; delete c.minimal; settings.colors = c; saveSettings(); syncColors(); applyAppearance(); return; } const t = settings.theme === 'sun' ? 'sun' : 'sky'; const c = { ...(settings.colors || {}) }; delete c[t]; settings.colors = c; saveSettings(); syncColors(); applyAppearance(); });
   api.onThemeChange = syncColors;
   syncColors();
 
   // тёмная тема по телефону
   const ad = $('#set-autodark'); ad.checked = settings.autoDark !== false;
-  ad.addEventListener('change', () => { settings.autoDark = ad.checked; saveSettings(); applyAppearance(); });
+  ad.addEventListener('change', () => { settings.autoDark = ad.checked; saveSettings(); applyAppearance(); syncPresets(); });
   mq = matchMedia('(prefers-color-scheme: dark)');
   (mq.addEventListener ? mq.addEventListener.bind(mq, 'change') : mq.addListener.bind(mq))(() => applyAppearance());
 
-  applyAppearance();
+  applyAppearance(); syncPresets();
 }

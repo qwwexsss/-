@@ -17,7 +17,7 @@ export const MOODS = [
 export const START_ARTISTS = ['Onda Andar', 'CUPSIZE'];
 export const seedList = () => (settings.seedArtists?.length ? settings.seedArtists : START_ARTISTS);
 export const tune = () => ({ char: 'balance', pop: 'all', lang: 'all', ...(settings.waveTune || {}) });
-export const moodLabel = (id) => (String(id).startsWith('artist:') ? 'Волна: ' + String(id).slice(7) : (MOODS.find((m) => m.id === id)?.name || 'Моя'));
+export const moodLabel = (id) => (String(id).startsWith('artist:') ? 'Волна: ' + String(id).slice(7) : (MOODS.find((m) => m.id === id)?.name || 'Моя')).replace(/^Моя$/, 'Моя волна');
 
 export function moodByTime() {
   const h = new Date().getHours();

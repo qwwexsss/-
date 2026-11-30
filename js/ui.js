@@ -137,7 +137,7 @@ function renderTaste() {
     return;
   }
   const top = ts.topNames.slice(0, 4);
-  el.innerHTML = `<b>Твой вкус</b><span>${top.length ? esc(top.join(' · ')) : 'пока собираю данные'}</span><small>${ts.plays} прослушиваний · ${ts.likes} в избранном</small>`;
+  el.innerHTML = `<b>Твой вкус</b><span>${top.length ? esc(top.join(' · ')) : 'пока собираю данные'}</span><small>${ts.plays} ${plural(ts.plays, 'прослушивание', 'прослушивания', 'прослушиваний')}${ts.likes ? ` · ${ts.likes} в избранном` : ''}</small>`;
 }
 function updateWaveState() {
   const btn = $('#orb-btn'), st = $('#wave-state');
@@ -290,6 +290,7 @@ async function importFiles(list) {
   if (ok) toast(`Готово: добавлено ${ok}`);
 }
 
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
 // ───────────────────────── НАСТРОЙКИ ─────────────────────────
 function applyTheme(name) {
   settings.theme = name; saveSettings();
@@ -301,7 +302,7 @@ function paintTheme(name) {
   document.body.dataset.theme = name;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', THEMES[name]?.meta || '#cfe4fa');
   V.wallpaper.setTheme(name);
-  if (name === 'cover') applyCoverAccent(V.wallpaper.coverPal); else clearCoverAccent();
+  if (name === 'cover' && document.body.dataset.skin !== 'minimal') applyCoverAccent(V.wallpaper.coverPal); else if (document.body.dataset.skin !== 'minimal') clearCoverAccent();
   refreshColors();
   $$('.theme').forEach((b) => b.classList.toggle('on', b.dataset.t === name));
 }
@@ -319,7 +320,8 @@ function refreshColors() {
   const a = cs.getPropertyValue('--accent').trim(), b = cs.getPropertyValue('--accent-2').trim(), c = cs.getPropertyValue('--accent-3').trim();
   // волна — лёгкая, «облачная»: светлое ядро, белое свечение (в «Ночи» — насыщеннее)
   const dark = document.body.dataset.theme === 'night';
-  V.orb?.setColors(dark ? [a, b, c] : [b, c, '#ffffff']); V.wavebars?.setColors(a, b);
+  const flat = ['minimal', 'paper', 'retro', 'classic'].includes(document.body.dataset.skin);
+  V.orb?.setColors(dark || flat ? [a, b, c] : [b, c, '#ffffff']); V.wavebars?.setColors(a, b);
 }
 function themePreview(k) {
   const t = THEMES[k], c = (x) => `rgb(${x.join(',')})`;
@@ -396,9 +398,9 @@ async function onTrack(t) {
   loadLyrics(t);
   const pal = await extractPalette(th.cover, t.title + t.artist);
   if (P.current?.id !== t.id) return;
-  V.wallpaper.setCoverPalette(pal, settings.theme === 'cover');
+  V.wallpaper.setCoverPalette(pal, document.body.dataset.theme === 'cover');
   $('#player').style.setProperty('--glow', `rgba(${pal[0].join(',')},.5)`);
-  if (settings.theme === 'cover') applyCoverAccent(pal);
+  if (document.body.dataset.theme === 'cover' && document.body.dataset.skin !== 'minimal') applyCoverAccent(pal);
   lastTrackId = t.id;
 }
 function updateLikeBtn() { const on = P.current && lib.isLiked(P.current.id); $('#pl-like').classList.toggle('on', !!on); }
