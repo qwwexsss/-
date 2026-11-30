@@ -116,8 +116,8 @@ export class Orb {
   }
   resize() {
     const r = this.cv.getBoundingClientRect();
-    this.dpr = Math.min(2, devicePixelRatio || 1);
-    this.W = Math.max(10, r.width); this.H = Math.max(10, r.height);
+    this.dpr = Math.min(3.5, (devicePixelRatio || 1) * Math.min(2, this.extraScale || 1));
+    this.W = Math.max(10, this.cv.offsetWidth || r.width); this.H = Math.max(10, this.cv.offsetHeight || r.height);
     this.cv.width = this.W * this.dpr; this.cv.height = this.H * this.dpr;
   }
   setColors(c) { this.colors = c; }
@@ -241,8 +241,8 @@ export class WaveBars {
     this.resize(); new ResizeObserver(() => this.resize()).observe(canvas);
   }
   resize() {
-    const r = this.cv.getBoundingClientRect(); this.dpr = Math.min(2, devicePixelRatio || 1);
-    this.W = Math.max(10, r.width); this.H = Math.max(10, r.height);
+    const r = this.cv.getBoundingClientRect(); this.dpr = Math.min(3.5, (devicePixelRatio || 1) * Math.min(2, this.extraScale || 1));
+    this.W = Math.max(10, this.cv.offsetWidth || r.width); this.H = Math.max(10, this.cv.offsetHeight || r.height);
     this.cv.width = this.W * this.dpr; this.cv.height = this.H * this.dpr;
   }
   setColors(a, b) { this.color = a; this.color2 = b; }

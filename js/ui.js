@@ -12,6 +12,7 @@ import { initCustom, applyAppearance, look, effectiveTheme } from './custom.js';
 import { PL, renderPlaylists, openAddToPlaylist } from './playlists.js';
 import { openArtist } from './artist.js';
 import { SOUND_MODES, applySound } from './sound.js';
+import { initEditor, drawWidgets, tickWidgets } from './editor.js';
 import { deezer } from './sources.js';
 import { getLyrics } from './lyrics.js';
 import { readTags } from './id3.js';
@@ -582,6 +583,7 @@ export function frame(now, dt) {
   if (tab === 'wave' && !playerOpen) V.orb.draw(dt, L, engine.beat, engine.playing, P.loading);
   const d = engine.duration, c = engine.time, p = d ? c / d : 0;
   fadeTick(c, d);
+  tickWidgets(); drawWidgets(engine.spectrum, lookCache._accent || (lookCache._accent = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#3b82f6'));
   $('#mini-fill').style.width = p * 100 + '%';
   if (!playerOpen) return;
   const sub = pl().classList.contains('sub');
@@ -651,7 +653,8 @@ export async function initUI(visuals) {
 // ═════════════════════════ Новое: волна-карточка, поиск+, звук, переходы ═════════════════════════
 let lookCache = {};
 const API = {
-  ic, openSheet, renderTracks, playList, hydrate, startWave, toast, refreshColors, paintTheme,
+  ic, openSheet, renderTracks, playList, hydrate, startWave, toast, refreshColors, paintTheme, showTab,
+  current: () => (P.current ? hydrate(P.current) : null),
   get V() { return V; },
 };
 window.__sonaApi = API;
@@ -780,6 +783,7 @@ function makeSeekWave() {
 }
 function initExtras() {
   initWaveCard(); initVoice();
+  initEditor(API);
   const q = $('#q');
   q.addEventListener('input', () => { renderHistory(); suggest(); });
   q.addEventListener('focus', () => { renderHistory(); });

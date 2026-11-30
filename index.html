@@ -44,6 +44,7 @@
     <symbol id="i-thumbdown" viewBox="0 0 24 24"><path d="M17 14V2"/><path d="M9 18.100 10 14H4.200a2 2 0 0 1-1.900-2.600l2.300-8A2 2 0 0 1 6.500 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.800a2 2 0 0 0-1.800 1.100L12 22a3.100 3.100 0 0 1-3-3.900Z"/></symbol>
     <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.300 19a10 10 0 1 1 17.400 0"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 17V5M7 10l5-5 5 5M5 21h14"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
   </defs>
@@ -56,7 +57,8 @@
 
     <!-- ВОЛНА -->
     <section class="screen active" id="screen-wave" data-tab="wave">
-      <div class="top-line"><span><b class="brand pen">Sona</b> · <span id="greet">Добрый вечер</span></span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+      <div class="wlayer" id="wl-wave"></div>
+      <div class="top-line"><span><b class="brand pen">Sona</b> · <span id="greet">Добрый вечер</span></span><button class="ed-open" id="ed-btn-wave"><svg class="ico"><use href="#i-edit"/></svg>Изменить</button></div>
       <div class="hero">
         <h1 class="pen big">Моя волна</h1>
         <p class="sub">бесконечный поток под твоё настроение</p>
@@ -114,6 +116,8 @@
       <div class="themes" id="themes"></div>
       <label class="row-set"><span>Тёмная тема как на телефоне<small>когда на iPhone тёмный режим — включается «Ночь»</small></span><span class="switch"><input type="checkbox" id="set-autodark"><i></i></span></label>
       <label class="row-set" hidden><span>Движение обоев</span><span class="switch"><input type="checkbox" id="set-motion"><i></i></span></label>
+
+      <button class="btn wide accent" id="ed-btn-set" style="margin-top:14px"><svg class="ico"><use href="#i-edit"/></svg>Изменить интерфейс вручную</button>
 
       <h3 class="cap">Свои цвета для <span id="col-for">«Неба»</span></h3>
       <div class="card col-set">
@@ -184,10 +188,11 @@
   <!-- ПЛЕЕР -->
   <div id="player" aria-hidden="true">
     <div class="pl-inner">
+      <div class="wlayer" id="wl-player"></div>
       <header class="pl-head" id="pl-drag">
         <button class="ic" id="pl-close" aria-label="Свернуть"><svg class="ico"><use href="#i-down"/></svg></button>
         <div class="pl-ctx"><span class="cap">Сейчас играет</span><span id="pl-ctx">—</span></div>
-        <button class="ic" id="pl-queue-btn" aria-label="Очередь"><svg class="ico"><use href="#i-queue"/></svg></button>
+        <div class="hd-r"><button class="ic" id="ed-btn-player" aria-label="Изменить"><svg class="ico"><use href="#i-edit"/></svg></button><button class="ic" id="pl-queue-btn" aria-label="Очередь"><svg class="ico"><use href="#i-queue"/></svg></button></div>
       </header>
 
       <div class="pl-stage" id="pl-stage">
@@ -261,6 +266,9 @@
   </div>
 
   <div id="sheet" hidden><div class="sheet-bg"></div><div class="sheet-card" id="sheet-card"></div></div>
+  <div id="ed-frame" hidden><i class="ed-h" data-h="rot"></i><i class="ed-h" data-h="size"></i></div>
+  <div id="ed-bar" hidden></div>
+  <input type="file" id="ed-photo" accept="image/*" hidden>
   <div id="toast" role="status"></div>
 </div>
 
