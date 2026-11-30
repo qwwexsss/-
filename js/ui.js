@@ -17,6 +17,8 @@ import { needOnboarding, openOnboarding } from './onboarding.js';
 import { tune } from './wave.js';
 import { exportBackup, importBackup, importPlaylist, renderStats, follows, releases, GENRES, genreChart } from './features.js';
 import { openAlbum } from './artist.js';
+import { SCBackend, oembed as scOembed } from './soundcloud.js';
+import { diag } from './player.js';
 import { deezer } from './sources.js';
 import { getLyrics, candidates, choose, getOffset, setOffset } from './lyrics.js';
 import { readTags } from './id3.js';
@@ -202,6 +204,7 @@ async function runSearch() {
   const my = ++seq;
   out.dataset.mode = 'res';
   out.innerHTML = skeleton(7);
+  if (/^https?:\/\//i.test(text)) { const ok = await linkSearch(text, my); if (ok) return; }
   const scope = settings.searchScope || 'all';
   const { items, errors, relaxed } = await smartSearch(text, scope);
   if (my !== seq) return;
@@ -417,11 +420,13 @@ function updateState() {
   const r = $('#c-repeat'); r.classList.toggle('on', P.repeat !== 'off'); r.innerHTML = ic(P.repeat === 'one' ? 'repeat1' : 'repeat');
   $('#t-dis').hidden = !P.wave;
   $('#cover').classList.toggle('yt', P.full === 'yt');
-  document.body.classList.toggle('ytmode', P.full === 'yt');
-  if (P.full !== 'yt') { $('#yt-help').hidden = true; $('#yt-tap').hidden = true; }
+  $('#cover').classList.toggle('sc', P.full === 'sc');
+  if (P.full === 'sc' && P.current?.cover) $('#sc-wrap').style.setProperty('--sc-bg', `url('${P.current.cover}')`);
+  document.body.classList.toggle('ytmode', P.full === 'yt' || P.full === 'sc');
+  if (P.full !== 'yt' && P.full !== 'sc') { $('#yt-help').hidden = true; $('#yt-tap').hidden = true; }
   const tr = P.current;
   $('#t-off').hidden = !tr || !!tr.local || !!tr.preview;
-  $('#pl-ctx').textContent = (P.wave ? moodLabel(P.wave.mood) : (P.full === 'yt' ? 'Целиком · YouTube' : SRC_LABEL[P.current?.src] || 'Плеер')) + (P.wave && P.full === 'yt' ? ' · целиком' : '');
+  $('#pl-ctx').textContent = (P.wave ? moodLabel(P.wave.mood) : (P.full === 'yt' ? 'Целиком · YouTube' : P.full === 'sc' ? 'Целиком · SoundCloud' : P.full === 'audius' ? 'Целиком · Audius' : SRC_LABEL[P.current?.src] || 'Плеер')) + (P.wave && P.full === 'yt' ? ' · целиком' : '');
   const fb = $('#t-full'); fb.hidden = !tr?.preview; fb.classList.toggle('on', P.full === 'yt'); $('#t-full-l').textContent = P.full === 'yt' ? 'Целиком ✓' : 'Целиком';
   $('#mini').classList.toggle('hide', playerOpen);
   updateWaveState(); markCurrent();
@@ -867,11 +872,16 @@ bus.on('preview:first', () => { if (!yt.hasKey() && !LS.get('previewSheetSeen', 
 // «Лучший результат» — исполнитель наверху выдачи
 async function bestArtist(q, my) {
   try {
-    const a = await deezer.artistByName(q);
-    if (!a || my !== seq) return;
     const n = (x) => String(x).toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, '');
-    const qq = n(q), an = n(a.name);
-    if (!(qq.includes(an) || an.includes(qq) || an.startsWith(qq.slice(0, 4)))) return;
+    const C = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+    const lat = (x) => String(x).toLowerCase().replace(/[а-яё]/g, (c) => C[c] ?? c);
+    const qq = n(q), ql = n(lat(q));
+    const { jsonp } = await import('./sources.js');
+    const lists = await Promise.all([q, lat(q)].filter((v, i, a2) => a2.indexOf(v) === i).map((v) => jsonp(`https://api.deezer.com/search/artist?q=${encodeURIComponent(v)}&limit=5`).then((d) => d.data || []).catch(() => [])));
+    const cands = lists.flat();
+    const exact = cands.find((c) => n(c.name) === qq || n(lat(c.name)) === ql);
+    const a = exact || cands.find((c) => { const an = n(c.name); return an.includes(qq) || qq.includes(an) && an.length >= 3; });
+    if (!a || my !== seq) return;
     const box = $('#best'); if (!box) return;
     box.innerHTML = `<h3 class="cap sec-title">Лучший результат</h3><button class="best-card" id="best-open"><i style="background-image:url('${esc(a.picture_medium || '')}')"></i><span><b>${esc(a.name)}</b><small>исполнитель${a.nb_fan ? ' · ' + Number(a.nb_fan).toLocaleString('ru-RU') + ' слушателей' : ''}</small></span><em>${ic('wave')}<i>Волна</i></em></button>`;
     $('#best-open').onclick = (e) => { if (e.target.closest('em')) { startWave('artist:' + a.name); toast('Волна по «' + a.name + '»'); } else openArtist(a, API); };
@@ -969,6 +979,8 @@ function openImportSheet() {
   ['imp-text', 'imp-name'].forEach((id) => $('#' + id).addEventListener('click', (e) => e.stopPropagation()));
 }
 function initPlanFeatures() {
+  engine.setSC(new SCBackend('sc-host'));
+  $('#diag-open').addEventListener('click', openDiag);
   $('#lib-stats').addEventListener('click', () => renderStats($('#stats-view'), API));
   $('#bk-export').addEventListener('click', () => exportBackup());
   $('#bk-import').addEventListener('click', () => $('#bk-file').click());
@@ -994,4 +1006,49 @@ function initPlanFeatures() {
       else if (a === 'artist') { closePlayer(); goArtist(t.artist); } else if (a === 'edit') $('#ed-btn-player').click();
     });
   });
+}
+
+
+// ═════════════════════════ Ссылки и SoundCloud ═════════════════════════
+async function linkSearch(url, my) {
+  const out = $('#search-out');
+  let tracks = [], note = '';
+  try {
+    if (/soundcloud\.com\//i.test(url)) {
+      const o = await scOembed(url.split('?')[0]);
+      if (o) tracks = [{ id: 'sc:' + url, src: 'soundcloud', sc: url.split('?')[0], scRadio: /\/sets\/|\/(tracks|popular-tracks)$/.test(url) || !/soundcloud\.com\/[^/]+\/[^/]+/.test(url), title: o.title, artist: o.author || 'SoundCloud', cover: o.cover }];
+      note = 'SoundCloud — играет целиком';
+    } else if (/youtu\.?be/i.test(url)) {
+      const id = (url.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1];
+      if (id) {
+        let title = 'Видео YouTube', author = 'YouTube', cover = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+        try { const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`); if (r.ok) { const d = await r.json(); title = d.title; author = d.author_name; } } catch { /* без названия */ }
+        tracks = [{ id: 'yt:' + id, src: 'youtube', ytIds: [id], title, artist: author, cover }];
+        note = 'YouTube — играет целиком, ключ не нужен';
+      }
+    } else if (/spotify\.com\/(track|album|playlist)/i.test(url)) {
+      const r = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(url.split('?')[0])}`);
+      const d = r.ok ? await r.json() : null;
+      if (d?.title) { $('#q').value = d.title; toast('Spotify: «' + d.title + '» — ищу на других площадках'); runSearch(); return true; }
+    } else if (/deezer\.com\/(?:\w+\/)?track\/(\d+)/i.test(url)) {
+      const { jsonp } = await import('./sources.js');
+      const id = url.match(/track\/(\d+)/)[1]; const t = await jsonp(`https://api.deezer.com/track/${id}`);
+      if (t?.preview) tracks = [{ id: 'deezer:' + t.id, dzid: t.id, src: 'deezer', title: t.title, artist: t.artist?.name, cover: t.album?.cover_big, duration: 30, fullDuration: t.duration, preview: true, url: t.preview }];
+      note = 'Deezer';
+    } else if (/deezer\.com\/(?:\w+\/)?playlist\//i.test(url)) {
+      const p = await importPlaylist(url); if (p) { showTab('library'); libTab = 'playlists'; renderLibrary(); } return true;
+    }
+  } catch { /* ниже — сообщение */ }
+  if (my !== seq) return true;
+  if (!tracks.length) { out.innerHTML = '<div class="empty"><span class="pen">Ссылка не открылась</span>Поддерживаются ссылки SoundCloud, YouTube, Spotify и Deezer.</div>'; return true; }
+  out.innerHTML = `<h3 class="cap sec-title">По ссылке · ${note}</h3><div id="res-list"></div>`;
+  renderTracks($('#res-list'), tracks);
+  return true;
+}
+function openDiag() {
+  const list = LS.get('diag', []);
+  const when = (t) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  openSheet(`<div class="head"><b>Почему не играет</b><span>последние попытки загрузить песни — сделай скриншот, если что-то не так</span></div>
+    <div class="diag">${list.length ? list.slice(0, 30).map((d) => `<div class="dg ${d.ok ? 'ok' : 'bad'}"><b>${d.ok ? '✓' : '✕'} ${esc(d.step)}</b><span>${esc(d.artist || '')} — ${esc(d.title || '')}</span>${d.msg ? `<small>${esc(d.msg)}</small>` : ''}<em>${when(d.at)}</em></div>`).join('') : '<div class="empty">Пока пусто — включи несколько песен.</div>'}</div>
+    <button class="act" data-do="clear">${ic('trash')}Очистить журнал</button>`, (a) => { if (a === 'clear') { LS.set('diag', []); toast('Журнал очищен'); } });
 }

@@ -126,7 +126,7 @@ export const PLATFORMS = [
   ['Apple Music', (q) => `https://music.apple.com/search?term=${enc(q)}`],
 ];
 
-export const SRC_LABEL = { audius: 'Audius', jamendo: 'Jamendo', itunes: 'iTunes · 30 с', deezer: 'Deezer · 30 с', local: 'Файл', offline: 'Офлайн' };
+export const SRC_LABEL = { soundcloud: 'SoundCloud', youtube: 'YouTube', audius: 'Audius', jamendo: 'Jamendo', itunes: 'iTunes · 30 с', deezer: 'Deezer · 30 с', local: 'Файл', offline: 'Офлайн' };
 
 const norm = (x) => String(x || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
 export const trackKey = (t) => norm(String(t.artist || '').split(/,|&| feat| ft\.| x /i)[0]) + '|' + norm(t.title);

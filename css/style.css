@@ -697,3 +697,19 @@ body[data-theme="night"] #wallpaper { filter: blur(1.5px); transform: scale(1.02
 /* импорт */
 .imp { display: flex; flex-direction: column; gap: 8px; padding: 6px 6px 10px; }
 .imp input, .imp textarea { width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--glass); font: inherit; font-size: 16px; outline: none; -webkit-user-select: text; user-select: text; resize: vertical; }
+
+/* SoundCloud в слоте обложки */
+#sc-wrap { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .5s; background: #fff; z-index: 3; }
+#sc-wrap iframe { width: 100%; height: 100%; border: 0; display: block; }
+.cover.sc #sc-wrap { opacity: 1; pointer-events: auto; }
+.cover.sc img, .cover.sc .ph { opacity: 0 !important; }
+.cover.sc, .cover.sc.paused { transform: none !important; }
+#yt-tap { z-index: 4; }
+/* журнал */
+.diag { max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 6px 10px; }
+.dg { position: relative; padding: 8px 10px 8px 12px; border-radius: 12px; background: var(--chip); border-left: 3px solid var(--ink-3); font-size: 12.5px; display: flex; flex-direction: column; }
+.dg.ok { border-left-color: #1f9d55; } .dg.bad { border-left-color: #d6453d; }
+.dg b { font-weight: 500; } .dg span { color: var(--ink-2); } .dg small { color: var(--ink-3); } .dg em { position: absolute; right: 10px; top: 8px; font-style: normal; font-size: 11px; color: var(--ink-3); }
+#sc-wrap { background: var(--sc-bg, #111) center/cover; }
+#sc-wrap::before { content: ''; position: absolute; inset: 0; background: inherit; filter: blur(18px) brightness(.8); transform: scale(1.2); }
+#sc-host { position: absolute; left: 0; right: 0; top: 50%; height: 300px; transform: translateY(-50%); }
