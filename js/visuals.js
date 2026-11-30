@@ -87,7 +87,7 @@ export class Wallpaper {
 
     // облака
     const ca = pal.cloudA * (1 + this.beat * 0.12);
-    for (const c of this.clouds) {
+    for (const c of (this.noClouds ? [] : this.clouds)) {
       c.x += c.v * sp * (1 + this.energy);
       if (c.x > 1.35) { c.x = -0.35; c.y = Math.random(); }
       for (const p of c.puffs) {
@@ -123,6 +123,63 @@ export class Orb {
   setColors(c) { this.colors = c; }
   pulse() { this.rings.push({ r: 0, a: 0.5 }); if (this.rings.length > 4) this.rings.shift(); }
   draw(dt, L, beat, playing, loading) {
+    const st = this.style || 'blob';
+    if (st === 'blob') return this.drawBlob(dt, L, beat, playing, loading);
+    const { ctx, dpr, W, H } = this;
+    this.t += dt / 1000 * (loading ? 2.4 : 1);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const lvl = playing ? L : { bass: 0, mid: 0, high: 0 };
+    if (st === 'sphere') this.drawSphere(lvl, beat); else if (st === 'lines') this.drawLines(lvl, beat); else this.drawParticles(lvl, beat, dt);
+  }
+  // шар с кольцами-волнами (как в Яндекс Музыке)
+  drawSphere(L, beat) {
+    const { ctx, W, H, t } = this, cx = W / 2, cy = H / 2, R0 = Math.min(W, H) * 0.24 * (1 + L.bass * 0.18 + beat * 0.08);
+    for (let i = 5; i >= 1; i--) {
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * 0.15 * (i % 2 ? 1 : -1) + i);
+      ctx.beginPath();
+      for (let k = 0; k <= 120; k++) {
+        const a = (k / 120) * Math.PI * 2;
+        const r = R0 * (1 + i * 0.16) * (1 + 0.04 * Math.sin(4 * a + t * (1 + i * 0.2)) + L.mid * 0.08 * Math.sin(6 * a - t * 2));
+        const x = Math.cos(a) * r, y = Math.sin(a) * r * 0.92;
+        k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.strokeStyle = this.colors[i % 3]; ctx.globalAlpha = 0.18 + (5 - i) * 0.1; ctx.lineWidth = 1.4; ctx.stroke(); ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    const g = ctx.createRadialGradient(cx - R0 * 0.3, cy - R0 * 0.4, R0 * 0.1, cx, cy, R0);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, this.colors[2]); g.addColorStop(0.75, this.colors[1]); g.addColorStop(1, this.colors[0]);
+    ctx.shadowColor = this.colors[0]; ctx.shadowBlur = 30 + beat * 25;
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R0, 0, 6.3); ctx.fill(); ctx.shadowBlur = 0;
+  }
+  // плавные линии звука
+  drawLines(L, beat) {
+    const { ctx, W, H, t } = this, n = 7;
+    for (let i = 0; i < n; i++) {
+      const y0 = H * (0.3 + 0.4 * (i / (n - 1)));
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 4) {
+        const u = x / W, env = Math.sin(Math.PI * u);
+        const y = y0 + env * (H * 0.08 * (1 + L.bass * 2 + beat * 0.6)) * Math.sin(u * 7 + t * (1 + i * 0.15) + i);
+        x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.strokeStyle = this.colors[i % 3]; ctx.globalAlpha = 0.35 + 0.08 * (n - i); ctx.lineWidth = 1.6; ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // облако частиц вокруг центра
+  drawParticles(L, beat, dt) {
+    const { ctx, W, H, t } = this, cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.3;
+    if (!this.pts) this.pts = Array.from({ length: 160 }, () => ({ a: Math.random() * 6.28, r: 0.4 + Math.random() * 0.7, s: 0.2 + Math.random() * 0.8, z: Math.random() }));
+    for (const p of this.pts) {
+      p.a += dt / 1000 * p.s * 0.35 * (1 + L.mid * 2);
+      const rr = R * p.r * (1 + L.bass * 0.35 + beat * 0.15) * (1 + 0.06 * Math.sin(t * 2 + p.a * 3));
+      const x = cx + Math.cos(p.a) * rr, y = cy + Math.sin(p.a) * rr * 0.9;
+      ctx.fillStyle = this.colors[Math.floor(p.z * 3)]; ctx.globalAlpha = 0.35 + p.z * 0.6;
+      ctx.beginPath(); ctx.arc(x, y, 1.2 + p.z * 2.4 + beat * 1.5, 0, 6.3); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  drawBlob(dt, L, beat, playing, loading) {
     const { ctx, dpr, W, H } = this;
     this.t += dt / 1000 * (loading ? 2.4 : 1);
     const t = this.t;
@@ -195,6 +252,30 @@ export class WaveBars {
     this.amp += ((playing ? 1 : 0.12) - this.amp) * 0.06;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    const horiz = W > H * 1.5;
+    if (this.style === 'bars') {
+      const n = horiz ? 48 : 24;
+      for (let i = 0; i < n; i++) {
+        const v = spectrum[Math.floor((horiz ? i / n : 1 - (i + 1) / n) * 63)] * this.amp * (1 + beat * 0.3);
+        ctx.fillStyle = i % 2 ? this.color2 : this.color; ctx.globalAlpha = 0.5 + v * 0.5;
+        if (horiz) { const w = W / n, h = Math.max(2, v * H * 0.95); ctx.fillRect(i * w + 1, (H - h) / 2, w - 2, h); }
+        else { const h = H / n, w = Math.max(2, v * W * 0.95); ctx.fillRect((W - w) / 2, i * h + 1, w, h - 2); }
+      }
+      ctx.globalAlpha = 1; return;
+    }
+    if (horiz) {
+      const cy = H / 2, N = 64;
+      [[1, 1.5, 0.05, 0.95, 1.6, this.color], [0.7, -1.1, 0.075, 0.55, 1.2, this.color2]].forEach(([k, sp, f, a, lw, col]) => {
+        ctx.beginPath();
+        for (let x = 0; x <= W; x += 2) {
+          const u = x / W, fi = u * (N - 1), i0 = Math.floor(fi), s2 = spectrum[i0] || 0, env = Math.pow(Math.sin(Math.PI * u), 0.7);
+          const y = cy + Math.sin(x * f + this.t * sp) * (0.08 + s2 * 1.1 * (1 + beat * 0.35)) * this.amp * env * H * 0.46 * k;
+          x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.strokeStyle = col; ctx.globalAlpha = a; ctx.lineWidth = lw; ctx.stroke();
+      });
+      ctx.globalAlpha = 1; return;
+    }
     const cx = W / 2, N = 64;
     const layers = [
       { k: 1, sp: 1.5, f: 0.05, a: 0.95, lw: 1.6, col: this.color },

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>Моя волна</title>
+<title>Sona</title>
 <meta name="description" content="Личный плеер с «Моей волной», эквалайзером, текстами и живыми обоями">
 <meta name="theme-color" content="#cfe4fa">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Волна">
+<meta name="apple-mobile-web-app-title" content="Sona">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
@@ -44,6 +44,7 @@
     <symbol id="i-thumbdown" viewBox="0 0 24 24"><path d="M17 14V2"/><path d="M9 18.100 10 14H4.200a2 2 0 0 1-1.900-2.600l2.300-8A2 2 0 0 1 6.500 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.800a2 2 0 0 0-1.800 1.100L12 22a3.100 3.100 0 0 1-3-3.900Z"/></symbol>
     <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.300 19a10 10 0 1 1 17.400 0"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 17V5M7 10l5-5 5 5M5 21h14"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
   </defs>
 </svg>
@@ -55,7 +56,7 @@
 
     <!-- ВОЛНА -->
     <section class="screen active" id="screen-wave" data-tab="wave">
-      <div class="top-line"><span id="greet">Добрый вечер</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+      <div class="top-line"><span><b class="brand pen">Sona</b> · <span id="greet">Добрый вечер</span></span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
       <div class="hero">
         <h1 class="pen big">Моя волна</h1>
         <p class="sub">бесконечный поток под твоё настроение</p>
@@ -64,6 +65,12 @@
         <svg class="arc" viewBox="0 0 400 400" aria-hidden="true"><circle cx="200" cy="200" r="190" /></svg>
         <canvas id="orb" aria-hidden="true"></canvas>
         <button class="orb-btn" id="orb-btn" aria-label="Запустить волну"><svg class="ico"><use href="#i-play"/></svg></button>
+      </div>
+      <div class="wave-card" id="wave-card" hidden>
+        <div class="wc-stamp like">нравится</div><div class="wc-stamp nope">не то</div>
+        <div class="wc-cover" id="wc-cover"></div>
+        <div class="wc-meta"><b id="wc-title">—</b><span id="wc-artist">—</span></div>
+        <small class="wc-hint">← не то · смахни · нравится →</small>
       </div>
       <div class="wave-state" id="wave-state">Выбери настроение и нажми на волну</div>
       <div class="moods" id="moods"></div>
@@ -80,18 +87,21 @@
     <section class="screen" id="screen-search" data-tab="search">
       <h1 class="pen">Поиск</h1>
       <p class="sub">выбери, где искать, или ищи везде сразу</p>
-      <label class="search"><svg class="ico"><use href="#i-search"/></svg><input id="q" type="search" inputmode="search" enterkeyhint="search" placeholder="Трек, исполнитель, ремикс…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <div class="search-wrap"><label class="search"><svg class="ico"><use href="#i-search"/></svg><input id="q" type="search" inputmode="search" enterkeyhint="search" placeholder="Трек, исполнитель, ремикс…" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="ic sm" id="q-mic" type="button" aria-label="Голосовой поиск" hidden><svg class="ico"><use href="#i-mic"/></svg></button></label>
+      <div class="suggest" id="suggest" hidden></div></div>
       <h3 class="cap" style="margin:0 2px 8px">Где искать</h3>
       <div class="chips" id="src-chips"></div>
       <div class="chips quick" id="quick"></div>
+      <div id="qhist"></div>
       <div id="search-out"></div>
+      <div id="artist-view" hidden></div>
     </section>
 
     <!-- МОЁ -->
     <section class="screen" id="screen-library" data-tab="library">
       <h1 class="pen">Моё</h1>
       <div class="seg" id="lib-seg">
-        <button data-k="likes" class="on">Избранное</button><button data-k="files">Файлы</button><button data-k="offline">Офлайн</button><button data-k="history">История</button>
+        <button data-k="likes" class="on">Избранное</button><button data-k="playlists">Плейлисты</button><button data-k="files">Файлы</button><button data-k="offline">Офлайн</button><button data-k="history">История</button>
       </div>
       <div id="lib-actions"></div>
       <div id="lib-out"></div>
@@ -100,9 +110,27 @@
     <!-- НАСТРОЙКИ -->
     <section class="screen" id="screen-settings" data-tab="settings">
       <h1 class="pen">Настройки</h1>
-      <h3 class="cap">Живые обои и тема</h3>
+      <h3 class="cap">Тема</h3>
       <div class="themes" id="themes"></div>
-      <label class="row-set"><span>Движение обоев<small>выключи, чтобы сэкономить батарею</small></span><span class="switch"><input type="checkbox" id="set-motion"><i></i></span></label>
+      <label class="row-set"><span>Тёмная тема как на телефоне<small>когда на iPhone тёмный режим — включается «Ночь»</small></span><span class="switch"><input type="checkbox" id="set-autodark"><i></i></span></label>
+      <label class="row-set" hidden><span>Движение обоев</span><span class="switch"><input type="checkbox" id="set-motion"><i></i></span></label>
+
+      <h3 class="cap">Свои цвета для <span id="col-for">«Неба»</span></h3>
+      <div class="card col-set">
+        <label class="col-row"><span>Главный цвет</span><input type="color" id="col-accent"></label>
+        <label class="col-row"><span>Цвет фона</span><input type="color" id="col-bg"></label>
+        <button class="btn" id="col-reset">Вернуть как было</button>
+      </div>
+
+      <h3 class="cap">Своё фото на фон</h3>
+      <div class="card col-set">
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn accent" id="photo-pick">Выбрать фото</button><button class="btn" id="photo-del" hidden>Убрать фото</button></div>
+        <label class="rng" id="photo-blur-row" hidden><span>Размытие</span><input type="range" id="photo-blur" min="0" max="30" step="1"></label>
+        <input type="file" id="photo-in" accept="image/*" hidden>
+      </div>
+
+      <h3 class="cap">Оформление</h3>
+      <div class="card look-set" id="look-set"></div>
 
       <h3 class="cap">Полные песни (YouTube)</h3>
       <div class="card yt-set">
@@ -193,9 +221,10 @@
       </div>
 
       <div class="tools">
-        <button class="tool" id="t-eq"><svg class="ico"><use href="#i-eq"/></svg><span>Эквалайзер</span></button>
+        <button class="tool" id="t-eq"><svg class="ico"><use href="#i-eq"/></svg><span>Звук</span></button>
         <button class="tool" id="t-lyr"><svg class="ico"><use href="#i-lyrics"/></svg><span>Текст</span></button>
         <button class="tool" id="t-sleep"><svg class="ico"><use href="#i-moon"/></svg><span id="t-sleep-l">Сон</span></button>
+        <button class="tool" id="t-full" hidden><svg class="ico"><use href="#i-play"/></svg><span id="t-full-l">Целиком</span></button>
         <button class="tool" id="t-off"><svg class="ico"><use href="#i-dl"/></svg><span id="t-off-l">Офлайн</span></button>
         <button class="tool" id="t-dis"><svg class="ico"><use href="#i-thumbdown"/></svg><span>Не то</span></button>
       </div>
@@ -209,14 +238,17 @@
 
     <!-- Эквалайзер -->
     <div class="panel" id="panel-eq">
-      <header class="panel-head"><button class="ic" data-close aria-label="Закрыть"><svg class="ico"><use href="#i-down"/></svg></button><span class="cap">Эквалайзер</span><button class="ic txt" id="eq-reset">Сброс</button></header>
+      <header class="panel-head"><button class="ic" data-close aria-label="Закрыть"><svg class="ico"><use href="#i-down"/></svg></button><span class="cap">Звук</span><button class="ic txt" id="eq-reset">Сброс</button></header>
       <div class="eq-body">
+        <div class="snd-modes" id="snd-modes"></div>
+        <label class="rng"><span>Громкость <em id="vol-v">100%</em></span><input type="range" id="vol" min="0" max="1" step="0.01" value="1"></label>
+        <details class="adv"><summary>Тонкая настройка (для опытных)</summary>
         <div class="chips" id="eq-presets"></div>
         <div class="eq-stage"><canvas id="eq-spec"></canvas><div class="eq-bands" id="eq-bands"></div></div>
         <div class="eq-beat"><span class="pulse" id="eq-pulse"></span><div><b id="eq-bpm">—</b><small>темп, BPM — определяется по звуку</small></div></div>
         <label class="rng"><span>Предусиление <em id="pre-v">0 дБ</em></span><input type="range" id="pre" min="-8" max="8" step="0.5" value="0"></label>
-        <label class="rng"><span>Громкость <em id="vol-v">100%</em></span><input type="range" id="vol" min="0" max="1" step="0.01" value="1"></label>
         <label class="rng"><span>Скорость <em id="rate-v">1×</em></span><input type="range" id="rate" min="0.75" max="1.5" step="0.05" value="1"></label>
+        </details>
         <p class="foot" id="eq-note"></p>
       </div>
     </div>

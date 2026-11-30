@@ -7,19 +7,18 @@ import { rand, shuffled } from './util.js';
 
 export const MOODS = [
   { id: 'my', name: 'Моя', queries: [], genres: ['Electronic', 'Pop', 'Hip-Hop/Rap'] },
-  { id: 'energy', name: 'Бодрое', queries: ['upbeat', 'dance', 'energy', 'party remix', 'club'], genres: ['Electronic', 'House', 'Pop'] },
-  { id: 'calm', name: 'Спокойное', queries: ['chill', 'calm', 'acoustic', 'soft', 'dreamy'], genres: ['Ambient', 'Acoustic'] },
-  { id: 'focus', name: 'Фокус', queries: ['lofi', 'study', 'instrumental', 'focus', 'piano'], genres: ['Lo-Fi', 'Classical'] },
-  { id: 'night', name: 'Ночь', queries: ['night drive', 'synthwave', 'downtempo', 'late night', 'dark'], genres: ['Electronic', 'Ambient'] },
-  { id: 'remix', name: 'Ремиксы', queries: ['remix', 'bootleg', 'flip', 'edit', 'mashup'], genres: [] },
-  { id: 'under', name: 'Андеграунд', queries: ['underground', 'unreleased', 'raw', 'experimental', 'demo'], genres: ['Experimental', 'Hyperpop'], underground: true },
+  { id: 'calm', name: 'Спокойное', queries: ['chill', 'calm', 'soft', 'dreamy', 'acoustic'], genres: ['Ambient', 'Acoustic', 'Lo-Fi'] },
+  { id: 'night', name: 'Ночь', queries: ['night drive', 'late night', 'downtempo', 'dark chill'], genres: ['Electronic', 'Ambient'] },
+  { id: 'focus', name: 'Фокус', queries: ['lofi', 'study', 'instrumental', 'piano'], genres: ['Lo-Fi', 'Classical'] },
+  { id: 'energy', name: 'Бодрое', queries: ['upbeat', 'dance', 'energy'], genres: ['Electronic', 'House', 'Pop'] },
 ];
+// Стартовые любимые артисты (из опроса) — пока волна ещё не знает твой вкус
+export const START_ARTISTS = ['Onda Andar', 'CUPSIZE'];
+export const moodLabel = (id) => (String(id).startsWith('artist:') ? 'Волна: ' + String(id).slice(7) : (MOODS.find((m) => m.id === id)?.name || 'Моя'));
 
 export function moodByTime() {
   const h = new Date().getHours();
   if (h >= 23 || h < 5) return 'night';
-  if (h < 11) return 'calm';
-  if (h < 18) return 'energy';
   return 'my';
 }
 
@@ -59,6 +58,7 @@ export function taste() {
   });
   for (const [a, c] of Object.entries(lib.dislikedArtists)) add(artists, primary(a).toLowerCase(), -2.5 * c);
   const top = (o) => Object.entries(o).filter((e) => e[1] > 0.5).sort((a, b) => b[1] - a[1]).map((e) => e[0]);
+  for (const n of START_ARTISTS) { const a = n.toLowerCase(); if (!(a in artists)) { artists[a] = 1.2; names[a] = n; } }
   const topArtists = top(artists);
   return { artists, genres, names, topArtists, topNames: topArtists.map((a) => names[a] || a), topGenres: top(genres), plays: lib.plays.length, likes: lib.likes.length };
 }
@@ -80,10 +80,11 @@ async function deezerRecs(seedNames) {
 
 // Собирает пачку кандидатов, оценивает и возвращает лучшие.
 export async function buildBatch(moodId, { exclude = new Set(), recentArtists = [] } = {}) {
+  const artistSeed = String(moodId).startsWith('artist:') ? String(moodId).slice(7) : null;
   const mood = MOODS.find((m) => m.id === moodId) || MOODS[0];
   const ts = taste();
-  const seeds = ts.topNames;
-  const isMy = mood.id === 'my';
+  const seeds = artistSeed ? [artistSeed] : ts.topNames;
+  const isMy = mood.id === 'my' || !!artistSeed;
   const off = () => Math.floor(Math.random() * 30);
   const auJobs = [], dzJobs = [];
 
@@ -118,7 +119,7 @@ export async function buildBatch(moodId, { exclude = new Set(), recentArtists = 
     s -= (lib.dislikedArtists[a] || 0) * 2.5;
     if (recentArtists.includes(a)) s -= 1.5;
     if (mood.id === 'remix' && t.remix) s += 1;
-    if (t._discovery) s += 1.4;            // новые, но похожие исполнители
+    if (t._discovery) s += 0.9;            // новые, но похожие исполнители (своё/новое ≈ пополам)
     return s < -1 ? null : s;
   };
   const rank = (pool) => {

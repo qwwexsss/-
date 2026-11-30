@@ -1,0 +1,75 @@
+// Свои плейлисты: название, своя обложка (или коллаж из обложек песен), песни.
+import { LS, bus, slim } from './store.js';
+import { $, esc, toast, uid } from './util.js';
+import { resizeImage } from './custom.js';
+
+export const PL = {
+  list: LS.get('playlists', []),
+  save() { LS.set('playlists', this.list); bus.emit('playlists'); },
+  get(id) { return this.list.find((p) => p.id === id); },
+  create(name, cover) { const p = { id: uid(), name: name || 'Новый плейлист', cover: cover || null, tracks: [], created: Date.now() }; this.list.unshift(p); this.save(); return p; },
+  add(id, t) { const p = this.get(id); if (!p) return false; if (p.tracks.some((x) => x.id === t.id)) return false; p.tracks.push(slim(t)); this.save(); return true; },
+  remove(id, trackId) { const p = this.get(id); if (!p) return; p.tracks = p.tracks.filter((x) => x.id !== trackId); this.save(); },
+  del(id) { this.list = this.list.filter((p) => p.id !== id); this.save(); },
+  update(id, patch) { Object.assign(this.get(id) || {}, patch); this.save(); },
+};
+
+export function coverHTML(p, big) {
+  if (p.cover) return `<div class="pl-cover${big ? ' big' : ''}" style="background-image:url('${esc(p.cover)}')"></div>`;
+  const cs = p.tracks.map((t) => t.cover).filter(Boolean).slice(0, 4);
+  if (cs.length >= 4) return `<div class="pl-cover grid${big ? ' big' : ''}">${cs.map((c) => `<i style="background-image:url('${esc(c)}')"></i>`).join('')}</div>`;
+  return `<div class="pl-cover${big ? ' big' : ''}" ${cs[0] ? `style="background-image:url('${esc(cs[0])}')"` : ''}><span class="pen">${esc((p.name || '♪').charAt(0))}</span></div>`;
+}
+
+export function renderPlaylists(out, act, api) {
+  act.innerHTML = `<button class="btn wide accent" id="pl-new">${api.ic('plus')}Создать плейлист</button>`;
+  $('#pl-new').onclick = () => openEditor(api, null, (p) => openPlaylist(p.id, out, act, api));
+  if (!PL.list.length) { out.innerHTML = '<div class="empty"><span class="pen">Плейлистов пока нет</span>Создай первый: придумай название и поставь свою обложку. Песни добавляются через «⋯» у любого трека.</div>'; return; }
+  out.innerHTML = `<div class="pl-grid">${PL.list.map((p) => `<button class="pl-card" data-id="${p.id}">${coverHTML(p)}<b>${esc(p.name)}</b><small>${p.tracks.length} ${plural(p.tracks.length)}</small></button>`).join('')}</div>`;
+  out.onclick = (e) => { const c = e.target.closest('.pl-card'); if (c) openPlaylist(c.dataset.id, out, act, api); };
+}
+const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'песня' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'песни' : 'песен');
+
+export function openPlaylist(id, out, act, api) {
+  const p = PL.get(id); if (!p) { renderPlaylists(out, act, api); return; }
+  act.innerHTML = `<button class="btn" id="pl-back">${api.ic('prev')}Все плейлисты</button>`;
+  $('#pl-back').onclick = () => renderPlaylists(out, act, api);
+  out.onclick = null;
+  out.innerHTML = `<div class="pl-head">${coverHTML(p, true)}<div><h2 class="pen">${esc(p.name)}</h2><small>${p.tracks.length} ${plural(p.tracks.length)}</small>
+    <div class="pl-btns"><button class="btn accent" id="pl-play" ${p.tracks.length ? '' : 'disabled'}>${api.ic('play')}Играть</button><button class="btn" id="pl-shuf" ${p.tracks.length ? '' : 'disabled'}>${api.ic('shuffle')}</button><button class="btn" id="pl-edit">Изменить</button></div></div></div><div id="pl-tracks"></div>`;
+  const list = $('#pl-tracks');
+  if (p.tracks.length) api.renderTracks(list, p.tracks, { playlist: p.id });
+  else list.innerHTML = '<div class="empty">Плейлист пуст. Открой «⋯» у любой песни → «В плейлист».</div>';
+  $('#pl-play').onclick = () => api.playList(p.tracks.map(api.hydrate), 0);
+  $('#pl-shuf').onclick = () => api.playList(p.tracks.map(api.hydrate).sort(() => Math.random() - 0.5), 0);
+  $('#pl-edit').onclick = () => openEditor(api, p, () => openPlaylist(id, out, act, api), () => renderPlaylists(out, act, api));
+}
+
+export function openEditor(api, p, done, deleted) {
+  let cover = p?.cover || null;
+  api.openSheet(`<div class="head"><b>${p ? 'Изменить плейлист' : 'Новый плейлист'}</b><span>название и обложка</span></div>
+    <div class="pl-form"><div class="pl-cover-pick" id="pf-cover">${cover ? `<img src="${esc(cover)}" alt="">` : '<span>+ обложка</span>'}</div>
+    <input id="pf-name" type="text" maxlength="60" placeholder="Название" value="${esc(p?.name || '')}" autocomplete="off"></div>
+    <input type="file" id="pf-file" accept="image/*" hidden>
+    <button class="act on" data-do="save">${api.ic('check')}Сохранить</button>
+    ${p ? `<button class="act danger" data-do="del">${api.ic('trash')}Удалить плейлист</button>` : ''}`, (a) => {
+    const name = ($('#pf-name').value || '').trim();
+    if (a === 'save') {
+      if (p) { PL.update(p.id, { name: name || p.name, cover }); toast('Сохранено'); done?.(p); }
+      else { const np = PL.create(name, cover); toast('Плейлист создан'); done?.(np); }
+    } else if (a === 'del' && p) { PL.del(p.id); toast('Плейлист удалён'); deleted?.(); }
+  });
+  const f = $('#pf-file');
+  $('#pf-cover').onclick = (e) => { e.stopPropagation(); f.click(); };
+  f.onchange = async () => { const file = f.files[0]; if (!file) return; try { cover = await resizeImage(file, 500, 0.82); $('#pf-cover').innerHTML = `<img src="${cover}" alt="">`; } catch { toast('Не получилось открыть фото'); } };
+  setTimeout(() => $('#pf-name')?.focus(), 200);
+}
+
+export function openAddToPlaylist(t, api) {
+  api.openSheet(`<div class="head"><b>В плейлист</b><span>${esc(t.title)} — ${esc(t.artist)}</span></div>
+    <button class="act on" data-do="new">${api.ic('plus')}Новый плейлист</button>
+    ${PL.list.map((p) => `<button class="act" data-do="${p.id}">${api.ic('queue')}${esc(p.name)}</button>`).join('')}`, (a) => {
+    if (a === 'new') openEditor(api, null, (p) => { PL.add(p.id, t); toast('Добавлено в «' + p.name + '»'); });
+    else { const p = PL.get(a); if (p) toast(PL.add(a, t) ? 'Добавлено в «' + p.name + '»' : 'Уже есть в «' + p.name + '»'); }
+  });
+}
