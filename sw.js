@@ -1,8 +1,8 @@
 // Офлайн-оболочка: интерфейс открывается без интернета. Музыка и API не кэшируются (оффлайн-треки лежат в IndexedDB).
-const VER = 'wave-v2';
+const VER = 'wave-v3';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/main.js', 'js/ui.js', 'js/util.js', 'js/store.js', 'js/files.js', 'js/id3.js', 'js/sources.js', 'js/wave.js', 'js/lyrics.js', 'js/audio.js', 'js/player.js', 'js/visuals.js',
+  'js/main.js', 'js/ui.js', 'js/util.js', 'js/store.js', 'js/files.js', 'js/id3.js', 'js/sources.js', 'js/wave.js', 'js/lyrics.js', 'js/audio.js', 'js/player.js', 'js/visuals.js', 'js/search.js',
   'fonts/cormorant-italic-cyrillic.woff2', 'fonts/cormorant-italic-latin.woff2', 'fonts/cormorant-normal-cyrillic.woff2', 'fonts/cormorant-normal-latin.woff2',
   'fonts/montserrat-normal-cyrillic.woff2', 'fonts/montserrat-normal-latin.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

@@ -26,6 +26,7 @@ const defaults = {
   motion: true,
   fx: true,
   wavePreviews: true,
+  searchScope: 'all',
   lastMood: null,
 };
 const saved = LS.get('settings', {});
