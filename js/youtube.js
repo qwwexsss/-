@@ -45,6 +45,9 @@ export const yt = {
       if (!wantLive && /live|концерт|выступлен/.test(t)) s -= 2;
       if (!wantRemix && /remix|ремикс|slowed|speed up|nightcore|8d/.test(t)) s -= 2;
       if (/cover|кавер|karaoke|караоке|reaction|реакция|tutorial|разбор/.test(t)) s -= 3;
+      if (/demo|демо|subt[ií]tul|sub español|перевод|translation|slowed|reverb/.test(t)) s -= 1.5;
+      const bare = t.replace(/[^\p{L}\p{N}]+/gu, ''), want = (low(artist) + low(title)).replace(/[^\p{L}\p{N}]+/gu, '');
+      if (bare === want || bare.startsWith(want)) s += 2;           // «Исполнитель - Название» без лишнего
       return [s, v.id?.videoId];
     }).filter((x) => x[1]).sort((a, b) => b[0] - a[0]);
     const ids = scored.slice(0, 4).map((x) => x[1]);
