@@ -3,8 +3,8 @@ import { bus, settings, saveSettings, lib, LS } from './store.js';
 import { engine, PRESETS, BANDS, BAND_LABELS } from './audio.js';
 import { P, playList, next, prev, toggle, jump, addNext, addToQueue, removeFromQueue, setShuffle, cycleRepeat, startWave, like, dislike, setSleep, saveOffline } from './player.js';
 import { files } from './files.js';
-import { searchAll, audius, SRC_LABEL } from './sources.js';
-import { MOODS, moodByTime } from './wave.js';
+import { searchAll, audius, SRC_LABEL, PLATFORMS } from './sources.js';
+import { MOODS, moodByTime, taste } from './wave.js';
 import { getLyrics } from './lyrics.js';
 import { readTags } from './id3.js';
 import { THEMES, extractPalette, toCss, accentFrom } from './visuals.js';
@@ -70,7 +70,7 @@ function openTrackSheet(t) {
     <button class="act" data-do="next">${ic('next')}Играть следующим</button>
     <button class="act" data-do="queue">${ic('queue')}Добавить в очередь</button>
     <button class="act ${liked ? 'on' : ''}" data-do="like">${ic('heart')}${liked ? 'Убрать из избранного' : 'В избранное'}</button>
-    ${!t.local && !off ? `<button class="act" data-do="offline">${ic('dl')}Сохранить для офлайна</button>` : ''}
+    ${!t.local && !t.preview && !off ? `<button class="act" data-do="offline">${ic('dl')}Сохранить для офлайна</button>` : ''}
     ${off ? `<button class="act danger" data-do="del">${ic('trash')}Удалить с устройства</button>` : ''}`, async (a) => {
     if (a === 'next') addNext(t); else if (a === 'queue') addToQueue(t);
     else if (a === 'like') { lib.toggleLike(t); }
@@ -103,6 +103,16 @@ function initWave() {
   if (isIOS && !isStandalone() && !LS.get('tipClosed', false)) $('#install-tip').hidden = false;
   $('#tip-close').addEventListener('click', () => { $('#install-tip').hidden = true; LS.set('tipClosed', true); });
 }
+function renderTaste() {
+  const el = $('#taste'); if (!el) return;
+  const ts = taste();
+  if (!ts.plays && !ts.likes) {
+    el.innerHTML = '<b>Волна учится на тебе</b><span>Дослушал трек — будет больше похожего. Пропустил — меньше. Сердечко и «Не то» действуют сильнее.</span>';
+    return;
+  }
+  const top = ts.topNames.slice(0, 4);
+  el.innerHTML = `<b>Твой вкус</b><span>${top.length ? esc(top.join(' · ')) : 'пока собираю данные'}</span><small>${ts.plays} прослушиваний · ${ts.likes} в избранном · «Моя» подбирает похожих исполнителей</small>`;
+}
 function updateWaveState() {
   const btn = $('#orb-btn'), st = $('#wave-state');
   const on = !!P.wave && engine.playing;
@@ -128,7 +138,7 @@ function initSearch() {
 }
 function renderSrcChips() {
   const s = settings.sources;
-  const items = [['audius', 'Audius'], ['itunes', 'Apple · 30 с'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
+  const items = [['audius', 'Audius'], ['itunes', 'Apple · 30 с'], ['deezer', 'Deezer · 30 с'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
   const box = $('#src-chips');
   box.innerHTML = items.map(([k, l]) => `<button class="chip ${s[k] ? 'on' : ''}" data-s="${k}">${l}</button>`).join('');
   box.onclick = (e) => {
@@ -159,17 +169,21 @@ async function runSearch() {
   out.innerHTML = skeleton(7);
   const { items, errors } = await searchAll(text);
   if (my !== seq) return;
-  const names = { audius: 'Audius', itunes: 'Apple', jamendo: 'Jamendo', local: 'Мои файлы' };
+  const names = { audius: 'Audius', itunes: 'Apple', deezer: 'Deezer', jamendo: 'Jamendo', local: 'Мои файлы' };
   const failed = errors.map((e) => names[e] || e).join(', ');
   const enabled = Object.entries(settings.sources).filter(([k, v]) => v && (k !== 'jamendo' || settings.jamendoKey)).length;
   if (!items.length) {
     const allDown = errors.length >= enabled && enabled > 0;
-    out.innerHTML = `<div class="empty"><span class="pen">${allDown ? 'Нет связи с источниками' : 'Ничего не нашлось'}</span>${allDown ? `Не ответили: ${failed}. Проверь интернет и нажми «Повторить».` : 'Попробуй другое слово, имя исполнителя латиницей или включи больше источников выше.'}<br><br><button class="btn" id="retry">Повторить</button></div>`;
+    out.innerHTML = `<div class="empty"><span class="pen">${allDown ? 'Нет связи с источниками' : 'Ничего не нашлось'}</span>${allDown ? `Не ответили: ${failed}. Проверь интернет и нажми «Повторить».` : 'Попробуй другое слово, имя исполнителя латиницей или включи больше источников выше.'}<br><br><button class="btn" id="retry">Повторить</button></div>${platformsHTML(text)}`;
     $('#retry').onclick = runSearch;
     return;
   }
-  out.innerHTML = `<h3 class="cap sec-title">Найдено: ${items.length}${failed ? ' · не ответили: ' + failed : ''}</h3><div id="res-list"></div>`;
+  out.innerHTML = `<h3 class="cap sec-title">Найдено: ${items.length}${failed ? ' · не ответили: ' + failed : ''}</h3><div id="res-list"></div>${platformsHTML(text)}`;
   renderTracks($('#res-list'), items);
+}
+
+function platformsHTML(q) {
+  return `<h3 class="cap sec-title">Этот запрос в других приложениях</h3><div class="plat">${PLATFORMS.map(([n, f]) => `<a class="chip" href="${esc(f(q))}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div><p class="foot plat-note">Эти сервисы не дают слушать свою музыку в чужих плеерах, поэтому они открываются в своём приложении.</p>`;
 }
 
 // ───────────────────────── МОЁ ─────────────────────────
@@ -266,9 +280,11 @@ function initSettings() {
   const mo = $('#set-motion'); mo.checked = settings.motion !== false;
   mo.addEventListener('change', () => { settings.motion = mo.checked; saveSettings(); V.wallpaper.motion = mo.checked; });
 
+  const wp = $('#set-wprev'); wp.checked = settings.wavePreviews !== false;
+  wp.addEventListener('change', () => { settings.wavePreviews = wp.checked; saveSettings(); });
   const fx = $('#set-fx'); fx.checked = settings.fx !== false;
   fx.addEventListener('change', () => { settings.fx = fx.checked; saveSettings(); toast('Закрой и снова открой приложение, чтобы применить', 4200); });
-  const srcs = [['audius', 'Audius', 'полные треки, ремиксы, андеграунд'], ['itunes', 'Apple', 'обычный каталог, но только 30-секундные превью'], ['local', 'Мои файлы', 'музыка, добавленная с телефона'], ['jamendo', 'Jamendo', 'свободная музыка (нужен ключ)']];
+  const srcs = [['audius', 'Audius', 'полные треки, ремиксы, андеграунд'], ['itunes', 'Apple', 'обычный каталог, но только 30-секундные превью'], ['deezer', 'Deezer', 'обычный каталог, превью 30 с; подсказывает похожих исполнителей'], ['local', 'Мои файлы', 'музыка, добавленная с телефона'], ['jamendo', 'Jamendo', 'свободная музыка (нужен ключ)']];
   $('#sources-set').innerHTML = srcs.map(([k, n, d]) => `<label class="row-set"><span>${n}<small>${d}</small></span><span class="switch"><input type="checkbox" data-s="${k}" ${settings.sources[k] ? 'checked' : ''}><i></i></span></label>`).join('');
   $('#sources-set').addEventListener('change', (e) => {
     const k = e.target.dataset.s; if (!k) return;
@@ -320,7 +336,7 @@ function updateLikeBtn() { const on = P.current && lib.isLiked(P.current.id); $(
 function updateOfflineBtn() {
   const t = P.current, b = $('#t-off');
   if (!t) return;
-  b.hidden = !!t.local;
+  b.hidden = !!t.local || !!t.preview;
   const has = files.has(t.id);
   b.classList.toggle('on', has); $('#t-off-l').textContent = has ? 'Сохранён' : 'Офлайн';
 }
@@ -555,7 +571,9 @@ export async function initUI(visuals) {
   bus.on('track', onTrack); bus.on('state', updateState); bus.on('audio:state', updateState); bus.on('audio:playing', updateState);
   bus.on('wave', updateState); bus.on('sleep', updateState);
   bus.on('queue', () => { if ($('#panel-queue').classList.contains('open')) renderQueue(); });
-  bus.on('likes', () => { updateLikeBtn(); });
+  bus.on('likes', () => { updateLikeBtn(); renderTaste(); });
+  bus.on('taste', renderTaste);
+  renderTaste();
   bus.on('files', () => { updateOfflineBtn(); });
   bus.on('audio:beat', () => { if (tab === 'wave' && !playerOpen) V.orb.pulse(); });
   ['pointerdown', 'touchend', 'click'].forEach((ev) => document.addEventListener(ev, () => engine.unlock(), { passive: true }));

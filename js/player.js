@@ -3,6 +3,7 @@ import { bus, LS, lib, settings, slim } from './store.js';
 import { engine } from './audio.js';
 import { files } from './files.js';
 import { buildBatch, MOODS } from './wave.js';
+import { deezer } from './sources.js';
 import { toast, shuffled } from './util.js';
 
 export const P = {
@@ -15,7 +16,16 @@ export const P = {
 
 let token = 0, objUrl = null, refilling = false, errStreak = 0, backStack = [];
 
+// ---- учёт прослушиваний (основа «Моей волны») ----
+let listen = { track: null, secs: 0 };
+setInterval(() => { if (engine.playing && listen.track) listen.secs += 1; }, 1000);
+function commitListen() { if (listen.track) lib.recordPlay(listen.track, listen.secs); listen = { track: null, secs: 0 }; }
+addEventListener('pagehide', () => { const t = listen.track; commitListen(); listen.track = t; });
+
 async function srcFor(track) {
+  if (track.src === 'deezer' && track.dzid) {
+    try { const u = await deezer.fresh(track.dzid); if (u) return u; } catch { /* возьмём сохранённую ссылку */ }
+  }
   if (track.local || files.has(track.id)) {
     try {
       const blob = await files.blob(track.id);
@@ -36,6 +46,8 @@ function persist() {
 
 async function loadAndPlay(track, autoplay = true) {
   const my = ++token;
+  commitListen();
+  listen.track = track;
   P.current = track; P.loading = true; P.loaded = false;
   bus.emit('track', track);
   bus.emit('state');

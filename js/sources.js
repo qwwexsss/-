@@ -80,7 +80,49 @@ export const itunes = {
   },
 };
 
-export const SRC_LABEL = { audius: 'Audius', jamendo: 'Jamendo', itunes: 'Apple · 30 с', local: 'Файл', offline: 'Офлайн' };
+// Deezer: каталог + «похожие исполнители» (для «Моей волны»). Только 30-секундные превью.
+// API без CORS, поэтому запросы идут через JSONP.
+let jn = 0;
+export function jsonp(url, ms = 10000) {
+  return new Promise((res, rej) => {
+    const cb = '__dz' + (++jn) + '_' + Date.now();
+    const el = document.createElement('script');
+    const done = () => { clearTimeout(t); try { delete window[cb]; } catch { window[cb] = undefined; } el.remove(); };
+    const t = setTimeout(() => { done(); rej(new Error('timeout')); }, ms);
+    window[cb] = (d) => { done(); if (d && d.error) rej(new Error(d.error.message || 'deezer')); else res(d); };
+    el.onerror = () => { done(); rej(new Error('network')); };
+    el.src = url + (url.includes('?') ? '&' : '?') + 'output=jsonp&callback=' + cb;
+    document.head.appendChild(el);
+  });
+}
+const DZ = 'https://api.deezer.com';
+const enc = encodeURIComponent;
+const mapDz = (t) => ({
+  id: 'deezer:' + t.id, dzid: t.id, src: 'deezer', title: t.title, artist: t.artist?.name || '—', album: t.album?.title,
+  cover: t.album?.cover_big || t.album?.cover_medium || null, duration: 30, fullDuration: t.duration, preview: true, url: t.preview,
+});
+export const deezer = {
+  id: 'deezer', name: 'Deezer',
+  async search(q, { limit = 15 } = {}) { const d = await jsonp(`${DZ}/search?q=${enc(q)}&limit=${limit}`); return (d.data || []).filter((t) => t.preview && t.readable !== false).map(mapDz); },
+  async artistByName(name) { const d = await jsonp(`${DZ}/search/artist?q=${enc(name)}&limit=1`); return d.data?.[0] || null; },
+  async related(id, limit = 12) { const d = await jsonp(`${DZ}/artist/${id}/related?limit=${limit}`); return d.data || []; },
+  async top(id, limit = 6) { const d = await jsonp(`${DZ}/artist/${id}/top?limit=${limit}`); return (d.data || []).filter((t) => t.preview && t.readable !== false).map(mapDz); },
+  async fresh(dzid) { const t = await jsonp(`${DZ}/track/${dzid}`); return t.preview || null; }, // ссылки превью Deezer со временем истекают
+};
+
+// Площадки, которые не отдают музыку сторонним плеерам: открываем тот же запрос в их приложении.
+export const PLATFORMS = [
+  ['Spotify', (q) => `https://open.spotify.com/search/${enc(q)}`],
+  ['Яндекс Музыка', (q) => `https://music.yandex.ru/search?text=${enc(q)}`],
+  ['SoundCloud', (q) => `https://soundcloud.com/search?q=${enc(q)}`],
+  ['YouTube Music', (q) => `https://music.youtube.com/search?q=${enc(q)}`],
+  ['Apple Music', (q) => `https://music.apple.com/search?term=${enc(q)}`],
+];
+
+export const SRC_LABEL = { audius: 'Audius', jamendo: 'Jamendo', itunes: 'Apple · 30 с', deezer: 'Deezer · 30 с', local: 'Файл', offline: 'Офлайн' };
+
+const norm = (x) => String(x || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+export const trackKey = (t) => norm(String(t.artist || '').split(/,|&| feat| ft\.| x /i)[0]) + '|' + norm(t.title);
 
 export async function searchAll(q, { limit = 24 } = {}) {
   const s = settings.sources;
@@ -88,6 +130,7 @@ export async function searchAll(q, { limit = 24 } = {}) {
   if (s.local) jobs.push(['local', files.search(q)]);
   if (s.audius) jobs.push(['audius', audius.search(q, { limit })]);
   if (s.itunes) jobs.push(['itunes', itunes.search(q, { limit: 15 })]);
+  if (s.deezer) jobs.push(['deezer', deezer.search(q, { limit: 15 })]);
   if (s.jamendo && settings.jamendoKey) jobs.push(['jamendo', jamendo.search(q, { limit: 12 })]);
   const settled = await Promise.allSettled(jobs.map((j) => j[1]));
   const lists = [], errors = [];
@@ -96,11 +139,15 @@ export async function searchAll(q, { limit = 24 } = {}) {
     else errors.push(jobs[i][0]);
   });
   // «по кругу»: не даём одному источнику забить всю выдачу; свои файлы идут первыми
-  const out = [], seen = new Set();
+  // один и тот же трек из Apple и Deezer показываем один раз
+  const out = [], seen = new Set(), seenKey = new Set();
   const max = Math.max(0, ...lists.map((l) => l.length));
   for (let i = 0; i < max; i++) for (const l of lists) {
     const t = l[i];
-    if (t && !seen.has(t.id)) { seen.add(t.id); out.push(t); }
+    if (!t || seen.has(t.id)) continue;
+    const k = trackKey(t);
+    if (t.preview && seenKey.has(k)) continue;
+    seen.add(t.id); seenKey.add(k); out.push(t);
   }
   return { items: out, errors };
 }
