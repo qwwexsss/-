@@ -89,6 +89,13 @@ async function loadAndPlay(track, autoplay = true) {
   persist();
 }
 let previewHint = false, lastYtNotice = 0;
+// «Не грузится» — переключиться с YouTube на 30-секундное превью этой же песни
+export async function previewInstead() {
+  const t = P.current; if (!t || P.full !== 'yt') return;
+  P.full = null; engine.ytb?.stop();
+  const url = await srcFor(t); if (P.current !== t || !url) return;
+  engine.load(url); await engine.play(); bus.emit('state');
+}
 function ytNotice(msg) { if (Date.now() - lastYtNotice > 20000) { lastYtNotice = Date.now(); toast('Целиком не получилось: ' + msg + '. Играет превью 30 с', 4500); } }
 
 export async function playList(tracks, start = 0, { wave = null } = {}) {
@@ -249,6 +256,7 @@ export function initPlayer() {
   bus.on('audio:playing', () => { P.loading = false; errStreak = 0; bus.emit('state'); });
   bus.on('audio:waiting', () => { if (P.loaded) { P.loading = true; bus.emit('state'); } });
   bus.on('audio:canplay', () => { P.loading = false; bus.emit('state'); });
+  bus.on('yt:needtap', () => { P.loading = false; bus.emit('state'); });
   bus.on('yt:error', async () => {
     const t = P.current; if (!t || P.full !== 'yt') return;
     P.full = null; ytNotice('владельцы запретили встраивать эту песню');

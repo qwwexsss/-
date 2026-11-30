@@ -2,6 +2,7 @@
 // Поиск видео — YouTube Data API v3 с бесплатным ключом пользователя. Найденное кэшируется,
 // чтобы не тратить дневной лимит (≈100 поисков в сутки) на повторы.
 import { LS, settings, bus } from './store.js';
+import { isIOS } from './util.js';
 
 const API = 'https://www.googleapis.com/youtube/v3/search';
 const enc = encodeURIComponent;
@@ -98,18 +99,25 @@ export class YTBackend {
   async load(ids, autoplay = true) {
     this.ids = ids; this.i = 0; this.playing = false; this.state = -1;
     await this.ensure();
-    if (autoplay) this.player.loadVideoById(ids[0]); else this.player.cueVideoById(ids[0]);
-    // iPhone не даёт видео со звуком стартовать без касания внутри самого видео
     clearTimeout(this.tapT);
-    if (autoplay) this.tapT = setTimeout(() => { if (this.state !== 1) bus.emit('yt:needtap'); }, 2500);
+    // iPhone не даёт видео со звуком стартовать само: пока пользователь ни разу не нажал ▶ внутри
+    // видео, только ставим его (красная кнопка YouTube) — попытка автозапуска «вешает» загрузку.
+    if (autoplay && (this.unlocked || !isIOS)) {
+      this.player.loadVideoById(ids[0]);
+      this.tapT = setTimeout(() => { if (this.state !== 1) bus.emit('yt:needtap'); }, 3000);
+    } else {
+      this.player.cueVideoById(ids[0]);
+      if (autoplay) bus.emit('yt:needtap');
+    }
   }
   _state(s) {
     this.state = s;
-    if (s === 1) { clearTimeout(this.tapT); bus.emit('yt:started'); this.playing = true; try { this.player.setPlaybackRate(this.rate); } catch { /* */ } bus.emit('audio:playing'); bus.emit('audio:state'); }
+    if (s === 1) { this.unlocked = true; clearTimeout(this.tapT); bus.emit('yt:started'); this.playing = true; try { this.player.setPlaybackRate(this.rate); } catch { /* */ } bus.emit('audio:playing'); bus.emit('audio:state'); }
     else if (s === 2 || s === 5 || s === -1) { this.playing = false; bus.emit('audio:state'); }
     else if (s === 0) { this.playing = false; bus.emit('audio:state'); bus.emit('audio:ended'); }
     else if (s === 3) bus.emit('audio:waiting');
   }
+  get videoId() { return this.ids[this.i]; }
   _error(code) {
     // 101/150 — владелец запретил встраивание; пробуем следующее видео
     if (this.i < this.ids.length - 1) { this.i++; this.player.loadVideoById(this.ids[this.i]); return; }

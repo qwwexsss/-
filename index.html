@@ -163,10 +163,15 @@
       </header>
 
       <div class="pl-stage" id="pl-stage">
-        <div class="cover" id="cover"><img id="cover-img" alt="" draggable="false"><span id="cover-ph" class="ph"></span><div id="yt-wrap"><div id="yt-host"></div><div id="yt-tap" hidden><span>Нажми на видео ▶</span><small>iPhone просит одно касание, дальше песни пойдут сами</small></div></div></div>
+        <div class="cover" id="cover"><img id="cover-img" alt="" draggable="false"><span id="cover-ph" class="ph"></span><div id="yt-wrap"><div id="yt-host"></div><div id="yt-tap" hidden><span>Нажми ▶ на видео</span><small>один раз — дальше песни пойдут сами</small></div></div></div>
         <canvas id="wavebars" aria-hidden="true"></canvas>
       </div>
 
+      <div class="yt-help" id="yt-help" hidden>
+        <span>Нажми красную ▶ на видео. Не грузится?</span>
+        <button class="chip" id="yt-prev">Превью 30 с</button>
+        <a class="chip" id="yt-open" href="#" target="_blank" rel="noopener">Открыть в YouTube ↗</a>
+      </div>
       <div class="pl-info">
         <div class="titles"><h2 class="pen" id="pl-title">—</h2><p id="pl-artist">—</p></div>
         <button class="ic" id="pl-like" aria-label="В избранное"><svg class="ico"><use href="#i-heart"/></svg></button>
