@@ -1,6 +1,7 @@
 import { $, $$, esc, fmt, clamp, debounce, toast, isIOS, isStandalone, uid } from './util.js';
 import { bus, settings, saveSettings, lib, LS } from './store.js';
 import { engine, PRESETS, BANDS, BAND_LABELS } from './audio.js';
+import { previewInstead } from './player.js';
 import { P, playList, next, prev, toggle, jump, addNext, addToQueue, removeFromQueue, setShuffle, cycleRepeat, startWave, like, dislike, setSleep, saveOffline } from './player.js';
 import { files } from './files.js';
 import { audius, SRC_LABEL, PLATFORMS } from './sources.js';
@@ -364,6 +365,8 @@ function updateState() {
   const r = $('#c-repeat'); r.classList.toggle('on', P.repeat !== 'off'); r.innerHTML = ic(P.repeat === 'one' ? 'repeat1' : 'repeat');
   $('#t-dis').hidden = !P.wave;
   $('#cover').classList.toggle('yt', P.full === 'yt');
+  document.body.classList.toggle('ytmode', P.full === 'yt');
+  if (P.full !== 'yt') { $('#yt-help').hidden = true; $('#yt-tap').hidden = true; }
   const tr = P.current;
   $('#t-off').hidden = !tr || !!tr.local || !!tr.preview;
   $('#pl-ctx').textContent = (P.wave ? 'Моя волна · ' + (MOODS.find((m) => m.id === P.wave.mood)?.name || '') : (P.full === 'yt' ? 'Целиком · YouTube' : SRC_LABEL[P.current?.src] || 'Плеер')) + (P.wave && P.full === 'yt' ? ' · целиком' : '');
@@ -591,8 +594,14 @@ export async function initUI(visuals) {
     $('#yt-tap').hidden = false;
     toast('Нажми на видео — iPhone просит одно касание', 4000);
   });
-  bus.on('yt:started', () => { $('#yt-tap').hidden = true; });
-  bus.on('track', () => { $('#yt-tap').hidden = true; });
+  bus.on('yt:started', () => { $('#yt-tap').hidden = true; $('#yt-help').hidden = true; });
+  bus.on('track', () => { $('#yt-tap').hidden = true; $('#yt-help').hidden = true; });
+  bus.on('yt:needtap', () => {
+    if (P.full !== 'yt') return;
+    $('#yt-help').hidden = false;
+    $('#yt-open').href = 'https://www.youtube.com/watch?v=' + (engine.ytb?.videoId || '');
+  });
+  $('#yt-prev').addEventListener('click', () => { $('#yt-help').hidden = true; $('#yt-tap').hidden = true; previewInstead(); });
   bus.on('track', onTrack); bus.on('state', updateState); bus.on('audio:state', updateState); bus.on('audio:playing', updateState);
   bus.on('wave', updateState); bus.on('sleep', updateState);
   bus.on('queue', () => { if ($('#panel-queue').classList.contains('open')) renderQueue(); });

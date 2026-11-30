@@ -323,3 +323,11 @@ body.pl-open #tabbar, body.pl-open #mini { opacity: 0; transform: translateY(36p
 #yt-tap span { font-family: var(--font-pen); font-style: italic; font-size: 24px; animation: tapPulse 1.6s ease-in-out infinite; }
 #yt-tap small { font-size: 11px; opacity: .8; }
 @keyframes tapPulse { 50% { opacity: .55; transform: scale(.97); } }
+
+/* режим YouTube: без трансформаций и размытия вокруг видео — на iPhone они мешают нажатиям */
+.cover.yt, .cover.yt.paused { transform: none !important; }
+body.ytmode #player { -webkit-backdrop-filter: none; backdrop-filter: none; background: linear-gradient(180deg, var(--bg), #fff); }
+body.ytmode[data-theme="night"] #player { background: linear-gradient(180deg, #0d1630, #081024); }
+.yt-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 2px 0 6px; flex: none; font-size: 12px; color: var(--ink-2); text-align: center; }
+.yt-help span { width: 100%; }
+.yt-help .chip { padding: 7px 14px; font-size: 12.5px; text-decoration: none; color: var(--ink); }
