@@ -607,3 +607,64 @@ details[open] > summary::after { transform: rotate(225deg); top: 1px; }
 .ob-a.on i { box-shadow: 0 0 0 3px var(--accent); transform: scale(.94); } .ob-a.on span { color: var(--accent); font-weight: 500; }
 .ob-foot { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; padding: 14px var(--gut) calc(max(var(--sab), 12px) + 8px); background: linear-gradient(180deg, transparent, var(--bg) 35%); max-width: 560px; margin: 0 auto; }
 .ob-foot .btn { flex: 1; justify-content: center; }
+
+/* ═══════════════ Раунд 2: дизайн ═══════════════ */
+/* контраст подписей */
+body, body[data-theme="sky"] { --ink-2: rgba(15, 28, 61, .7); --ink-3: rgba(15, 28, 61, .42); }
+body[data-theme="sun"] { --ink-2: rgba(59, 29, 12, .7); --ink-3: rgba(59, 29, 12, .42); }
+/* панели плеера не должны прокручиваться/съезжать */
+#app, #player, .pl-inner, .panel { overflow: clip; }
+.panel .lyr-body, .panel .eq-body, .panel .q-body { overflow-y: auto; }
+/* обложки: картинка поверх буквы-заглушки */
+.cv, .mini-cover, .wc-cover, .sheet-card .head .cv { position: relative; overflow: hidden; background: linear-gradient(135deg, var(--accent-3), var(--accent-2)); }
+.cv img, .mini-cover img, .wc-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+.cv .eqi { z-index: 2; }
+.mini-cover .ini, .wc-cover .ini { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-pen); font-style: italic; font-size: 22px; color: rgba(255,255,255,.92); }
+.wc-cover .ini { font-size: 28px; }
+/* уведомления — снизу, над плеером, не закрывают заголовки */
+#toast { top: auto; bottom: calc(max(var(--sab), 10px) + var(--tab-h) + 88px); transform: translate(-50%, 20px) scale(.96); }
+#toast.show { transform: translate(-50%, 0); }
+/* «Моя волна» */
+body[data-orb="blob"] #orb { filter: blur(2.5px) saturate(1); }
+#screen-wave .foot { display: none; }
+.wave-state { font-size: 13px; color: var(--ink-2); }
+.wc-why { display: none; }
+.wc-why2 { font-size: 11.5px; color: var(--accent); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wc-why2:empty { display: none; }
+.tune-btn { width: 34px; padding: 0 !important; justify-content: center; flex: none; font-size: 15px; }
+.taste { margin-top: 16px; padding: 12px 16px; gap: 2px; }
+.taste b { font-size: 12px; font-weight: 500; color: var(--ink-2); letter-spacing: .02em; }
+.taste span { font-size: 14px; }
+.taste small { font-size: 11.5px; }
+/* поиск */
+.chips.quick .chip { background: transparent; border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); height: 32px; font-size: 13px; }
+.chips.quick[hidden] { display: none !important; }
+.row .ic.sm { width: 40px; height: 40px; color: var(--ink-2); }
+.best-card em { width: auto; height: 38px; border-radius: 99px; padding: 0 14px; gap: 6px; display: inline-flex; align-items: center; font-style: normal; font-size: 13px; font-weight: 500; }
+.best-card em i { font-style: normal; } .best-card em .ico { width: 17px; height: 17px; }
+/* «Моё» */
+.seg { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); padding-right: 28px; }
+.empty-cta { display: flex; gap: 10px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+.empty-cta .btn { padding: 11px 16px; }
+/* настройки: блок YouTube свёрнут, когда ключ уже есть */
+.yt-set { position: relative; }
+#yt-change { display: none; position: absolute; right: 10px; top: 10px; color: var(--accent); }
+.yt-set.has-key #yt-change { display: inline-flex; }
+.yt-set.has-key .field, .yt-set.has-key #yt-save, .yt-set.has-key .yt-howto { display: none; }
+.yt-set.has-key .yt-status { padding-right: 110px; font-weight: 400; }
+/* плеер */
+.pl-ctx .cap { font-size: 10px; opacity: .8; }
+#pl-why { display: block; font-size: 12px; color: var(--accent); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ed-btn-player { opacity: .55; } #ed-btn-player .ico { width: 19px; height: 19px; }
+.lyric-peek { border: 0; background: color-mix(in srgb, var(--glass-2) 70%, transparent); }
+.lyric-peek[hidden] { display: none !important; }
+.sheet-card .head.with-cv { display: flex; align-items: center; gap: 12px; }
+.sheet-card .head .cv { width: 48px; height: 48px; border-radius: 10px; flex: none; }
+.sheet-card .head .ini { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-pen); font-style: italic; font-size: 22px; color: #fff; }
+.sheet-card .head > div:last-child { min-width: 0; }
+/* меню: активная вкладка с мягкой подложкой */
+#tabbar button { position: relative; color: var(--ink-2); }
+#tabbar button.on::before { content: ''; position: absolute; inset: 4px 14px; border-radius: 16px; background: color-mix(in srgb, var(--accent) 12%, transparent); z-index: -1; }
+.best-card span { min-width: 0; } .best-card b { font-size: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.best-card em { flex: none; }
+body[data-theme="night"] #wallpaper { filter: blur(1.5px); transform: scale(1.02); }
