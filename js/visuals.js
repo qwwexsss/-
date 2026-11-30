@@ -153,7 +153,22 @@ export class Orb {
   }
   // плавные линии звука
   drawLines(L, beat) {
-    const { ctx, W, H, t } = this, n = 7;
+    const { ctx, W, H, t } = this;
+    if (document.body.dataset.skin === 'minimal') {
+      // три линии разной толщины — тише и точнее, чем пучок
+      const SP = [[1.6, 1, 1], [1, 0.45, 0.7], [0.75, 0.22, 0.5]];
+      SP.forEach(([lw, al, amp], i) => {
+        ctx.beginPath();
+        for (let x = 0; x <= W; x += 3) {
+          const u = x / W, env = Math.sin(Math.PI * u);
+          const y = H / 2 + env * amp * (H * 0.11 * (1 + L.bass * 1.6 + beat * 0.5)) * Math.sin(u * 6.2 + t * (0.9 + i * 0.22) + i * 1.9);
+          x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.strokeStyle = this.colors[0]; ctx.globalAlpha = al; ctx.lineWidth = lw * 1.4; ctx.stroke();
+      });
+      ctx.globalAlpha = 1; return;
+    }
+    const n = 7;
     for (let i = 0; i < n; i++) {
       const y0 = H * (0.3 + 0.4 * (i / (n - 1)));
       ctx.beginPath();

@@ -857,3 +857,161 @@ body[data-skin="aurora"] .pen { font-family: 'Inter', sans-serif; font-weight: 6
 body[data-skin="aurora"] .hero .big { background: linear-gradient(90deg, #a5f3fc, #c4b5fd 45%, #f0abfc); -webkit-background-clip: text; background-clip: text; color: transparent; }
 body[data-skin="aurora"] .play { background: linear-gradient(135deg, #818cf8, #e879f9); }
 body[data-skin="aurora"] #player { background: rgba(7, 6, 26, .55); }
+
+/* ═════════ Минимал — основной стиль ═════════
+   Белая бумага, тонкие линии, крупная антиква-перо для названий, моно для цифр.
+   Цвета приходят из палитры (custom.js → PALETTES) */
+body[data-skin="minimal"] {
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+  --font-num: 'IBM Plex Mono', ui-monospace, 'SF Mono', monospace;
+  --ink-3: color-mix(in srgb, var(--ink) 30%, transparent);
+  --glass: var(--surface); --glass-2: var(--surface); --chip: transparent;
+  --shadow: none; font-weight: 400; letter-spacing: -.005em;
+}
+body[data-skin="minimal"]:not(.pl-open) #wallpaper { opacity: 0; }
+body[data-skin="minimal"] #wallpaper { transition: opacity .5s; filter: saturate(.55) brightness(1.08); }
+body[data-skin="minimal"][data-theme="night"] #wallpaper { filter: saturate(.6) brightness(.55); }
+body[data-skin="minimal"] .glass, body[data-skin="minimal"] .card { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+body[data-skin="minimal"] .card, body[data-skin="minimal"] .grp { background: var(--surface); border: 0; border-radius: 16px; }
+body[data-skin="minimal"] .btn { background: var(--surface); border: 0; border-radius: 12px; font-weight: 500; }
+body[data-skin="minimal"] .btn.accent { background: var(--accent); color: var(--on-accent); }
+/* типографика */
+body[data-skin="minimal"] .pen { font-family: var(--font-pen); font-style: italic; font-weight: 500; letter-spacing: -.01em; }
+body[data-skin="minimal"] .cap { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink); }
+body[data-skin="minimal"] .sub { font-size: 14px; }
+body[data-skin="minimal"] .screen > h1.pen { font-size: 44px; line-height: 1; margin-bottom: 4px; }
+body[data-skin="minimal"] .times, body[data-skin="minimal"] .row .dur, body[data-skin="minimal"] .bpm { font-family: var(--font-num); font-size: 11.5px; letter-spacing: -.02em; }
+/* «Моя волна»: заголовок слева, волна — чистые линии без пунктирного круга */
+body[data-skin="minimal"] .top-line { font-size: 13px; letter-spacing: 0; }
+body[data-skin="minimal"] .brand { font-size: 20px; }
+body[data-skin="minimal"] .hero { text-align: left; margin-top: 26px; }
+body[data-skin="minimal"] .hero .big { font-size: clamp(52px, 15vw, 72px); font-weight: 500; letter-spacing: -.025em; }
+body[data-skin="minimal"] .hero .sub { margin-top: 6px; }
+body[data-skin="minimal"] .orb-stage .arc { display: none; }
+body[data-skin="minimal"] .orb-stage { margin: 10px auto 30px; }
+body[data-skin="minimal"] .orb-btn { width: 72px; height: 72px; margin: -36px 0 0 -36px; background: var(--accent); color: var(--on-accent); border: 0; box-shadow: 0 0 0 10px color-mix(in srgb, var(--bg) 70%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; }
+body[data-skin="minimal"] .orb-btn .ico { width: 26px; height: 26px; }
+body[data-skin="minimal"] .wave-state { text-align: left; font-size: 13px; margin: 0 0 12px; }
+body[data-skin="minimal"] .wave-card { width: 100%; background: var(--surface); border: 0; box-shadow: none; border-radius: 16px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* настроения — тонкие пилюли, выбранная залита мягким оттенком */
+body[data-skin="minimal"] .moods { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; margin: 0 -20px; padding: 2px 20px 4px; scrollbar-width: none; }
+body[data-skin="minimal"] .moods::-webkit-scrollbar { display: none; }
+body[data-skin="minimal"] .mood, body[data-skin="minimal"] .chip { background: transparent; border: 1px solid var(--line); color: var(--ink-2); font-weight: 500; padding: 8px 15px; }
+body[data-skin="minimal"] .mood.on, body[data-skin="minimal"] .chip.on { background: var(--accent-3); color: var(--ink); border-color: transparent; box-shadow: none; }
+body[data-skin="minimal"] .taste { margin-top: 22px; }
+body[data-skin="minimal"] .taste span { font-size: 21px; }
+body[data-skin="minimal"] .seg { background: var(--surface); border: 0; }
+body[data-skin="minimal"] .seg button.on { background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
+body[data-skin="minimal"] .search { background: var(--surface); border: 0; border-radius: 12px; }
+body[data-skin="minimal"] .row .cv, body[data-skin="minimal"] .mini-cover { border-radius: 8px; box-shadow: none; }
+/* нижнее меню во всю ширину с тонкой линией, мини-плеер — карточка */
+body[data-skin="minimal"] #tabbar { left: 0; right: 0; bottom: 0; border-radius: 0; height: calc(var(--tab-h) + max(var(--sab), 8px)); padding-bottom: max(var(--sab), 8px); border: 0; border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 86%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); box-shadow: none; }
+body[data-skin="minimal"] #tabbar button { font-size: 10.5px; font-weight: 500; }
+body[data-skin="minimal"] #mini { bottom: calc(max(var(--sab), 8px) + var(--tab-h) + 8px); left: 10px; right: 10px; border-radius: 14px; background: color-mix(in srgb, var(--surface) 92%, transparent); border: 0; box-shadow: 0 6px 20px rgba(20, 30, 50, .08);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+/* плеер: мягкая заливка цветом обложки под матовым стеклом */
+body[data-skin="minimal"] #player { background: color-mix(in srgb, var(--bg) 58%, transparent); -webkit-backdrop-filter: blur(40px) saturate(1.2); backdrop-filter: blur(40px) saturate(1.2); }
+body[data-skin="minimal"] .pl-ctx .cap { font-size: 12px; font-weight: 500; color: var(--ink-2); }
+body[data-skin="minimal"] .pl-ctx span:last-child { font-size: 18px; }
+body[data-skin="minimal"] .cover { border-radius: 14px; box-shadow: 0 28px 50px -22px rgba(20, 30, 50, .45); background: var(--accent-3); }
+body[data-skin="minimal"] .titles h2 { font-size: clamp(30px, 9vw, 38px); font-weight: 500; letter-spacing: -.015em; }
+body[data-skin="minimal"] .lyric-peek { background: transparent; border: 0; border-left: 2px solid var(--accent); border-radius: 0; padding: 2px 0 2px 12px; min-height: 40px; }
+body[data-skin="minimal"] .lyric-peek span { font-family: var(--font-pen); font-style: italic; font-size: 19px; color: var(--ink-2); }
+body[data-skin="minimal"] .seek .track { background: color-mix(in srgb, var(--ink) 14%, transparent); height: 3px; margin-top: -1.5px; border-radius: 3px; }
+body[data-skin="minimal"] .seek .fill { background: var(--ink); height: 3px; margin-top: -1.5px; border-radius: 3px; }
+body[data-skin="minimal"] .seek .buf { height: 3px; margin-top: -1.5px; }
+body[data-skin="minimal"] .seek .knob { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; background: var(--ink); box-shadow: none; }
+body[data-skin="minimal"] .play { width: 72px; height: 72px; box-shadow: none; }
+body[data-skin="minimal"] .tool { font-weight: 500; }
+body[data-skin="minimal"] .panel { background: var(--bg); }
+body[data-skin="minimal"] .sheet-card { background: var(--bg); }
+/* пресеты в настройках */
+.presets { display: flex; gap: 10px; overflow-x: auto; margin: 0 -20px; padding: 4px 20px 12px; scrollbar-width: none; }
+.presets::-webkit-scrollbar { display: none; }
+.preset { flex: none; width: 104px; display: flex; flex-direction: column; gap: 7px; text-align: left; font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.preset .pv { height: 132px; border-radius: 14px; position: relative; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .07); transition: transform .3s var(--ease); }
+.preset.on .pv { box-shadow: inset 0 0 0 2px var(--ink); }
+.preset:active .pv { transform: scale(.96); }
+.pv i { position: absolute; display: block; }
+.pv .t1 { left: 10px; top: 14px; font-style: italic; font-family: var(--font-pen); font-size: 19px; line-height: 1; }
+.pv .l1, .pv .l2 { left: 10px; height: 4px; border-radius: 2px; opacity: .3; }
+.pv .l1 { top: 40px; width: 56px; } .pv .l2 { top: 50px; width: 38px; }
+.pv .dot { width: 30px; height: 30px; border-radius: 50%; left: 50%; bottom: 20px; margin-left: -15px; }
+.pv .bar { left: 10px; right: 10px; bottom: 8px; height: 3px; border-radius: 2px; opacity: .25; }
+.palettes { display: flex; gap: 10px; flex-wrap: wrap; padding: 4px 0 6px; }
+.palette { width: 40px; height: 40px; border-radius: 50%; position: relative; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); }
+.palette::after { content: ''; position: absolute; inset: 11px; border-radius: 50%; background: var(--a); }
+.palette.on { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08), 0 0 0 2px var(--bg), 0 0 0 3.5px var(--ink); }
+.pal-name { font-size: 12.5px; color: var(--ink-2); margin: 2px 0 4px; }
+
+/* ── Минимал: правки арт-директора ── */
+body[data-skin="minimal"] { letter-spacing: 0; }
+/* плеер: чистое стекло с оттенком палитры, без серой мути */
+body[data-skin="minimal"].pl-open #wallpaper { filter: blur(30px) saturate(1.6) brightness(1.3) contrast(.85); opacity: .45; }
+body[data-skin="minimal"][data-theme="night"].pl-open #wallpaper { filter: blur(30px) saturate(1.3) brightness(.45); opacity: .5; }
+body[data-skin="minimal"] #player { background: linear-gradient(180deg, color-mix(in srgb, var(--accent-3) 70%, var(--bg)) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 45%, var(--bg) 100%);
+  -webkit-backdrop-filter: blur(48px) saturate(1.8); backdrop-filter: blur(48px) saturate(1.8); }
+body[data-skin="minimal"] .pl-inner { padding-left: 24px; padding-right: 24px; }
+body[data-skin="minimal"] .cover { border-radius: 12px; }
+body[data-skin="minimal"] .pl-info { align-items: flex-start; margin-top: 16px; }
+body[data-skin="minimal"] #pl-like { margin-top: 2px; }
+body[data-skin="minimal"] .titles h2 { font-style: italic; font-size: 34px; line-height: 1.1; letter-spacing: -.01em; }
+body[data-skin="minimal"] .titles p { font-size: 15px; margin-top: 4px; }
+body[data-skin="minimal"] #pl-why { color: var(--ink-2); font-size: 13px; }
+body[data-skin="minimal"] .lyric-peek { border-left: 0; padding: 0; margin-top: 12px; min-height: 0; }
+body[data-skin="minimal"] .lyric-peek span { font-size: 18px; line-height: 1.3; }
+body[data-skin="minimal"] .seek { margin-top: 18px; }
+body[data-skin="minimal"] .times, body[data-skin="minimal"] .bpm { font-size: 12px; letter-spacing: 0; color: var(--ink-2); }
+body[data-skin="minimal"] .bpm i { display: none; }
+body[data-skin="minimal"] .ctrls { margin: 18px 0 8px; }
+body[data-skin="minimal"] #c-shuffle, body[data-skin="minimal"] #c-repeat { color: var(--ink-2); }
+body[data-skin="minimal"] #c-shuffle.on, body[data-skin="minimal"] #c-repeat.on { color: var(--accent); }
+body[data-skin="minimal"] .ctrls .ic.big .ico { width: 30px; height: 30px; }
+body[data-skin="minimal"] .tool { font-size: 11px; font-weight: 400; color: var(--ink-2); }
+body[data-skin="minimal"] .tool .ico { width: 22px; height: 22px; }
+body[data-skin="minimal"] svg.ico { stroke-width: 1.5; }
+
+/* «Моя волна» */
+body[data-skin="minimal"] .screen { padding-left: 24px; padding-right: 24px; }
+body[data-skin="minimal"] .hero { margin-top: 32px; }
+body[data-skin="minimal"] .hero .big { font-style: italic; font-size: 56px; line-height: 1; letter-spacing: -.01em; }
+body[data-skin="minimal"] .hero .sub { font-size: 15px; margin-top: 8px; }
+body[data-skin="minimal"] .orb-stage { width: auto; max-width: none; aspect-ratio: 390 / 280; margin: 16px -24px 16px; }
+body[data-skin="minimal"] .orb-stage canvas { inset: 0; width: 100%; height: 100%; -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent); mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent); }
+body[data-skin="minimal"] .orb-btn { width: 64px; height: 64px; margin: -32px 0 0 -32px; box-shadow: none; }
+body[data-skin="minimal"] .wave-card { padding: 12px; gap: 12px; margin: 0 0 16px; }
+body[data-skin="minimal"] .wc-cover { width: 56px; height: 56px; border-radius: 8px; }
+body[data-skin="minimal"] .wc-meta b { font-size: 16px; } body[data-skin="minimal"] .wc-meta span { font-size: 14px; }
+body[data-skin="minimal"] .wc-why { color: var(--ink-2) !important; font-size: 12px; }
+body[data-skin="minimal"] .moods { gap: 8px; margin: 0 -24px; padding: 2px 24px 4px; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+body[data-skin="minimal"] .mood { height: 36px; padding: 0 16px; font-size: 15px; display: inline-flex; align-items: center; flex: none; }
+body[data-skin="minimal"] .tune-btn { width: 36px; padding: 0; justify-content: center; border-style: solid !important; }
+body[data-skin="minimal"] .taste { margin-top: 24px; padding: 16px 20px; }
+body[data-skin="minimal"] .taste span { font: italic 500 22px/1.2 var(--font-pen); }
+body[data-skin="minimal"] .taste small { font-family: var(--font-num); font-size: 12px; }
+body[data-skin="minimal"] .chips { margin: 0 -24px; padding-left: 24px; padding-right: 24px; }
+/* меню и мини-плеер */
+body[data-skin="minimal"] #tabbar button.on::before { display: none; }
+body[data-skin="minimal"] #tabbar button .ico { width: 24px; height: 24px; }
+body[data-skin="minimal"] #tabbar button { font-size: 10px; gap: 2px; }
+body[data-skin="minimal"] #tabbar { border-top-color: color-mix(in srgb, var(--ink) 8%, transparent); }
+body[data-skin="minimal"] #mini { left: 12px; right: 12px; border-radius: 16px; background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8); box-shadow: inset 0 0 0 .5px var(--line), 0 8px 24px -8px rgba(20, 30, 50, .18); }
+body[data-skin="minimal"] .mini-prog { top: auto; bottom: 0; left: 16px; right: 16px; }
+body[data-skin="minimal"] .mini-prog i { border-radius: 1px; }
+/* настройки */
+body[data-skin="minimal"] .screen h3.cap { font-size: 15px; margin: 32px 0 12px; padding: 0; }
+body[data-skin="minimal"] .grp > summary { display: flex; justify-content: space-between; align-items: center; min-height: 56px; padding: 0; }
+body[data-skin="minimal"] details > summary::after { margin-left: 12px; top: -2px; }
+body[data-skin="minimal"] .row-set small { font-size: 13px; line-height: 1.35; text-wrap: pretty; }
+.preset { width: 112px; gap: 8px; font-size: 13px; }
+.preset .pv { height: 144px; border-radius: 16px; }
+.preset.on .pv { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.presets { gap: 12px; margin: 0 -24px; padding-left: 24px; padding-right: 24px; }
+.palettes { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; justify-items: center; }
+.palette { width: 100%; height: auto; aspect-ratio: 1; max-width: 36px; }
+.palette::after { inset: 28%; }
+.palette.on { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08), 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+.pal-name { display: none; }
+#pal-box h3 em { font-style: normal; font-weight: 400; color: var(--ink-2); }
