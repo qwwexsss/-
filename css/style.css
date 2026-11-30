@@ -317,3 +317,9 @@ body.pl-open #tabbar, body.pl-open #mini { opacity: 0; transform: translateY(36p
 .yt-howto summary { cursor: pointer; color: var(--accent); font-weight: 500; }
 .yt-howto ol { padding-left: 20px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
 .yt-howto a { color: var(--accent); }
+
+#yt-tap { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 12px 14px; pointer-events: none; text-align: center;
+  background: linear-gradient(180deg, transparent 45%, rgba(0,0,0,.65)); color: #fff; }
+#yt-tap span { font-family: var(--font-pen); font-style: italic; font-size: 24px; animation: tapPulse 1.6s ease-in-out infinite; }
+#yt-tap small { font-size: 11px; opacity: .8; }
+@keyframes tapPulse { 50% { opacity: .55; transform: scale(.97); } }

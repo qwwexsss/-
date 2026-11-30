@@ -1,5 +1,5 @@
 // Офлайн-оболочка: интерфейс открывается без интернета. Музыка и API не кэшируются (оффлайн-треки лежат в IndexedDB).
-const VER = 'wave-v4';
+const VER = 'wave-v5';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/main.js', 'js/ui.js', 'js/util.js', 'js/store.js', 'js/files.js', 'js/id3.js', 'js/sources.js', 'js/wave.js', 'js/lyrics.js', 'js/audio.js', 'js/player.js', 'js/visuals.js', 'js/search.js', 'js/youtube.js',
