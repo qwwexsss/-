@@ -2,6 +2,7 @@
 import { deezer } from './sources.js';
 import { $, esc, toast } from './util.js';
 import { isFollowing, toggleFollow } from './features.js';
+import { findArtist } from './soundcloud.js';
 
 let stack = [];
 export async function openArtist(who, api) {
@@ -24,6 +25,11 @@ export async function openArtist(who, api) {
   $('#ar-back').onclick = () => closeArtist();
   if (top.length) api.renderTracks($('#ar-top'), top); else $('#ar-top').innerHTML = '<div class="empty">Песни не нашлись</div>';
   $('#ar-play').onclick = () => top.length && api.playList(top, 0);
+  findArtist(a.name).then((sc) => {
+    if (!sc || !document.contains($('#ar-follow'))) return;
+    $('#ar-follow').insertAdjacentHTML('afterend', `<button class="btn" id="ar-sc">☁ SoundCloud целиком</button>`);
+    $('#ar-sc').onclick = () => { api.playList([{ id: 'sc:' + sc.url, src: 'soundcloud', sc: sc.url, scRadio: true, title: 'SoundCloud · ' + sc.name, artist: a.name, cover: pic || sc.cover }], 0); toast('Треки ' + a.name + ' с SoundCloud — целиком'); };
+  }).catch(() => {});
   $('#ar-follow').onclick = (e) => { const on = toggleFollow(a); e.currentTarget.classList.toggle('accent', on); e.currentTarget.textContent = on ? '✓ Слежу' : '+ Следить'; toast(on ? 'Новинки «' + a.name + '» появятся в «Моё» → «Новинки»' : 'Больше не слежу'); };
   $('#ar-wave').onclick = () => { api.startWave('artist:' + a.name); toast('Волна по «' + a.name + '» собирается…'); };
   view.querySelector('.ar-albums')?.addEventListener('click', (e) => { const b = e.target.closest('.ar-al'); if (b) openAlbum(albums[+b.dataset.al], a, api); });

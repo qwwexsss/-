@@ -3,7 +3,7 @@ import { bus, LS, lib, settings, slim } from './store.js';
 import { engine } from './audio.js';
 import { files } from './files.js';
 import { buildBatch, MOODS } from './wave.js';
-import { deezer } from './sources.js';
+import { deezer, audius } from './sources.js';
 import { yt, trackKeyYT } from './youtube.js';
 import { toast, shuffled } from './util.js';
 
@@ -57,10 +57,38 @@ async function loadAndPlay(track, autoplay = true) {
   bus.emit('track', track);
   bus.emit('state');
 
+  // SoundCloud по ссылке / артист целиком — официальный плеер SoundCloud
+  if (track.sc) {
+    P.full = 'sc'; bus.emit('track', track);
+    try { await engine.loadSC(track.sc, autoplay, { radio: !!track.scRadio }); if (my !== token) return; P.loaded = true; if (autoplay) lib.pushHistory(track); else P.loading = false; diag(track, 'SoundCloud', true); bus.emit('yt:loaded', autoplay); }
+    catch (e) { P.full = null; P.loading = false; diag(track, 'SoundCloud', false, e.message); toast('SoundCloud не загрузился'); }
+    if (my === token) bus.emit('state'); persist(); return;
+  }
+  // ссылка на YouTube — играет без ключа
+  if (track.ytIds) {
+    P.full = 'yt'; bus.emit('track', track);
+    try { await engine.loadYT(track.ytIds, autoplay); if (my !== token) return; P.loaded = true; if (autoplay) lib.pushHistory(track); else P.loading = false; diag(track, 'YouTube (ссылка)', true); bus.emit('yt:loaded', autoplay); }
+    catch (e) { P.full = null; P.loading = false; diag(track, 'YouTube (ссылка)', false, e.message); }
+    if (my === token) bus.emit('state'); persist(); return;
+  }
+  // отрывок → сначала ищем ПОЛНУЮ версию на Audius (бесплатно и играет с выключенным экраном)
+  if (track.preview && settings.fullYT !== false) {
+    const full = await findAudiusFull(track).catch(() => null);
+    if (my !== token) return;
+    if (full) {
+      P.full = 'audius'; listen.track = { ...track, duration: full.duration };
+      diag(track, 'Audius (полная)', true, full.artist + ' — ' + full.title);
+      engine.load(full.url); P.loaded = true;
+      if (autoplay) { lib.pushHistory(track); await engine.play(); } else P.loading = false;
+      if (my === token) bus.emit('state'); persist(); return;
+    }
+    diag(track, 'Audius (полная)', false, 'не нашлась');
+  }
   // популярная песня (превью 30 с) → пробуем найти её целиком на YouTube
   if (track.preview && yt.hasKey() && settings.fullYT !== false) {
     let ids = null;
-    try { ids = await yt.find(track); } catch (e) { ytNotice(e.message); }
+    try { ids = await yt.find(track); } catch (e) { ytNotice(e.message); diag(track, 'YouTube', false, e.message); }
+    if (ids && !ids.length) diag(track, 'YouTube', false, 'видео не найдено');
     if (my !== token) return;
     if (ids?.length) {
       P.full = 'yt';
@@ -71,8 +99,8 @@ async function loadAndPlay(track, autoplay = true) {
         if (my !== token) return;
         P.loaded = true;
         if (autoplay) lib.pushHistory(track); else P.loading = false;
-        bus.emit('yt:loaded', autoplay);
-      } catch (e) { P.full = null; ytNotice('проигрыватель YouTube не загрузился'); }
+        bus.emit('yt:loaded', autoplay); diag(track, 'YouTube', true);
+      } catch (e) { P.full = null; ytNotice('проигрыватель YouTube не загрузился'); diag(track, 'YouTube', false, 'плеер не загрузился'); }
       if (P.full) { if (my === token) bus.emit('state'); persist(); return; }
     }
   } else if (track.preview && !yt.hasKey() && !previewHint) {
@@ -107,6 +135,28 @@ bus.on('audio:waiting', () => {
 });
 bus.on('audio:playing', () => { clearTimeout(stallT); stallCount = 0; });
 let previewHint = false, lastYtNotice = 0;
+// ---- журнал «почему не играет» ----
+export function diag(t, step, ok, msg = '') {
+  if (!t) return;
+  const list = LS.get('diag', []);
+  list.unshift({ at: Date.now(), title: t.title, artist: t.artist, src: t.src, step, ok, msg: String(msg).slice(0, 120) });
+  LS.set('diag', list.slice(0, 60));
+}
+// полная версия отрывка на Audius: тот же исполнитель и то же название
+const nn = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+const prim = (a) => String(a || '').split(/,|&| feat\.?| ft\.?| x /i)[0].trim();
+const fullCache = LS.get('aufull', {});
+async function findAudiusFull(t) {
+  const key = nn(prim(t.artist)) + '|' + nn(t.title);
+  if (key in fullCache) return fullCache[key];
+  const list = await audius.search(`${prim(t.artist)} ${t.title}`, { limit: 12 });
+  const A = nn(prim(t.artist)), T = nn(t.title);
+  const hit = list.find((x) => { const xa = nn(prim(x.artist)), xt = nn(x.title); return xa && (xa === A || xa.includes(A) && A.length >= 4) && (xt === T || xt.includes(T) && T.length >= 4); }) || null;
+  const val = hit ? { url: hit.url, duration: hit.duration, artist: hit.artist, title: hit.title } : null;
+  fullCache[key] = val; const ks = Object.keys(fullCache); if (ks.length > 500) delete fullCache[ks[0]];
+  LS.set('aufull', fullCache);
+  return val;
+}
 // «Не грузится» — переключиться с YouTube на 30-секундное превью этой же песни
 export async function previewInstead() {
   const t = P.current; if (!t || P.full !== 'yt') return;
@@ -297,7 +347,9 @@ export function initPlayer() {
   bus.on('audio:canplay', () => { P.loading = false; bus.emit('state'); });
   bus.on('yt:needtap', () => { P.loading = false; bus.emit('state'); });
   bus.on('yt:error', async () => {
-    const t = P.current; if (!t || P.full !== 'yt') return;
+    const t = P.current; if (!t || (P.full !== 'yt' && P.full !== 'sc')) return;
+    diag(t, P.full === 'sc' ? 'SoundCloud' : 'YouTube', false, 'запрет встраивания или ошибка плеера');
+    if (P.full === 'sc' || !t.url) { P.full = null; toast('Этот трек не играет — включаю следующий'); setTimeout(() => next(), 600); return; }
     P.full = null; ytNotice('владельцы запретили встраивать эту песню');
     const url = await srcFor(t); if (P.current !== t || !url) return;
     engine.load(url); await engine.play(); bus.emit('state');
@@ -306,6 +358,7 @@ export function initPlayer() {
     if (!P.loaded || !engine.el.src) return;
     P.loading = false; bus.emit('state');
     errStreak++;
+    diag(P.current, P.full === 'audius' ? 'Audius' : (P.current?.src || 'звук'), false, 'файл не загрузился');
     toast('Не удалось загрузить «' + (P.current?.title || 'трек') + '»');
     if (errStreak < 3 && P.queue.length > 1) setTimeout(() => next(), 700);
   });

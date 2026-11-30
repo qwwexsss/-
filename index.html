@@ -180,6 +180,7 @@
       <div class="card col-set">
         <button class="btn wide" id="bk-export">Сохранить бэкап в файл</button>
         <button class="btn wide" id="bk-import">Восстановить из файла</button>
+        <button class="btn wide" id="diag-open">Журнал: почему не играет</button>
         <button class="btn wide" id="pl-import">Импорт плейлиста (текст или ссылка Deezer)</button>
         <input type="file" id="bk-file" accept="application/json,.json" hidden>
       </div>
@@ -216,7 +217,7 @@
       </header>
 
       <div class="pl-stage" id="pl-stage">
-        <div class="cover" id="cover"><img id="cover-img" alt="" draggable="false"><span id="cover-ph" class="ph"></span><div id="yt-wrap"><div id="yt-host"></div><div id="yt-tap" hidden><span>Нажми ▶ на видео</span><small>один раз — дальше песни пойдут сами</small></div></div></div>
+        <div class="cover" id="cover"><img id="cover-img" alt="" draggable="false"><span id="cover-ph" class="ph"></span><div id="sc-wrap"><div id="sc-host"></div></div><div id="yt-wrap"><div id="yt-host"></div><div id="yt-tap" hidden><span>Нажми ▶ на видео</span><small>один раз — дальше песни пойдут сами</small></div></div></div>
         <canvas id="wavebars" aria-hidden="true"></canvas>
       </div>
 

@@ -117,8 +117,17 @@ class Engine {
   setPreamp(db) { if (this.pre) this.pre.gain.setTargetAtTime(Math.pow(10, db / 20), this.ctx.currentTime, 0.02); }
   get playing() { return this.mode === 'yt' ? !!this.ytb?.playing : this._playing; }
   set playing(v) { this._playing = v; }
-  setYT(b) { this.ytb = b; }
+  setYT(b) { this.ytb = this.ytbYT = b; }
+  setSC(b) { this.scb = b; }
+  // SoundCloud — тот же «внешний» режим, что и YouTube (общий интерфейс плееров)
+  async loadSC(url, autoplay = true, opts = {}) {
+    this.resetBeat(); this.el.pause(); this.ytbYT?.stop();
+    this.ytb = this.scb; this.mode = 'yt';
+    this.scb.setVolume(settings.volume);
+    await this.scb.load(url, autoplay, opts);
+  }
   async loadYT(ids, autoplay = true, key = null) {
+    this.scb?.stop(); this.ytb = this.ytbYT;
     this.resetBeat();
     this.el.pause();
     this.mode = 'yt';
@@ -144,7 +153,7 @@ class Engine {
   setRate(r) { this.el.playbackRate = r; this.el.defaultPlaybackRate = r; this.ytb?.setRate(r); }
 
   load(url) {
-    if (this.mode === 'yt') this.ytb?.stop();
+    if (this.mode === 'yt') { this.ytbYT?.stop(); this.scb?.stop(); }
     this.mode = 'audio';
     this.resetBeat();
     this.el.src = url;
