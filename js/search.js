@@ -1,0 +1,105 @@
+// Умный поиск: если площадки не находят запрос целиком (опечатка, название «на слух»),
+// ищем по отдельным словам и в транслитерации, а потом ранжируем по похожести.
+import { audius, itunes, deezer, jamendo, trackKey } from './sources.js';
+import { files } from './files.js';
+import { settings } from './store.js';
+
+const SOURCES = {
+  audius: (q, n) => audius.search(q, { limit: n }),
+  itunes: (q, n) => itunes.search(q, { limit: n }),
+  deezer: (q, n) => deezer.search(q, { limit: n }),
+  local: (q) => files.search(q),
+  jamendo: (q, n) => (settings.jamendoKey ? jamendo.search(q, { limit: n }) : Promise.resolve([])),
+};
+export const SCOPES = [['all', 'Везде'], ['deezer', 'Deezer'], ['itunes', 'Apple Music'], ['audius', 'Audius'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
+
+// ---- транслитерация ----
+const C2L = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+const toLat = (s) => s.toLowerCase().replace(/[а-яё]/g, (c) => C2L[c] ?? c);
+const L2C = [['sch', 'щ'], ['sh', 'ш'], ['ch', 'ч'], ['zh', 'ж'], ['ya', 'я'], ['yu', 'ю'], ['ts', 'ц'], ['kh', 'х'], ['ph', 'ф'], ['th', 'т'], ['oo', 'у'], ['ee', 'и'],
+  ['a', 'а'], ['b', 'б'], ['c', 'к'], ['d', 'д'], ['e', 'е'], ['f', 'ф'], ['g', 'г'], ['h', 'х'], ['i', 'и'], ['j', 'дж'], ['k', 'к'], ['l', 'л'], ['m', 'м'], ['n', 'н'], ['o', 'о'], ['p', 'п'], ['q', 'к'], ['r', 'р'], ['s', 'с'], ['t', 'т'], ['u', 'у'], ['v', 'в'], ['w', 'в'], ['x', 'кс'], ['y', 'й'], ['z', 'з']];
+function toCyr(s) {
+  let out = '', i = 0; s = s.toLowerCase();
+  while (i < s.length) {
+    const m = L2C.find(([l]) => s.startsWith(l, i));
+    if (m) { out += m[1]; i += m[0].length; } else { out += s[i]; i++; }
+  }
+  return out;
+}
+const hasCyr = (s) => /[а-яё]/i.test(s);
+const hasLat = (s) => /[a-z]/i.test(s);
+
+// «по звучанию»: капсай → kaps, cupsize → kapsis (одно — начало другого)
+function phon(w) {
+  let s = toLat(w).replace(/[^a-z0-9]/g, '');
+  s = s.replace(/ck|c|q/g, 'k').replace(/z/g, 's').replace(/[yj]/g, 'i').replace(/[ou]/g, 'a').replace(/e/g, 'i').replace(/ph/g, 'f').replace(/w/g, 'v');
+  s = s.replace(/(.)\1+/g, '$1').replace(/[aei]+$/, '');
+  return s;
+}
+function lev(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
+
+function wordMatch(qw, text) {
+  const tw = words(text);
+  if (tw.includes(qw)) return 3;
+  const ql = toLat(qw);
+  if (tw.some((w) => toLat(w) === ql)) return 2.5;
+  if (qw.length >= 4 && tw.some((w) => w.startsWith(qw) || qw.startsWith(w) && w.length >= 4)) return 2;
+  const qp = phon(qw);
+  if (qp.length >= 3 && tw.some((w) => { const p = phon(w); return p.length >= 3 && (p.startsWith(qp) || qp.startsWith(p) || lev(p, qp) <= 1); })) return 1.5;
+  return 0;
+}
+function relevance(t, qws) {
+  let s = 0;
+  for (const w of qws) s += Math.max(wordMatch(w, t.title) * 1.1, wordMatch(w, t.artist), wordMatch(w, t.album) * 0.5);
+  if (!t.preview) s += 0.3;
+  return s;
+}
+
+async function run(scope, q, n) {
+  const ids = scope === 'all' ? Object.keys(SOURCES).filter((k) => settings.sources[k]) : [scope];
+  const res = await Promise.allSettled(ids.map((k) => SOURCES[k](q, n)));
+  const items = [], errors = [];
+  res.forEach((r, i) => { if (r.status === 'fulfilled') items.push(...r.value); else errors.push(ids[i]); });
+  return { items, errors, ids };
+}
+
+export async function smartSearch(q, scope = 'all') {
+  const qws = words(q);
+  const first = await run(scope, q, 20);
+  let pool = first.items, errors = new Set(first.errors), relaxed = false;
+
+  const strong = pool.filter((t) => relevance(t, qws) >= qws.length * 2).length;
+  if (strong < 3) {
+    // ближайшее: варианты в транслите + каждое слово отдельно
+    const variants = new Set();
+    if (hasCyr(q)) variants.add(toLat(q));
+    if (hasLat(q) && !hasCyr(q)) variants.add(toCyr(q));
+    if (qws.length > 1) for (const w of qws.slice(0, 3)) { variants.add(w); if (hasCyr(w)) variants.add(toLat(w)); else variants.add(toCyr(w)); }
+    variants.delete(q.toLowerCase());
+    const more = await Promise.all([...variants].slice(0, 6).map((v) => run(scope, v, 15)));
+    for (const m of more) { pool.push(...m.items); m.errors.forEach((e) => errors.add(e)); }
+    relaxed = true;
+  }
+
+  // убрать дубли (один трек с разных площадок) и отсортировать по похожести
+  const seen = new Set(), seenKey = new Set(), out = [];
+  pool.forEach((t, i) => {
+    if (!t || seen.has(t.id)) return;
+    const k = trackKey(t);
+    if (t.preview && seenKey.has(k)) return;
+    seen.add(t.id); seenKey.add(k);
+    out.push({ t, s: relevance(t, qws), i });
+  });
+  out.sort((a, b) => b.s - a.s || a.i - b.i);
+  let items = out.map((x) => x.t);
+  if (relaxed) items = out.filter((x) => x.s > 0).map((x) => x.t).concat(out.filter((x) => x.s <= 0).map((x) => x.t)).slice(0, 40);
+  const exact = out.some((x) => x.s >= qws.length * 2);
+  return { items, errors: [...errors].filter((e) => !out.some((x) => x.t.src === e)), relaxed: relaxed && !exact };
+}

@@ -3,7 +3,8 @@ import { bus, settings, saveSettings, lib, LS } from './store.js';
 import { engine, PRESETS, BANDS, BAND_LABELS } from './audio.js';
 import { P, playList, next, prev, toggle, jump, addNext, addToQueue, removeFromQueue, setShuffle, cycleRepeat, startWave, like, dislike, setSleep, saveOffline } from './player.js';
 import { files } from './files.js';
-import { searchAll, audius, SRC_LABEL, PLATFORMS } from './sources.js';
+import { audius, SRC_LABEL, PLATFORMS } from './sources.js';
+import { smartSearch, SCOPES } from './search.js';
 import { MOODS, moodByTime, taste } from './wave.js';
 import { getLyrics } from './lyrics.js';
 import { readTags } from './id3.js';
@@ -136,16 +137,15 @@ function initSearch() {
   q.addEventListener('input', debounce(runSearch, 420));
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { q.blur(); runSearch(); } });
 }
+// «Где искать»: одна площадка или везде сразу
 function renderSrcChips() {
-  const s = settings.sources;
-  const items = [['audius', 'Audius'], ['itunes', 'Apple · 30 с'], ['deezer', 'Deezer · 30 с'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
+  const cur = settings.searchScope || 'all';
   const box = $('#src-chips');
-  box.innerHTML = items.map(([k, l]) => `<button class="chip ${s[k] ? 'on' : ''}" data-s="${k}">${l}</button>`).join('');
+  box.innerHTML = SCOPES.filter(([k]) => k !== 'jamendo' || settings.jamendoKey).map(([k, l]) => `<button class="chip ${k === cur ? 'on' : ''}" data-s="${k}">${l}</button>`).join('');
   box.onclick = (e) => {
     const b = e.target.closest('.chip'); if (!b) return;
-    const k = b.dataset.s;
-    if (k === 'jamendo' && !settings.jamendoKey) { toast('Для Jamendo нужен бесплатный ключ — он в «Ещё»'); return; }
-    s[k] = !s[k]; saveSettings(); renderSrcChips(); runSearch();
+    settings.searchScope = b.dataset.s; saveSettings(); renderSrcChips();
+    if ($('#q').value.trim()) runSearch();
   };
 }
 async function searchHome() {
@@ -167,23 +167,23 @@ async function runSearch() {
   const my = ++seq;
   out.dataset.mode = 'res';
   out.innerHTML = skeleton(7);
-  const { items, errors } = await searchAll(text);
+  const scope = settings.searchScope || 'all';
+  const { items, errors, relaxed } = await smartSearch(text, scope);
   if (my !== seq) return;
-  const names = { audius: 'Audius', itunes: 'Apple', deezer: 'Deezer', jamendo: 'Jamendo', local: 'Мои файлы' };
+  const names = { audius: 'Audius', itunes: 'Apple Music', deezer: 'Deezer', jamendo: 'Jamendo', local: 'Мои файлы' };
   const failed = errors.map((e) => names[e] || e).join(', ');
-  const enabled = Object.entries(settings.sources).filter(([k, v]) => v && (k !== 'jamendo' || settings.jamendoKey)).length;
+  const where = scope === 'all' ? '' : ' на ' + (names[scope] || scope);
   if (!items.length) {
-    const allDown = errors.length >= enabled && enabled > 0;
-    out.innerHTML = `<div class="empty"><span class="pen">${allDown ? 'Нет связи с источниками' : 'Ничего не нашлось'}</span>${allDown ? `Не ответили: ${failed}. Проверь интернет и нажми «Повторить».` : 'Попробуй другое слово, имя исполнителя латиницей или включи больше источников выше.'}<br><br><button class="btn" id="retry">Повторить</button></div>${platformsHTML(text)}`;
+    out.innerHTML = `<div class="empty"><span class="pen">${failed && errors.length && scope !== 'all' ? 'Нет связи с ' + failed : 'Ничего не нашлось' + where}</span>${failed ? `Не ответили: ${failed}. Проверь интернет и нажми «Повторить».<br>` : ''}${scope !== 'all' ? 'Попробуй искать «Везде». ' : ''}Можно ввести только название песни или только исполнителя.<br><br><button class="btn" id="retry">Повторить</button></div>${platformsHTML(text)}`;
     $('#retry').onclick = runSearch;
     return;
   }
-  out.innerHTML = `<h3 class="cap sec-title">Найдено: ${items.length}${failed ? ' · не ответили: ' + failed : ''}</h3><div id="res-list"></div>${platformsHTML(text)}`;
+  out.innerHTML = `<h3 class="cap sec-title">${relaxed ? 'Точного совпадения нет — вот самое похожее' : 'Найдено: ' + items.length}${where}${failed ? ' · не ответили: ' + failed : ''}</h3><div id="res-list"></div>${platformsHTML(text)}`;
   renderTracks($('#res-list'), items);
 }
 
 function platformsHTML(q) {
-  return `<h3 class="cap sec-title">Этот запрос в других приложениях</h3><div class="plat">${PLATFORMS.map(([n, f]) => `<a class="chip" href="${esc(f(q))}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div><p class="foot plat-note">Эти сервисы не дают слушать свою музыку в чужих плеерах, поэтому они открываются в своём приложении.</p>`;
+  return `<h3 class="cap sec-title">Нет нужного? Открыть запрос в приложении</h3><div class="plat">${PLATFORMS.map(([n, f]) => `<a class="chip" href="${esc(f(q))}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div><p class="foot plat-note">Эти сервисы не дают слушать свою музыку в чужих плеерах, поэтому они открываются в своём приложении.</p>`;
 }
 
 // ───────────────────────── МОЁ ─────────────────────────
