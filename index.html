@@ -45,6 +45,8 @@
     <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.300 19a10 10 0 1 1 17.400 0"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 17V5M7 10l5-5 5 5M5 21h14"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
   </defs>
@@ -74,7 +76,7 @@
         <div class="wc-meta"><b id="wc-title">—</b><span id="wc-artist">—</span></div>
         <small class="wc-why" id="wc-why"></small>
       </div>
-      <div class="wave-state" id="wave-state">Выбери настроение и нажми на волну</div>
+      <div class="wave-state" id="wave-state">Нажми на волну — музыка подберётся сама</div>
       <div class="moods" id="moods"></div>
       <div class="card taste" id="taste"></div>
       <div class="card tip" id="install-tip" hidden>
@@ -114,7 +116,7 @@
       <h1 class="pen">Настройки</h1>
       <h3 class="cap" id="yt-section">Полные песни</h3>
       <div class="card yt-set">
-        <p id="yt-status" class="yt-status">Сейчас популярные песни играют по 30 секунд. С ключом YouTube они будут играть целиком — прямо здесь.</p>
+        <button class="ic txt" id="yt-change" type="button">Изменить ключ</button><p id="yt-status" class="yt-status">Сейчас популярные песни играют по 30 секунд. С ключом YouTube они будут играть целиком — прямо здесь.</p>
         <label class="field" style="margin-top:6px"><span>Ключ YouTube</span><input id="yt-key" type="text" placeholder="вставь ключ сюда (начинается с AIza…)" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
         <button class="btn wide accent" id="yt-save" style="margin-top:10px">Сохранить и проверить</button>
         <details class="yt-howto"><summary>Как получить ключ (бесплатно, ~5 минут)</summary>
@@ -133,7 +135,7 @@
       <h3 class="cap">Сон и звук</h3>
       <div class="sleepset"><button class="btn" id="set-sleep"><svg class="ico"><use href="#i-moon"/></svg><span id="set-sleep-t">Таймер сна</span></button></div>
       <button class="btn wide" id="set-eq" style="margin-top:10px"><svg class="ico"><use href="#i-eq"/></svg>Звук: Slowed, Speed up, Бас…</button>
-      <label class="row-set"><span>Играть при выключенном экране — надёжно<small>включи, если на iPhone музыка замолкает при блокировке. Режимы звука тогда отключатся.</small></span><span class="switch"><input type="checkbox" id="set-fx"><i></i></span></label>
+      <label class="row-set"><span>Надёжный фон<small>если музыка замолкает при блокировке экрана. Режимы звука отключатся.</small></span><span class="switch"><input type="checkbox" id="set-fx"><i></i></span></label>
 
       <h3 class="cap">Тема</h3>
       <div class="themes" id="themes"></div>
@@ -236,7 +238,7 @@
         <button class="tool" id="t-eq"><svg class="ico"><use href="#i-eq"/></svg><span>Звук</span></button>
         <button class="tool" id="t-lyr"><svg class="ico"><use href="#i-lyrics"/></svg><span>Текст</span></button>
         <button class="tool" id="t-sleep"><svg class="ico"><use href="#i-moon"/></svg><span id="t-sleep-l">Сон</span></button>
-        <button class="tool" id="t-full" hidden><svg class="ico"><use href="#i-play"/></svg><span id="t-full-l">Целиком</span></button>
+        <button class="tool" id="t-full" hidden><svg class="ico"><use href="#i-full"/></svg><span id="t-full-l">Целиком</span></button>
         <button class="tool" id="t-off"><svg class="ico"><use href="#i-dl"/></svg><span id="t-off-l">Офлайн</span></button>
         <button class="tool" id="t-dis"><svg class="ico"><use href="#i-thumbdown"/></svg><span>Не то</span></button>
       </div>

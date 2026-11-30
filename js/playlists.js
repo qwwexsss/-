@@ -32,7 +32,7 @@ const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'песня' : n % 10 >=
 
 export function openPlaylist(id, out, act, api) {
   const p = PL.get(id); if (!p) { renderPlaylists(out, act, api); return; }
-  act.innerHTML = `<button class="btn" id="pl-back">${api.ic('prev')}Все плейлисты</button>`;
+  act.innerHTML = `<button class="btn" id="pl-back">${api.ic('back')}Все плейлисты</button>`;
   $('#pl-back').onclick = () => renderPlaylists(out, act, api);
   out.onclick = null;
   out.innerHTML = `<div class="pl-head">${coverHTML(p, true)}<div><h2 class="pen">${esc(p.name)}</h2><small>${p.tracks.length} ${plural(p.tracks.length)}</small>

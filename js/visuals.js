@@ -21,12 +21,12 @@ export class Wallpaper {
       x: Math.random() * 1.5 - 0.25, y: Math.random(), s: 0.5 + Math.random() * 1.0, v: 0.004 + Math.random() * 0.008,
       puffs: Array.from({ length: 6 }, () => ({ dx: (Math.random() - 0.5) * 0.34, dy: (Math.random() - 0.5) * 0.07, r: 0.07 + Math.random() * 0.09 })),
     }));
-    this.stars = Array.from({ length: 30 }, () => ({ x: Math.random(), y: Math.random() * 0.7, p: Math.random() * 6, r: 0.35 + Math.random() * 0.45 }));
+    this.stars = Array.from({ length: 16 }, () => ({ x: Math.random(), y: Math.random() * 0.6, p: Math.random() * 6, r: 0.6 + Math.random() * 0.5 }));
     this.resize();
     addEventListener('resize', () => this.resize());
   }
   resize() {
-    const k = 0.22;
+    const k = 0.3;
     this.w = this.cv.width = Math.max(80, Math.round(innerWidth * k));
     this.h = this.cv.height = Math.max(120, Math.round(innerHeight * k));
   }
@@ -80,7 +80,7 @@ export class Wallpaper {
     if (pal.stars) {
       for (const s of this.stars) {
         const tw = 0.4 + 0.6 * Math.abs(Math.sin(this.t * 0.8 + s.p));
-        ctx.fillStyle = `rgba(210,225,255,${0.4 * tw})`;
+        ctx.fillStyle = `rgba(220,232,255,${0.28 * tw})`;
         ctx.beginPath(); ctx.arc(s.x * w, s.y * h, s.r, 0, 6.3); ctx.fill();
       }
     }

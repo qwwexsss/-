@@ -6,15 +6,15 @@ let stack = [];
 export async function openArtist(who, api) {
   const view = $('#artist-view');
   view.hidden = false; view.scrollTop = 0;
-  view.innerHTML = `<button class="btn" id="ar-back">${api.ic('prev')}Назад</button><div class="skel" style="height:160px;border-radius:24px"></div><div class="skel"></div><div class="skel"></div>`;
+  view.innerHTML = `<button class="btn" id="ar-back">${api.ic('back')}Назад</button><div class="skel" style="height:160px;border-radius:24px"></div><div class="skel"></div><div class="skel"></div>`;
   $('#ar-back').onclick = () => closeArtist();
   let a = typeof who === 'object' ? who : null;
   try { if (!a) a = await deezer.artistByName(who); } catch { /* нет связи */ }
-  if (!a) { view.innerHTML = `<button class="btn" id="ar-back">${api.ic('prev')}Назад</button><div class="empty"><span class="pen">Исполнитель не найден</span>Попробуй написать имя иначе.</div>`; $('#ar-back').onclick = () => closeArtist(); return; }
+  if (!a) { view.innerHTML = `<button class="btn" id="ar-back">${api.ic('back')}Назад</button><div class="empty"><span class="pen">Исполнитель не найден</span>Попробуй написать имя иначе.</div>`; $('#ar-back').onclick = () => closeArtist(); return; }
   stack.push(a);
   const [top, rel, albums] = await Promise.all([deezer.top(a.id, 25).catch(() => []), deezer.related(a.id, 14).catch(() => []), deezer.albums(a.id).catch(() => [])]);
   const pic = a.picture_xl || a.picture_big || a.picture_medium || '';
-  view.innerHTML = `<button class="btn" id="ar-back">${api.ic('prev')}Назад</button>
+  view.innerHTML = `<button class="btn" id="ar-back">${api.ic('back')}Назад</button>
     <div class="ar-head"><div class="ar-pic" style="background-image:url('${esc(pic)}')"></div><h1 class="pen">${esc(a.name)}</h1>${a.nb_fan ? `<small>${Number(a.nb_fan).toLocaleString('ru-RU')} слушателей на Deezer</small>` : ''}
     <div class="pl-btns"><button class="btn accent" id="ar-play">${api.ic('play')}Слушать</button><button class="btn" id="ar-wave">${api.ic('wave')}Волна артиста</button></div></div>
     <h3 class="cap sec-title">Популярные песни</h3><div id="ar-top"></div>
@@ -29,11 +29,11 @@ export async function openArtist(who, api) {
 }
 async function openAlbum(al, artist, api) {
   const view = $('#artist-view'); view.scrollTop = 0;
-  view.innerHTML = `<button class="btn" id="al-back">${api.ic('prev')}${esc(artist.name)}</button><div class="skel" style="height:200px;border-radius:24px"></div>`;
+  view.innerHTML = `<button class="btn" id="al-back">${api.ic('back')}${esc(artist.name)}</button><div class="skel" style="height:200px;border-radius:24px"></div>`;
   $('#al-back').onclick = () => { stack.pop(); openArtist(artist, api); };
   let data = null; try { data = await deezer.album(al.id); } catch { /* нет связи */ }
   const tracks = data?.tracks || [];
-  view.innerHTML = `<button class="btn" id="al-back">${api.ic('prev')}${esc(artist.name)}</button>
+  view.innerHTML = `<button class="btn" id="al-back">${api.ic('back')}${esc(artist.name)}</button>
     <div class="ar-head"><div class="al-pic" style="background-image:url('${esc(al.cover_xl || al.cover_big || al.cover_medium || '')}')"></div><h1 class="pen">${esc(al.title)}</h1><small>${esc(artist.name)}${al.release_date ? ' · ' + esc(al.release_date.slice(0, 4)) : ''}${tracks.length ? ' · ' + tracks.length + ' треков' : ''}</small>
     <div class="pl-btns"><button class="btn accent" id="al-play">${api.ic('play')}Слушать</button><button class="btn" id="al-shuf">${api.ic('shuffle')}Перемешать</button></div></div><div id="al-tracks"></div>`;
   $('#al-back').onclick = () => { stack.pop(); openArtist(artist, api); };
