@@ -3,6 +3,7 @@
 import { audius, itunes, deezer, jamendo, trackKey } from './sources.js';
 import { files } from './files.js';
 import { settings } from './store.js';
+import { kidsOK } from './features.js';
 
 const SOURCES = {
   audius: (q, n) => audius.search(q, { limit: n }),
@@ -11,7 +12,7 @@ const SOURCES = {
   local: (q) => files.search(q),
   jamendo: (q, n) => (settings.jamendoKey ? jamendo.search(q, { limit: n }) : Promise.resolve([])),
 };
-export const SCOPES = [['all', 'Везде'], ['deezer', 'Deezer'], ['itunes', 'Apple Music'], ['audius', 'Полные треки'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
+export const SCOPES = [['all', 'Везде'], ['deezer', 'Deezer'], ['itunes', 'Превью iTunes'], ['audius', 'Полные треки'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
 
 // ---- транслитерация ----
 const C2L = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
@@ -112,5 +113,6 @@ export async function smartSearch(q, scope = 'all') {
   let items = out.map((x) => x.t);
   if (relaxed) items = out.filter((x) => x.s > 0).map((x) => x.t).concat(out.filter((x) => x.s <= 0).map((x) => x.t)).slice(0, 40);
   const exact = out.some((x) => x.s >= qws.length * 2);
+  items = items.filter(kidsOK);
   return { items, errors: [...errors].filter((e) => !out.some((x) => x.t.src === e)), relaxed: relaxed && !exact };
 }

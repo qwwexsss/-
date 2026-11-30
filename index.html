@@ -103,9 +103,9 @@
 
     <!-- МОЁ -->
     <section class="screen" id="screen-library" data-tab="library">
-      <h1 class="pen">Моё</h1>
+      <div class="lib-head"><h1 class="pen">Моё</h1><button class="btn" id="lib-stats">✦ Мои итоги</button></div>
       <div class="seg" id="lib-seg">
-        <button data-k="likes" class="on">Избранное</button><button data-k="playlists">Плейлисты</button><button data-k="files">Файлы</button><button data-k="offline">Офлайн</button><button data-k="history">История</button>
+        <button data-k="likes" class="on">Избранное</button><button data-k="playlists">Плейлисты</button><button data-k="news">Новинки</button><button data-k="files">Файлы</button><button data-k="offline">Офлайн</button><button data-k="history">История</button>
       </div>
       <div id="lib-actions"></div>
       <div id="lib-out"></div>
@@ -131,6 +131,9 @@
         </details>
       </div>
       <label class="row-set"><span>Играть популярное целиком<small>через YouTube, когда ключ добавлен</small></span><span class="switch"><input type="checkbox" id="set-fullyt"><i></i></span></label>
+
+      <label class="row-set"><span>Только полные треки<small>в «Моей волне» не будет отрывков по 30 с — только Audius, свои файлы и YouTube</small></span><span class="switch"><input type="checkbox" id="set-onlyfull"><i></i></span></label>
+      <label class="row-set"><span>Детский режим<small>скрывать песни с нецензурными словами</small></span><span class="switch"><input type="checkbox" id="set-kids"><i></i></span></label>
 
       <h3 class="cap">Сон и звук</h3>
       <div class="sleepset"><button class="btn" id="set-sleep"><svg class="ico"><use href="#i-moon"/></svg><span id="set-sleep-t">Таймер сна</span></button></div>
@@ -172,6 +175,14 @@
       
       <label class="field"><span>Jamendo — бесплатный ключ (необязательно)</span><input id="jam-key" type="text" placeholder="client_id с developer.jamendo.com" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
       </details>
+
+      <h3 class="cap">Перенос и импорт</h3>
+      <div class="card col-set">
+        <button class="btn wide" id="bk-export">Сохранить бэкап в файл</button>
+        <button class="btn wide" id="bk-import">Восстановить из файла</button>
+        <button class="btn wide" id="pl-import">Импорт плейлиста (текст или ссылка Deezer)</button>
+        <input type="file" id="bk-file" accept="application/json,.json" hidden>
+      </div>
 
       <h3 class="cap">Данные</h3>
       <button class="btn wide danger" id="set-clear"><svg class="ico"><use href="#i-trash"/></svg>Стереть лайки и историю</button>
@@ -241,6 +252,7 @@
         <button class="tool" id="t-full" hidden><svg class="ico"><use href="#i-full"/></svg><span id="t-full-l">Целиком</span></button>
         <button class="tool" id="t-off"><svg class="ico"><use href="#i-dl"/></svg><span id="t-off-l">Офлайн</span></button>
         <button class="tool" id="t-dis"><svg class="ico"><use href="#i-thumbdown"/></svg><span>Не то</span></button>
+        <button class="tool" id="t-more"><svg class="ico"><use href="#i-more"/></svg><span>Ещё</span></button>
       </div>
     </div>
 
@@ -277,6 +289,7 @@
   </div>
 
   <div id="onboard" hidden></div>
+  <div id="stats-view" hidden></div>
   <div id="sheet" hidden><div class="sheet-bg"></div><div class="sheet-card" id="sheet-card"></div></div>
   <div id="ed-frame" hidden><i class="ed-h" data-h="rot"></i><i class="ed-h" data-h="size"></i></div>
   <div id="ed-bar" hidden></div>
