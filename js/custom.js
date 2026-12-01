@@ -220,6 +220,26 @@ export function initCustom(a) {
     applyAppearance(); api.onLookChange?.();
   });
 
+  // ── иконка приложения: выбор + ссылка, по которой Safari добавит Sona с этой иконкой
+  const ICONS = [['mountains', 'Горы'], ['haze', 'Белая дымка'], ['fog', 'Туман'], ['night', 'Ночь'], ['moon', 'Луна'], ['lavender', 'Лаванда']];
+  const qIcon = new URLSearchParams(location.search).get('icon');
+  if (qIcon && ICONS.some(([k]) => k === qIcon)) { settings.appIcon = qIcon; saveSettings(); }
+  const ip = $('#icons-pick'), help = $('#icon-help');
+  const drawIcons = () => {
+    const cur = settings.appIcon || 'mountains';
+    ip.innerHTML = ICONS.map(([k, n]) => `<button class="ipick ${k === cur ? 'on' : ''}" data-icon="${k}"><img src="icons/alt/${k}.png" alt=""><span>${n}</span></button>`).join('');
+  };
+  ip.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-icon]'); if (!b) return;
+    settings.appIcon = b.dataset.icon; saveSettings(); drawIcons();
+    const link = document.querySelector('link[rel=apple-touch-icon]'); if (link) link.href = `icons/alt/${settings.appIcon}.png`;
+    const url = location.origin + location.pathname.replace(/index\.html$/, '') + '?icon=' + settings.appIcon;
+    help.hidden = false;
+    help.innerHTML = `На iPhone иконку на экране «Домой» нельзя сменить на ходу. Чтобы поставить новую: удали Sona с экрана «Домой» (твои песни и настройки останутся только если сначала сохранишь бэкап в «Данные»), открой в Safari эту ссылку и снова нажми «Поделиться → На экран „Домой“»:<br><b class="icon-url">${esc(url)}</b> <button class="text-link" id="icon-copy">Скопировать</button>`;
+    $('#icon-copy').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Ссылка скопирована'); } catch { toast(url); } };
+  });
+  drawIcons();
+
   // ── атмосферы
   const vbox = $('#vibes');
   const vcard = (v, i) => `<button class="vibe ${settings.mode === 'vibe' && settings.vibe?.id === v.id ? 'on' : ''}" data-vi="${i}" style="--g0:${v.g[0]};--g1:${v.g[1]};--g2:${v.g[2]};--va:${v.a};--vc:${v.c};color:${v.dark ? '#fff' : '#1b1a1f'}"><i class="vfx vfx-${v.fx}"></i><b>${esc(v.name)}</b><small>${esc(v.sub)}</small></button>`;
