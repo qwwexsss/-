@@ -106,6 +106,7 @@ export const deezer = {
   async search(q, { limit = 15 } = {}) { const d = await jsonp(`${DZ}/search?q=${enc(q)}&limit=${limit}`); return (d.data || []).filter((t) => t.preview && t.readable !== false).map(mapDz); },
   async searchArtists(q, limit = 20) { const d = await jsonp(`${DZ}/search/artist?q=${enc(q)}&limit=${limit}`); return d.data || []; },
   async searchAlbums(q, limit = 20) { const d = await jsonp(`${DZ}/search/album?q=${enc(q)}&limit=${limit}`); return d.data || []; },
+  async releases(limit = 14) { const d = await jsonp(`${DZ}/editorial/0/releases?limit=${limit}`); return d.data || []; },
   async artistByName(name) { const d = await jsonp(`${DZ}/search/artist?q=${enc(name)}&limit=1`); return d.data?.[0] || null; },
   async related(id, limit = 12) { const d = await jsonp(`${DZ}/artist/${id}/related?limit=${limit}`); return d.data || []; },
   async top(id, limit = 6) { const d = await jsonp(`${DZ}/artist/${id}/top?limit=${limit}`); return (d.data || []).filter((t) => t.preview && t.readable !== false).map(mapDz); },
