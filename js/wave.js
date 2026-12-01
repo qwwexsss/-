@@ -2,6 +2,7 @@
 // Сигналы вкуса: лайк (+3), дослушал (+1), послушал часть (+0.3), пропустил (−0.6), дизлайк (−2.5).
 // Источники: Audius (полные треки) + Deezer (похожие исполнители, превью 30 с).
 import { audius, deezer } from './sources.js';
+import { searchSC } from './soundcloud.js';
 import { lib, settings } from './store.js';
 import { rand, shuffled } from './util.js';
 import { kidsOK } from './features.js';
@@ -46,6 +47,16 @@ function auGenre(g) {
   return null;
 }
 
+// не музыка с YouTube (игровые ролики, интервью) в «вкус» не попадает
+const junk = (p) => p.src === 'youtube' && /cs:?go|counter|major|settings|reported|stream|стрим|interview|интервью|reaction|реакция|обзор|gameplay|highlights|vlog|влог|podcast/i.test(`${p.title} ${p.artist}`);
+// язык вкуса: если любимые песни в основном на русском — волна держится русского
+export function langPref() {
+  const cyr = /[а-яё]/i;
+  const pool = [...lib.likes, ...lib.plays.filter((p) => p.completed)].slice(0, 120).filter((p) => !junk(p));
+  const ru = pool.filter((p) => cyr.test(`${p.title} ${p.artist}`)).length;
+  if (pool.length >= 6) return ru / pool.length >= 0.35 ? 'ru' : 'any';
+  return (navigator.language || '').toLowerCase().startsWith('ru') ? 'ru' : 'any';
+}
 export function taste() {
   const artists = {}, genres = {}, names = {};
   const add = (o, k, w) => { if (k) o[k] = (o[k] || 0) + w; };
@@ -54,6 +65,7 @@ export function taste() {
     add(artists, a, 3); names[a] = names[a] || n; add(genres, auGenre(t.genre), 1.5);
   }
   lib.plays.forEach((p, i) => {
+    if (junk(p)) return;
     const decay = Math.pow(0.995, i); // свежие прослушивания весят больше
     const w = p.completed ? 1 : p.skipped ? -0.6 : 0.3;
     const n = primary(p.artist), a = n.toLowerCase();
@@ -61,7 +73,8 @@ export function taste() {
   });
   for (const [a, c] of Object.entries(lib.dislikedArtists)) add(artists, primary(a).toLowerCase(), -2.5 * c);
   const top = (o) => Object.entries(o).filter((e) => e[1] > 0.5).sort((a, b) => b[1] - a[1]).map((e) => e[0]);
-  for (const n of seedList()) { const a = n.toLowerCase(); if (!(a in artists)) { artists[a] = 1.2; names[a] = n; } }
+  // любимые исполнители, которых ты выбрал сам, — главный сигнал
+  for (const n of seedList()) { const a = n.toLowerCase(); artists[a] = Math.max(artists[a] || 0, 0) + 4; names[a] = names[a] || n; }
   const topArtists = top(artists);
   return { artists, genres, names, topArtists, topNames: topArtists.map((a) => names[a] || a), topGenres: top(genres), plays: lib.plays.length, likes: lib.likes.length };
 }
@@ -98,6 +111,7 @@ async function deezerRecs(seedNames, wantNew) {
 export async function buildBatch(moodId, { exclude = new Set(), recentArtists = [], relaxed = false } = {}) {
   const artistSeed = String(moodId).startsWith('artist:') ? String(moodId).slice(7) : null;
   const mood = MOODS.find((m) => m.id === moodId) || MOODS[0];
+  const LP = langPref();
   const ts = taste(), T = relaxed ? { char: 'balance', pop: 'all', lang: 'all' } : tune();
   const seeds = artistSeed ? [artistSeed] : ts.topNames;
   const isMy = mood.id === 'my' || !!artistSeed;
@@ -107,6 +121,12 @@ export async function buildBatch(moodId, { exclude = new Set(), recentArtists = 
 
   let queries = mood.queries;
   if (isMy && !seeds.length) queries = ['chill', 'upbeat', 'indie', 'remix'];
+  if (LP === 'ru') queries = mood.id === 'my' ? ['русский рэп', 'phonk', 'рэп', 'хип-хоп'] : queries;
+  // полные треки твоих исполнителей прямо с SoundCloud
+  const scJobs = [];
+  if (seeds.length && (isMy || Math.random() < 0.5)) {
+    for (const a of shuffled(seeds.slice(0, 8)).slice(0, artistSeed ? 1 : 3)) scJobs.push(guard(searchSC(a, 20)).then((l) => l.filter((t) => sameArtist(t.artist, a) || artistSeed).map((t) => ({ ...t, _why: 'ты слушаешь ' + a }))));
+  }
   if (T.pop !== 'popular') {
     for (const q of shuffled(queries).slice(0, 2)) {
       auJobs.push(tag(guard(audius.search(q, { limit: 20, offset: off(), sort: T.pop === 'under' ? 'recent' : undefined })), `настроение «${mood.name}»`));
@@ -128,7 +148,8 @@ export async function buildBatch(moodId, { exclude = new Set(), recentArtists = 
     auJobs.push(tag(guard(audius.trending({ time: 'week', limit: 30 })), 'в тренде'));
   }
 
-  const [auPool, dzPool] = await Promise.all([Promise.all(auJobs).then((x) => x.flat()), Promise.all(dzJobs).then((x) => x.flat())]);
+  const [auPool0, dzPool, scPool] = await Promise.all([Promise.all(auJobs).then((x) => x.flat()), Promise.all(dzJobs).then((x) => x.flat()), Promise.all(scJobs).then((x) => x.flat())]);
+  const auPool = [...scPool, ...auPool0]; // SoundCloud и Audius — целиком
   const discW = T.char === 'fav' ? 0 : T.char === 'new' ? 1.8 : 0.9;
   const favW = T.char === 'fav' ? 1.2 : T.char === 'new' ? 0.4 : 0.8;
   const cyr = /[а-яё]/i;
@@ -140,9 +161,12 @@ export async function buildBatch(moodId, { exclude = new Set(), recentArtists = 
     if (/podcast|spoken|audiobook|comedy/i.test(t.genre || '')) return null;
     if (T.pop === 'under' && t.plays > 6000) return null;
     if (T.lang === 'ru' && !cyr.test(t.title + t.artist)) return null;
+    const known = (ts.artists[primary(t.artist).toLowerCase()] || 0) > 0.5;
     if (T.lang === 'foreign' && cyr.test(t.title + t.artist)) return null;
     const a = primary(t.artist).toLowerCase();
     let s = Math.random();
+    // русский вкус: русские песни выше, зарубежные — только если исполнитель уже нравится
+    if (LP === 'ru' && T.lang === 'all') s += cyr.test(t.title + t.artist) ? 1.1 : known ? 0 : -1.4;
     s += Math.max(-3, Math.min(2.5, ts.artists[a] || 0)) * favW;
     s += auGenre(t.genre) && ts.genres[auGenre(t.genre)] > 0 ? 0.5 : 0;
     s -= (lib.dislikedArtists[a] || 0) * 2.5;

@@ -1,5 +1,6 @@
 // Контроллер: очередь, перемешивание, повтор, «Моя волна», таймер сна, медиа-сессия (экран блокировки).
 import { findTrack as findSCTrack } from './soundcloud.js';
+const primaryArtist = (a) => String(a || '').split(/,|&| feat\.?| ft\.?/i)[0].trim();
 import { bus, LS, lib, settings, slim } from './store.js';
 import { engine } from './audio.js';
 import { files } from './files.js';
@@ -58,6 +59,12 @@ async function loadAndPlay(track, autoplay = true) {
   bus.emit('track', track);
   bus.emit('state');
 
+  // песня из Spotify / чарта без своего отрывка — берём отрывок той же песни из Deezer (полную ищем ниже)
+  if (track.preview && !track.url) {
+    const r = await deezer.search(`${primaryArtist(track.artist)} ${track.title}`, { limit: 1 }).catch(() => []);
+    if (my !== token) return;
+    if (r[0]) Object.assign(track, { url: r[0].url, dzid: r[0].dzid, cover: track.cover || r[0].cover });
+  }
   // SoundCloud по ссылке / артист целиком — официальный плеер SoundCloud
   if (track.sc) {
     P.full = 'sc'; bus.emit('track', track);

@@ -7,7 +7,7 @@ import { files } from './files.js';
 import { audius, SRC_LABEL, PLATFORMS } from './sources.js';
 import { smartSearch, SCOPES } from './search.js';
 import { yt, YTBackend } from './youtube.js';
-import { MOODS, moodByTime, taste, moodLabel } from './wave.js';
+import { MOODS, moodByTime, taste, moodLabel, langPref, buildBatch } from './wave.js';
 import { initCustom, applyAppearance, look, effectiveTheme } from './custom.js';
 import { PL, renderPlaylists, openAddToPlaylist } from './playlists.js';
 import { openArtist } from './artist.js';
@@ -22,6 +22,7 @@ import { diag } from './player.js';
 import { deezer } from './sources.js';
 import { getLyrics, candidates, choose, getOffset, setOffset } from './lyrics.js';
 import { readTags } from './id3.js';
+import { PLATS, CLOSED, platOf, SRC_NAME, ready as platReady, chartOf, spotify, scApi } from './platforms.js';
 import { THEMES, extractPalette, toCss, accentFrom } from './visuals.js';
 
 const ic = (n) => `<svg class="ico"><use href="#i-${n}"/></svg>`;
@@ -48,7 +49,7 @@ function rowHTML(t, i) {
   t = hydrate(t);
   const lbl = t.local ? 'Файл' : files.has(t.id) ? 'Офлайн' : t.preview ? '30 с' : t.reupload ? 'перезалив' : '';
   return `<div class="row" data-i="${i}" data-id="${esc(t.id)}"><div class="cv">${coverIn(t)}<span class="eqi"><i></i><i></i><i></i></span></div>
-    <div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span style="overflow:hidden;text-overflow:ellipsis">${esc(t.artist)}</span>${lbl ? `<span class="badge ${t.preview ? 'pv' : ''}">${esc(lbl)}</span>` : ''}</div></div>
+    <div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span style="overflow:hidden;text-overflow:ellipsis">${esc(t.artist)}</span>${lbl ? `<span class="badge ${t.preview ? 'pv' : ''}">${esc(lbl)}</span>` : ''}</div>${!t.local && (t.found || SRC_NAME[t.src]) ? `<div class="found">${esc(t.found || SRC_NAME[t.src])}${t.preview ? '' : ' · целиком'}</div>` : ''}</div>
     <span class="dur">${t.preview ? (t.fullDuration ? fmt(t.fullDuration) : '') : t.duration ? fmt(t.duration) : ''}</span><button class="ic sm" data-act="more" aria-label="Ещё">${ic('more')}</button></div>`;
 }
 function renderTracks(el, tracks, ctx = {}) {
@@ -168,7 +169,8 @@ function initSearch() {
   $('#quick').hidden = true;
   const typing = () => $('#screen-search').classList.toggle('typing', document.activeElement === q || !!q.value.trim());
   q.addEventListener('focus', typing); q.addEventListener('input', typing); q.addEventListener('blur', () => setTimeout(typing, 200));
-  renderSrcChips(); renderTypeChips();
+  renderSrcChips(); renderTypeChips(); renderPlatBtn();
+  $('#plat-btn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openPlatSheet(); });
   q.addEventListener('input', debounce(runSearch, 420));
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { q.blur(); runSearch(); } });
 }
@@ -197,6 +199,22 @@ function openRemixes(t) {
   showTab('search'); sType = 'remix'; renderTypeChips();
   $('#q').value = title; $('#screen-search').classList.add('typing'); runSearch();
 }
+// Кружок площадки в поле поиска: выбрал площадку — ищешь и видишь чарт только там
+function renderPlatBtn() {
+  const p = platOf(settings.searchScope || 'all'), b = $('#plat-btn');
+  b.style.setProperty('--pc', p.color); b.querySelector('span').textContent = p.short; b.classList.toggle('all', p.id === 'all');
+}
+function openPlatSheet() {
+  const cur = settings.searchScope || 'all';
+  openSheet(`<div class="head"><b>Где искать</b></div>${PLATS.map((p) => `<button class="act plat-act ${p.id === cur ? 'on' : ''}" data-do="${p.id}"><span class="pdot" style="--pc:${p.color}">${esc(p.short)}</span><span class="pname">${esc(p.name)}<small>${platReady(p) ? esc(p.note) : p.need === 'yt' ? 'нужен ключ YouTube в Настройках' : 'войдите в Spotify в Настройках'}</small></span></button>`).join('')}
+    ${CLOSED.map(([n, why]) => `<div class="act plat-act off"><span class="pdot">—</span><span class="pname">${esc(n)}<small>${esc(why)}</small></span></div>`).join('')}`, (id) => {
+    const p = platOf(id);
+    if (!platReady(p)) { showTab('settings'); setTimeout(() => { const g = p.need === 'yt' ? $('#yt-section') : $('#plat-section'); if (g) { g.open = true; g.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, 300); return; }
+    settings.searchScope = id; saveSettings(); renderPlatBtn();
+    const out = $('#search-out'); out.dataset.mode = '';
+    if ($('#q').value.trim()) runSearch(); else searchHome();
+  });
+}
 // «Где искать»: одна площадка или везде сразу
 function renderSrcChips() {
   const cur = settings.searchScope || 'all';
@@ -211,6 +229,18 @@ function renderSrcChips() {
 async function searchHome() {
   if ($('#q').value.trim()) return;
   const out = $('#search-out');
+  const scope = settings.searchScope || 'all';
+  if (scope !== 'all' && scope !== 'local') {
+    if (out.dataset.mode === 'plat:' + scope) return;
+    out.dataset.mode = 'plat:' + scope;
+    const p = platOf(scope);
+    out.innerHTML = `<h3 class="cap sec-title">${esc(p.name)}</h3>${skeleton(6)}`;
+    const ch = await chartOf(scope, taste().topNames.slice(0, 6));
+    if (out.dataset.mode !== 'plat:' + scope) return;
+    out.innerHTML = `<h3 class="cap sec-title">${esc(ch.title)}</h3><div id="chart-list"></div>`;
+    if (ch.items.length) renderTracks($('#chart-list'), ch.items); else { $('#chart-list').innerHTML = '<div class="empty">Чарт не загрузился</div>'; out.dataset.mode = ''; }
+    return;
+  }
   if (out.dataset.mode === 'home' && trendCache) return;
   out.dataset.mode = 'home';
   out.innerHTML = `<h3 class="cap sec-title">Популярное сейчас</h3>${skeleton(5)}`;
@@ -262,7 +292,7 @@ async function runSearch() {
   }
   const { items, errors, relaxed } = await smartSearch(text, scope);
   if (my !== seq) return;
-  const names = { audius: 'Audius', itunes: 'Apple Music', deezer: 'Deezer', jamendo: 'Jamendo', local: 'Мои файлы', youtube: 'YouTube', soundcloud: 'SoundCloud' };
+  const names = { audius: 'Audius', itunes: 'Apple Music', deezer: 'Deezer', jamendo: 'Jamendo', local: 'Мои файлы', youtube: 'YouTube', soundcloud: 'SoundCloud', spotify: 'Spotify' };
   const failed = errors.map((e) => names[e] || e).join(', ');
   const where = scope === 'all' ? '' : ' на ' + (names[scope] || scope);
   if (!items.length) {
@@ -298,26 +328,29 @@ async function renderHome(force) {
   const recent = []; const seen = new Set();
   for (const t of lib.history) { const k = t.id; if (seen.has(k)) continue; seen.add(k); recent.push(t); if (recent.length >= 12) break; }
   homeData.recent = recent;
-  const mixes = top.map((n, i) => `<button class="mix" data-mix="${esc(n)}"><i class="mx${i}"><b>${esc(n)}</b></i><span>Микс ${i + 1}</span><small>${esc(n)} и похожие</small></button>`).join('');
+  const mixesHTML = () => top.map((n, i) => `<button class="mix" data-mix="${esc(n)}"><i class="mx${i}${picCache[n] ? ' ph' : ''}"${picCache[n] ? ` style="background-image:linear-gradient(180deg,transparent 45%,rgba(0,0,0,.55)),url('${esc(picCache[n])}')"` : ''}><b>${esc(n)}</b></i><span>Микс ${i + 1}</span><small>${esc(n)} и похожие</small></button>`).join('');
   const sk = '<div class="shelf">' + '<div class="tcard sk"><i></i><b></b></div>'.repeat(4) + '</div>';
+  const ru = langPref() === 'ru';
   const draw = () => {
     const d = homeData;
-    box.innerHTML = shelf('Миксы для тебя', mixes)
+    box.innerHTML = shelf('Миксы для тебя', mixesHTML())
       + shelf('Недавно играли', recent.map((t, i) => tcard(t, i, 'recent')).join(''))
       + (d.remix ? shelf('Ремиксы недели', d.remix.map((t, i) => tcard(t, i, 'remix')).join(''), 'remix') : `<section class="shelf-sec"><h3 class="cap sec-title">Ремиксы недели</h3>${sk}</section>`)
-      + (d.chart ? `<section class="shelf-sec"><h3 class="cap sec-title">Чарт<button class="text-link" data-more="chart">Все</button></h3><div class="chart5">${d.chart.slice(0, 5).map((t, i) => `<button class="c5" data-sh="chart" data-i="${i}"><em>${i + 1}</em><i style="background-image:url('${esc(t.cover || '')}')"></i><span><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span></button>`).join('')}</div></section>` : '')
+      + (d.chart ? `<section class="shelf-sec"><h3 class="cap sec-title">${ru && top.length ? 'Подборка для тебя' : 'Чарт'}<button class="text-link" data-more="${ru && top.length ? 'wave' : 'chart'}">${ru && top.length ? 'Волна' : 'Все'}</button></h3><div class="chart5">${d.chart.slice(0, 5).map((t, i) => `<button class="c5" data-sh="chart" data-i="${i}"><em>${i + 1}</em><i style="background-image:url('${esc(t.cover || '')}')"></i><span><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span></button>`).join('')}</div></section>` : '')
       + (d.rel ? shelf('Новые релизы', d.rel.map((a, i) => `<button class="tcard" data-al="${i}"><i style="background-image:url('${esc(a.cover_medium || a.cover_big || '')}')"></i><b>${esc(a.title)}</b><small>${esc(a.artist?.name || '')}</small></button>`).join('')) : '')
       + (d.artists?.length ? shelf('Тебе может понравиться', d.artists.map((a, i) => `<button class="acard" data-ar="${i}"><i style="background-image:url('${esc(a.picture_medium || '')}')"></i><b>${esc(a.name)}</b></button>`).join('')) : '')
-      + (d.fresh ? shelf('Полные треки', d.fresh.map((t, i) => tcard(t, i, 'fresh')).join('')) : '');
+      + (d.fresh ? shelf(ru && top.length ? 'Твои артисты на SoundCloud' : 'Полные треки', d.fresh.map((t, i) => tcard(t, i, 'fresh')).join('')) : '');
   };
   draw();
+  if (top.some((n) => !(n in picCache))) Promise.all(top.map(artistPic)).then(() => draw());
   if (homeCache && !force && Date.now() - homeCache < 10 * 60000) return;
   homeCache = Date.now();
   const [remix, chart, rel, fresh, artists] = await Promise.all([
-    audius.search('remix', { limit: 40 }).then((l) => l.filter((t) => REMIX.test(t.title)).sort((a, b) => (b.plays || 0) - (a.plays || 0)).slice(0, 12)).catch(() => []),
-    deezer.chart(20).catch(() => []),
+    (ru ? Promise.all([...top.map((n) => deezer.search(n + ' remix', { limit: 10 }).catch(() => [])), deezer.search('ремикс рэп', { limit: 15 }).catch(() => [])]).then((x) => { const seen = new Set(); return x.flat().filter((t) => (REMIX.test(t.title) || /ремикс/i.test(t.title)) && !seen.has(t.id) && seen.add(t.id)).slice(0, 14); })
+      : audius.search('remix', { limit: 40 }).then((l) => l.filter((t) => REMIX.test(t.title)).sort((a, b) => (b.plays || 0) - (a.plays || 0)).slice(0, 12))).catch(() => []),
+    (ru && top.length ? buildBatch('my', {}) : deezer.chart(20)).catch(() => []),
     deezer.releases(14).catch(() => []),
-    audius.trending({ time: 'week', limit: 12 }).catch(() => []),
+    (ru && top.length ? chartOf('soundcloud', top).then((c) => c.items.slice(0, 14)) : audius.trending({ time: 'week', limit: 12 })).catch(() => []),
     (async () => { if (!top[0]) return []; const a = await deezer.artistByName(top[0]); return a ? (await deezer.related(a.id, 12)).slice(0, 12) : []; })().catch(() => []),
   ]);
   homeData = { recent, remix, chart, rel, fresh, artists };
@@ -331,14 +364,24 @@ function initHome() {
     const al = e.target.closest('[data-al]'); if (al) { const a = homeData.rel[+al.dataset.al]; showTab('search'); $('#artist-view').hidden = false; openAlbum(a, a.artist || { name: '' }, API); return; }
     const ar = e.target.closest('[data-ar]'); if (ar) { showTab('search'); openArtist(homeData.artists[+ar.dataset.ar], API); return; }
     const m = e.target.closest('[data-more]');
+    if (m && m.dataset.more === 'wave') { startWave('my'); return; }
     if (m) { showTab('search'); if (m.dataset.more === 'remix') { sType = 'remix'; renderTypeChips(); $('#q').value = 'remix'; $('#screen-search').classList.add('typing'); runSearch(); } }
   });
   renderHome();
   bus.on('likes', () => { if (tab === 'wave') renderHome(); });
 }
+const picCache = LS.get('artpics', {});
+async function artistPic(name) {
+  if (name in picCache) return picCache[name];
+  const a = await deezer.artistByName(name).catch(() => undefined);
+  if (a === undefined) return null;
+  picCache[name] = a?.picture_big || a?.picture_medium || null; LS.set('artpics', picCache);
+  return picCache[name];
+}
 // «Микс»: песни исполнителя и похожих — как дейли-миксы
 async function playMix(name) {
   toast('Собираю микс…');
+  const viaWave = () => startWave('artist:' + name);
   try {
     const a = await deezer.artistByName(name); if (!a) throw 0;
     const rel = (await deezer.related(a.id, 8).catch(() => [])).slice(0, 6);
@@ -347,7 +390,7 @@ async function playMix(name) {
     while (L.some((l) => l.length)) for (const l of L) if (l.length) mix.push(l.shift());
     if (!mix.length) throw 0;
     playList(mix, 0);
-  } catch { toast('Не получилось собрать микс'); }
+  } catch { viaWave(); }
 }
 const LIB_CATS = [['playlists', 'Плейлисты', 'lib'], ['likes', 'Избранное', 'heart'], ['news', 'Новинки', 'wave'], ['files', 'Файлы', 'upload'], ['offline', 'Скачанное', 'dl'], ['history', 'История', 'queue'], ['stats', 'Итоги', 'gauge']];
 async function renderLibrary() {
@@ -1147,8 +1190,47 @@ function openImportSheet() {
   });
   ['imp-text', 'imp-name'].forEach((id) => $('#' + id).addEventListener('click', (e) => e.stopPropagation()));
 }
+function seedMigrate() {
+  if (settings.seedMig1) return;
+  settings.seedMig1 = true;
+  const s0 = settings.seedArtists || [];
+  if (s0.some((n) => /onda andar|cupsize/i.test(n)) && !s0.some((n) => /т[её]мный принц/i.test(n))) settings.seedArtists = [...s0, 'Тёмный принц'];
+  saveSettings();
+}
+function initPlatforms() {
+  seedMigrate();
+  const spid = $('#sp-id'), scid = $('#sc-id'), scs = $('#sc-secret');
+  $('#sp-redirect').textContent = location.origin + location.pathname;
+  spid.value = settings.spotifyId || ''; scid.value = settings.scId || ''; scs.value = settings.scSecret || '';
+  const sync = () => {
+    $('#sp-login').textContent = spotify.connected() ? 'Выйти из Spotify' : 'Войти через Spotify';
+    $('#plat-val').textContent = [spotify.connected() && 'Spotify', scApi.has() && 'SoundCloud'].filter(Boolean).join(' · ') || 'не подключены';
+  };
+  spid.addEventListener('change', () => { settings.spotifyId = spid.value.trim(); saveSettings(); });
+  $('#sp-login').addEventListener('click', async () => {
+    if (spotify.connected()) { spotify.logout(); sync(); toast('Spotify отключён'); return; }
+    settings.spotifyId = spid.value.trim(); saveSettings();
+    try { await spotify.login(); } catch (e) { toast(e.message); }
+  });
+  $('#sc-save').addEventListener('click', async () => {
+    settings.scId = scid.value.trim(); settings.scSecret = scs.value.trim(); saveSettings(); LS.set('sctok', null);
+    if (!scApi.has()) { sync(); toast('Ключи SoundCloud убраны'); return; }
+    try { await scApi.check(); toast('SoundCloud подключён — полный поиск включён'); } catch (e) { toast(e.message); }
+    sync();
+  });
+  // вернулись из Spotify после входа
+  spotify.finish().then(async (ok) => {
+    if (!ok) return;
+    toast('Spotify подключён');
+    sync();
+    // любимые исполнители из Spotify → «Моя волна» сразу знает твой вкус
+    try { const names = await spotify.topArtists(); if (names.length) { settings.seedArtists = [...new Set([...names, ...(settings.seedArtists || [])])].slice(0, 30); saveSettings(); } } catch { /* без вкуса */ }
+  }).catch((e) => toast(e.message));
+  sync();
+}
 function initPlanFeatures() {
   engine.setSC(new SCBackend('sc-host'));
+  initPlatforms();
   const syncModes = () => $$('#pl-modes button').forEach((b) => b.classList.toggle('on', b.dataset.m === (['speedup', 'slowed'].includes(settings.soundMode) ? settings.soundMode : 'normal')));
   $('#pl-modes').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; applySound(b.dataset.m); syncModes(); $$('#snd-modes .snd').forEach((x) => x.classList.toggle('on', x.dataset.m === b.dataset.m)); syncEq(); });
   $('#snd-modes').addEventListener('click', () => setTimeout(syncModes, 0));
