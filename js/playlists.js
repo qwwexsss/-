@@ -22,24 +22,26 @@ export function coverHTML(p, big) {
 }
 
 export function renderPlaylists(out, act, api) {
-  act.innerHTML = `<button class="btn wide accent" id="pl-new">${api.ic('plus')}Создать плейлист</button>`;
-  $('#pl-new').onclick = () => openEditor(api, null, (p) => openPlaylist(p.id, out, act, api));
-  if (!PL.list.length) { out.innerHTML = '<div class="empty"><span class="pen">Плейлистов пока нет</span>Создай первый: придумай название и поставь свою обложку. Песни добавляются через «⋯» у любого трека.</div>'; return; }
-  out.innerHTML = `<div class="pl-grid">${PL.list.map((p) => `<button class="pl-card" data-id="${p.id}">${coverHTML(p)}<b>${esc(p.name)}</b><small>${p.tracks.length} ${plural(p.tracks.length)}</small></button>`).join('')}</div>`;
-  out.onclick = (e) => { const c = e.target.closest('.pl-card'); if (c) openPlaylist(c.dataset.id, out, act, api); };
+  const libHead = () => { act.innerHTML = `<button class="back-link" id="lib-back2">${api.ic('back')}Моё</button><h1 class="pen lib-h">Плейлисты</h1>`; $('#lib-back2').onclick = () => api.libHome(); };
+  libHead();
+  out.innerHTML = `<div class="pl-grid"><button class="pl-card pl-new" id="pl-new"><div class="pl-cover add">${api.ic('plus')}</div><b>Новый плейлист</b></button>${PL.list.map((p) => `<button class="pl-card" data-id="${p.id}">${coverHTML(p)}<b>${esc(p.name)}</b><small>${p.tracks.length} ${plural(p.tracks.length)}</small></button>`).join('')}</div>`;
+  out.onclick = (e) => {
+    if (e.target.closest('#pl-new')) { openEditor(api, null, (p) => openPlaylist(p.id, out, act, api)); return; }
+    const c = e.target.closest('.pl-card'); if (c) openPlaylist(c.dataset.id, out, act, api);
+  };
 }
 const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'песня' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'песни' : 'песен');
 
 export function openPlaylist(id, out, act, api) {
   const p = PL.get(id); if (!p) { renderPlaylists(out, act, api); return; }
-  act.innerHTML = `<button class="btn" id="pl-back">${api.ic('back')}Все плейлисты</button>`;
+  act.innerHTML = `<div class="pls-bar"><button class="back-link" id="pl-back">${api.ic('back')}Плейлисты</button><button class="ic" id="pl-edit" aria-label="Изменить">${api.ic('more')}</button></div>`;
   $('#pl-back').onclick = () => renderPlaylists(out, act, api);
   out.onclick = null;
-  out.innerHTML = `<div class="pl-head">${coverHTML(p, true)}<div><h2 class="pen">${esc(p.name)}</h2><small>${p.tracks.length} ${plural(p.tracks.length)}</small>
-    <div class="pl-btns"><button class="btn accent" id="pl-play" ${p.tracks.length ? '' : 'disabled'}>${api.ic('play')}Играть</button><button class="btn" id="pl-shuf" ${p.tracks.length ? '' : 'disabled'}>${api.ic('shuffle')}</button><button class="btn" id="pl-edit">Изменить</button></div></div></div><div id="pl-tracks"></div>`;
+  out.innerHTML = `<div class="pls-head">${coverHTML(p, true)}<div><h2 class="pen">${esc(p.name)}</h2><small>${p.tracks.length} ${plural(p.tracks.length)}</small>
+    <div class="pl-btns"><button class="btn" id="pl-play" ${p.tracks.length ? '' : 'disabled'}>${api.ic('play')}Играть</button><button class="btn" id="pl-shuf" ${p.tracks.length ? '' : 'disabled'}>${api.ic('shuffle')}Вперемешку</button></div></div></div><div id="pl-tracks"></div>`;
   const list = $('#pl-tracks');
   if (p.tracks.length) api.renderTracks(list, p.tracks, { playlist: p.id });
-  else list.innerHTML = '<div class="empty">Плейлист пуст. Открой «⋯» у любой песни → «В плейлист».</div>';
+  else list.innerHTML = '<div class="empty">Нет песен</div>';
   $('#pl-play').onclick = () => api.playList(p.tracks.map(api.hydrate), 0);
   $('#pl-shuf').onclick = () => api.playList(p.tracks.map(api.hydrate).sort(() => Math.random() - 0.5), 0);
   $('#pl-edit').onclick = () => openEditor(api, p, () => openPlaylist(id, out, act, api), () => renderPlaylists(out, act, api));

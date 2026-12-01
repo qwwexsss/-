@@ -11,14 +11,14 @@ export const LOOK = [
   ['shape', 'Обложка', [['rounded', 'Скруглённая'], ['square', 'Квадрат'], ['circle', 'Круг']]],
   ['viz', 'Волна у обложки', [['lines', 'Линии'], ['bars', 'Столбики'], ['ring', 'Свечение'], ['none', 'Без волны']]],
   ['seek', 'Полоса песни', [['line', 'Тонкая линия'], ['dashed', 'Пунктир'], ['wave', 'Волна'], ['thick', 'Толстая']]],
-  ['tabs', 'Нижнее меню', [['labels', 'С подписями'], ['icons', 'Только иконки'], ['capsule', 'Капсула']]],
+  ['tabs', 'Нижнее меню', [['labels', 'С подписями'], ['icons', 'Только иконки']]],
   ['lyr', 'Текст песни', [['peek', 'Строчка'], ['big', 'Крупно'], ['off', 'Скрыть']]],
   ['results', 'Результаты поиска', [['list', 'Список'], ['grid', 'Плитка']]],
   ['corners', 'Скругление', [['soft', 'Мягкое'], ['round', 'Круглое'], ['sharp', 'Строгое']]],
   ['glass', 'Стекло', [['glass', 'Стекло'], ['clear', 'Прозрачнее'], ['solid', 'Плотное']]],
   ['size', 'Размер интерфейса', [['m', 'Обычный'], ['s', 'Компактный'], ['l', 'Крупный']]],
   ['playbtn', 'Кнопка ▶', [['circle', 'Круг'], ['square', 'Мягкий квадрат'], ['ghost', 'Без фона']]],
-  ['mini', 'Мини-плеер', [['capsule', 'Капсула'], ['bar', 'Полоса'], ['hidden', 'Скрыть']]],
+  ['mini', 'Мини-плеер', [['capsule', 'Показывать'], ['hidden', 'Скрыть']]],
   ['coversize', 'Размер обложки', [['m', 'Средняя'], ['l', 'Большая'], ['s', 'Маленькая']]],
   ['orbsize', 'Размер волны', [['m', 'Средняя'], ['l', 'Большая'], ['s', 'Маленькая']]],
   ['speed', 'Анимации', [['normal', 'Обычно'], ['calm', 'Спокойно'], ['lively', 'Живо']]],
@@ -26,8 +26,16 @@ export const LOOK = [
   ['wp', 'Живые обои', [['clouds', 'Облака'], ['flow', 'Переливы'], ['still', 'Без движения']]],
 ];
 // «Минимал» по умолчанию: чистые линии в волне и у обложки
-const DEF = { ...Object.fromEntries(LOOK.map(([k, , o]) => [k, o[0][0]])), orb: 'lines', viz: 'lines' };
-export const look = () => ({ ...DEF, ...(settings.look || {}) });
+const DEF = { ...Object.fromEntries(LOOK.map(([k, , o]) => [k, o[0][0]])), orb: 'lines', viz: 'none' };
+export const look = () => {
+  const L = { ...DEF, ...(settings.look || {}) };
+  if (L.tabs === 'capsule') L.tabs = 'labels';
+  if (L.mini === 'bar') L.mini = 'capsule';
+  if (!settings.legacySkins && L.skin !== 'minimal') L.skin = 'minimal';
+  return L;
+};
+// группы в «Оформлении»
+const GROUPS = [['Плеер', ['layout', 'shape', 'coversize', 'viz', 'seek', 'playbtn', 'lyr']], ['Моя волна', ['orb', 'orbsize', 'wp']], ['Интерфейс', ['font', 'tabs', 'mini', 'results', 'size', 'corners', 'glass']], ['Движение', ['speed', 'fade']]];
 
 const G = 'https://fonts.googleapis.com/css2?family=';
 const FONTS = {
@@ -48,18 +56,12 @@ export const curPal = () => {
 };
 // Пресеты: стиль + палитра + вид в один тап
 export const PRESETS = [
-  ['Минимал', { skin: 'minimal', orb: 'lines', viz: 'lines', layout: 'big' }, 'sky'],
-  ['Абрикос', { skin: 'minimal', orb: 'lines', viz: 'lines', layout: 'big' }, 'apricot'],
-  ['Шалфей', { skin: 'minimal', orb: 'sphere', viz: 'bars', layout: 'side' }, 'sage'],
-  ['Пластинка', { skin: 'minimal', orb: 'particles', viz: 'ring', layout: 'vinyl' }, 'lavender'],
-  ['Пудра', { skin: 'minimal', orb: 'blob', viz: 'lines', layout: 'big', seek: 'wave' }, 'rose'],
-  ['Песок', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'big', seek: 'dashed' }, 'sand'],
-  ['Классика', { skin: 'classic', orb: 'blob', viz: 'none', layout: 'big' }],
-  ['Стекло', { skin: 'vision', orb: 'blob', viz: 'ring', layout: 'big' }],
-  ['Журнал', { skin: 'paper', orb: 'lines', viz: 'lines', layout: 'side', playbtn: 'square' }],
-  ['Ретро-пульт', { skin: 'retro', orb: 'lines', viz: 'bars', layout: 'side', seek: 'dashed', playbtn: 'square' }],
-  ['Облака', { skin: 'sona', orb: 'blob', viz: 'lines', layout: 'big' }],
+  ['Небо', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'big' }, 'sky'],
+  ['Абрикос', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'big' }, 'apricot'],
+  ['Шалфей', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'big' }, 'sage'],
+  ['Пластинка', { skin: 'minimal', orb: 'particles', viz: 'none', layout: 'vinyl' }, 'lavender'],
 ];
+export const PAL_SHOWN = ['sky', 'apricot', 'sage', 'lavender', 'rose', 'mist'];
 const PV = { classic: ['#ffffff', '#1c1c1e', '#fa2d48'], vision: ['#7d8fa8', '#ffffff', '#ffffff'], paper: ['#f5f1ea', '#16130f', '#c8321e'], retro: ['#d6d5d0', '#141414', '#ff5a1f'], sona: ['#e8f3fe', '#0f1c3d', '#4a9ff0'] };
 // Стили целиком: своя тема под ними + шрифты. Цвета и формы — в css (body[data-skin])
 export const SKINS = {
@@ -100,8 +102,9 @@ export function applyAppearance() {
   const SK = SKINS[L.skin];
   SK?.fonts.forEach(loadFont);
   const MIN = L.skin === 'minimal';
-  if (MIN) loadFont('plexmono');
-  const pal = PALETTES[curPal()];
+  const sysDark = settings.autoDark !== false && matchMedia('(prefers-color-scheme: dark)').matches;
+  const chosen = PALETTES[settings.pal] || PALETTES.sky;
+  const pal = sysDark && settings.pal !== 'night' ? { ...PALETTES.night, accent: css(mix(hex2rgb(chosen.accent), WHITE, 0.25)), accent2: chosen.accent, accent3: css(mix(hex2rgb(chosen.accent), [15, 23, 38], 0.75)) } : chosen;
   const theme = MIN ? (curPal() === 'night' ? 'night' : 'cover') : SK ? SK.theme : effectiveTheme();
   api.paintTheme(theme);
   const PK = ['--accent', '--accent-2', '--accent-3', '--bg', '--surface', '--ink', '--ink-2', '--line', '--tint', '--on-accent'];
@@ -166,7 +169,11 @@ export function initCustom(a) {
   api = a;
   const box = $('#look-set');
   const L = look();
-  box.innerHTML = LOOK.map(([k, label, opts]) => `<div class="look-row"><span class="cap">${esc(label)}</span><div class="chips wrap" data-k="${k}">${opts.map(([v, n]) => `<button class="chip ${L[k] === v ? 'on' : ''}" data-v="${v}">${esc(n)}</button>`).join('')}</div></div>`).join('');
+  const rowOf = ([k, label, opts]) => `<div class="look-row"><span class="cap">${esc(label)}</span><div class="chips wrap" data-k="${k}">${opts.map(([v, n]) => `<button class="chip ${L[k] === v ? 'on' : ''}" data-v="${v}">${esc(n)}</button>`).join('')}</div></div>`;
+  const byKey = Object.fromEntries(LOOK.map((r) => [r[0], r]));
+  box.innerHTML = GROUPS.map(([g, keys]) => `<h3 class="cap">${g}</h3><div class="card look-group">${keys.map((k) => rowOf(byKey[k])).join('')}</div>`).join('')
+    + `<h3 class="cap">Старые стили</h3><div class="card look-group">${settings.legacySkins ? rowOf(byKey.skin) : '<button class="btn" id="legacy-on">Показать старые стили</button>'}</div>`;
+  box.addEventListener('click', (e) => { if (e.target.id === 'legacy-on') { settings.legacySkins = true; saveSettings(); location.reload(); } });
   box.addEventListener('click', (e) => {
     const b = e.target.closest('.chip'); if (!b) return;
     const k = b.parentElement.dataset.k;
@@ -179,13 +186,13 @@ export function initCustom(a) {
   const prBox = $('#presets'), palBox = $('#palettes');
   const pvOf = ([, lk, pk]) => { const P = PALETTES[pk || 'sky']; return lk.skin === 'minimal' ? [P.bg, P.ink, P.accent] : PV[lk.skin]; };
   prBox.innerHTML = PRESETS.map((pr, i) => { const [bg, ink, ac] = pvOf(pr); return `<button class="preset" data-i="${i}"><span class="pv" style="background:${bg};color:${ink}"><i class="t1">Волна</i><i class="l1" style="background:${ink}"></i><i class="l2" style="background:${ink}"></i><i class="dot" style="background:${ac}"></i><i class="bar" style="background:${ink}"></i></span>${esc(pr[0])}</button>`; }).join('');
-  palBox.innerHTML = Object.entries(PALETTES).map(([k, P]) => `<button class="palette" data-k="${k}" style="background:${P.bg};--a:${P.accent}" aria-label="${esc(P.name_ru)}"></button>`).join('');
+  palBox.innerHTML = Object.entries(PALETTES).filter(([k]) => PAL_SHOWN.includes(k)).map(([k, P]) => `<button class="palette" data-k="${k}" style="background:${P.bg};--a:${P.accent}" aria-label="${esc(P.name_ru)}"></button>`).join('');
   const syncPresets = () => {
     const L2 = look();
     prBox.querySelectorAll('.preset').forEach((b) => { const [, lk, pk] = PRESETS[b.dataset.i]; b.classList.toggle('on', Object.keys(lk).every((k) => L2[k] === lk[k]) && (!pk || pk === (settings.pal || 'sky'))); });
     const cp = curPal();
-    palBox.querySelectorAll('.palette').forEach((b) => b.classList.toggle('on', b.dataset.k === cp));
-    $('#pal-cur').textContent = PALETTES[cp].name_ru; $('#pal-name').textContent = PALETTES[cp].name_ru + (cp === 'night' && settings.pal !== 'night' ? ' — включается сама, когда на телефоне тёмный режим' : '');
+    palBox.querySelectorAll('.palette').forEach((b) => b.classList.toggle('on', b.dataset.k === (settings.pal || 'sky')));
+    $('#pal-cur').textContent = (PALETTES[settings.pal] || PALETTES.sky).name_ru; $('#pal-name').textContent = '';
     $('#pal-box').hidden = L2.skin !== 'minimal';
     $('#theme-box').hidden = L2.skin !== 'sona';
     box.querySelectorAll('.chips').forEach((c) => c.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', L2[c.dataset.k] === x.dataset.v)));

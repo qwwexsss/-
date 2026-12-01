@@ -43,7 +43,5 @@ export async function openOnboarding(api, { again = false } = {}) {
   $('#ob-done').onclick = () => {
     settings.seedArtists = [...picked.values()].map((a) => a.name).slice(0, 20); saveSettings();
     close();
-    if (isIOS && !isStandalone()) api.toast('Совет: «Поделиться» → «На экран “Домой”» — и Sona станет приложением', 5000);
-    else api.toast('Готово! Нажми на волну — музыка подберётся под тебя', 4000);
   };
 }
