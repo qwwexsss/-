@@ -51,16 +51,14 @@ const FONTS = {
 };
 // Мягкие палитры: одна светлота у всех акцентов (OKLCH L≈0.63), контраст проверен
 export const PALETTES = {"sky": {"name_ru": "Небо","accent": "#468FCA","accent2": "#91BDE3","accent3": "#E1EFFC","bg": "#FBFDFF","surface": "#F0F5FA","ink": "#151F28","ink2": "#5A6672","line": "#DEE4E9","tint": "#CAE3FA"},"apricot": {"name_ru": "Абрикос","accent": "#C57036","accent2": "#E1A988","accent3": "#FCE8DD","bg": "#FFFCFB","surface": "#FAF3EF","ink": "#281B13","ink2": "#726157","line": "#E9E1DC","tint": "#FAD8C4"},"sage": {"name_ru": "Шалфей","accent": "#5B9A69","accent2": "#9CC3A3","accent3": "#E4F1E6","bg": "#FCFDFC","surface": "#F1F6F2","ink": "#182119","ink2": "#5D685F","line": "#DFE5E0","tint": "#D0E7D4"},"lavender": {"name_ru": "Лаванда","accent": "#8E7AC7","accent2": "#BAAFE1","accent3": "#EDEAFB","bg": "#FDFCFE","surface": "#F5F3F9","ink": "#1F1C28","ink2": "#656271","line": "#E3E2E9","tint": "#E1DBF9"},"rose": {"name_ru": "Пудра","accent": "#C16C7C","accent2": "#DEA6AF","accent3": "#FBE7EA","bg": "#FEFCFC","surface": "#F9F2F3","ink": "#271A1C","ink2": "#716062","line": "#E9E0E2","tint": "#F8D5DB"},"sand": {"name_ru": "Песок","accent": "#AA8052","accent2": "#CDB296","accent3": "#F4EBE2","bg": "#FEFCFB","surface": "#F7F4F0","ink": "#231D16","ink2": "#6B635B","line": "#E6E2DE","tint": "#EDDDCC"},"mist": {"name_ru": "Туман","accent": "#6F8EA4","accent2": "#A7BAC9","accent3": "#E7EEF3","bg": "#FCFDFE","surface": "#F2F5F7","ink": "#1A1F23","ink2": "#5F666B","line": "#E0E3E6","tint": "#D6E1EA"},"night": {"name_ru": "Ночь","accent": "#8FC4F1","accent2": "#5F8BB1","accent3": "#1C3346","bg": "#0F1726","surface": "#192232","ink": "#EBF1F7","ink2": "#A3B0BB","line": "#283040","tint": "#1C2E49"}};
-export const curPal = () => {
-  const dark = settings.autoDark !== false && matchMedia('(prefers-color-scheme: dark)').matches;
-  return dark ? 'night' : (PALETTES[settings.pal] ? settings.pal : 'sky');
-};
+export const isDark = () => settings.mode === 'dark' || settings.pal === 'night' || (settings.mode !== 'light-only' && settings.autoDark !== false && matchMedia('(prefers-color-scheme: dark)').matches);
+export const curPal = () => (isDark() ? 'night' : (PALETTES[settings.pal] ? settings.pal : 'sky'));
 // Пресеты: стиль + палитра + вид в один тап
+// Стили: фон (светлый / тёмный / стекло) — цвет выбирается отдельно
 export const PRESETS = [
-  ['Небо', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'full' }, 'sky'],
-  ['Абрикос', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'full' }, 'apricot'],
-  ['Шалфей', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'big' }, 'sage'],
-  ['Пластинка', { skin: 'minimal', orb: 'particles', viz: 'none', layout: 'vinyl' }, 'lavender'],
+  ['Светлый', { mode: 'light', look: { layout: 'full', font: 'pen' } }],
+  ['Тёмный', { mode: 'dark', look: { layout: 'full', font: 'strict' } }],
+  ['Стекло', { mode: 'glass', look: { layout: 'full', font: 'pen' } }],
 ];
 export const PAL_SHOWN = ['sky', 'apricot', 'sage', 'lavender', 'rose', 'mist'];
 const PV = { classic: ['#ffffff', '#1c1c1e', '#fa2d48'], vision: ['#7d8fa8', '#ffffff', '#ffffff'], paper: ['#f5f1ea', '#16130f', '#c8321e'], retro: ['#d6d5d0', '#141414', '#ff5a1f'], sona: ['#e8f3fe', '#0f1c3d', '#4a9ff0'] };
@@ -87,7 +85,7 @@ const mix = (c, w, t) => c.map((v, i) => Math.round(v + (w[i] - v) * t));
 const css = (c) => `rgb(${c.join(',')})`;
 const WHITE = [255, 255, 255];
 export const DEFAULT_COLORS = { sky: { accent: '#4a9ff0', bg: '#bad9f8' }, sun: { accent: '#ff8a3d', bg: '#ffd8b8' } };
-export const SWATCHES = ['#4a9ff0', '#6c8cff', '#8b7cf6', '#3cc2c8', '#36b37e', '#ff8a3d', '#f2668b', '#f5b301'];
+export const SWATCHES = ['#468FCA', '#C57036', '#5B9A69', '#8E7AC7', '#C16C7C', '#AA8052', '#6F8EA4', '#3E9C9A'];
 
 let api = null, mq = null;
 
@@ -103,8 +101,9 @@ export function applyAppearance() {
   const SK = SKINS[L.skin];
   SK?.fonts.forEach(loadFont);
   const MIN = L.skin === 'minimal';
-  const sysDark = settings.autoDark !== false && matchMedia('(prefers-color-scheme: dark)').matches;
+  const sysDark = isDark();
   const chosen = PALETTES[settings.pal] || PALETTES.sky;
+  b.dataset.mode = settings.mode === 'glass' ? 'glass' : sysDark ? 'dark' : 'light';
   const pal = sysDark && settings.pal !== 'night' ? { ...PALETTES.night, accent: css(mix(hex2rgb(chosen.accent), WHITE, 0.25)), accent2: chosen.accent, accent3: css(mix(hex2rgb(chosen.accent), [15, 23, 38], 0.75)) } : chosen;
   const theme = MIN ? (curPal() === 'night' ? 'night' : 'cover') : SK ? SK.theme : effectiveTheme();
   api.paintTheme(theme);
@@ -185,12 +184,14 @@ export function initCustom(a) {
 
   // пресеты и палитры
   const prBox = $('#presets'), palBox = $('#palettes');
-  const pvOf = ([, lk, pk]) => { const P = PALETTES[pk || 'sky']; return lk.skin === 'minimal' ? [P.bg, P.ink, P.accent] : PV[lk.skin]; };
-  prBox.innerHTML = PRESETS.map((pr, i) => { const [bg, ink, ac] = pvOf(pr); return `<button class="preset" data-i="${i}"><span class="pv" style="background:${bg};color:${ink}"><i class="t1">Волна</i><i class="l1" style="background:${ink}"></i><i class="l2" style="background:${ink}"></i><i class="dot" style="background:${ac}"></i><i class="bar" style="background:${ink}"></i></span>${esc(pr[0])}</button>`; }).join('');
+  const mock = (mode) => `<span class="pv pv-${mode}"><i class="m-cv"></i><i class="m-l1"></i><i class="m-l2"></i><i class="m-btn"></i></span>`;
+  prBox.innerHTML = PRESETS.map(([n, c], i) => `<button class="preset" data-i="${i}">${mock(c.mode)}${esc(n)}</button>`).join('') + `<button class="preset" data-own="1"><span class="pv pv-own"><i class="m-plus">+</i></span>Свой стиль</button>`;
   palBox.innerHTML = Object.entries(PALETTES).filter(([k]) => PAL_SHOWN.includes(k)).map(([k, P]) => `<button class="palette" data-k="${k}" style="background:${P.bg};--a:${P.accent}" aria-label="${esc(P.name_ru)}"></button>`).join('');
   const syncPresets = () => {
     const L2 = look();
-    prBox.querySelectorAll('.preset').forEach((b) => { const [, lk, pk] = PRESETS[b.dataset.i]; b.classList.toggle('on', Object.keys(lk).every((k) => L2[k] === lk[k]) && (!pk || pk === (settings.pal || 'sky'))); });
+    const m = settings.mode || 'light';
+    prBox.querySelectorAll('.preset').forEach((b) => b.classList.toggle('on', b.dataset.own ? !!settings.ownStyle : !settings.ownStyle && PRESETS[b.dataset.i]?.[1].mode === m));
+    prBox.style.setProperty('--pa', (PALETTES[settings.pal] || PALETTES.sky).accent);
     const cp = curPal();
     palBox.querySelectorAll('.palette').forEach((b) => b.classList.toggle('on', b.dataset.k === (settings.pal || 'sky')));
     $('#pal-cur').textContent = (PALETTES[settings.pal] || PALETTES.sky).name_ru; $('#pal-name').textContent = '';
@@ -200,15 +201,41 @@ export function initCustom(a) {
   };
   prBox.addEventListener('click', (e) => {
     const b = e.target.closest('.preset'); if (!b) return;
-    const [name, lk, pk] = PRESETS[b.dataset.i];
-    settings.look = { ...look(), ...lk }; if (pk) settings.pal = pk;
-    if (settings.colors) delete settings.colors.minimal;
-    saveSettings(); applyAppearance(); syncPresets(); toast(`Стиль «${name}»`);
+    if (b.dataset.own) { openOwnStyle(); return; }
+    const [, c] = PRESETS[b.dataset.i];
+    settings.mode = c.mode; settings.ownStyle = false; if (settings.pal === 'night') settings.pal = 'sky';
+    settings.look = { ...look(), ...c.look, skin: 'minimal' }; settings.laneLayout = true;
+    saveSettings(); applyAppearance(); syncPresets();
   });
+  // «Свой стиль»: всё главное на одной шторке, меняется сразу
+  const openOwnStyle = () => {
+    const L0 = look();
+    const seg = (k, opts, cur) => `<div class="own-row"><span>${k[1]}</span><div class="seg own-seg" data-k="${k[0]}">${opts.map(([v, n]) => `<button data-v="${v}" class="${cur === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>`;
+    api.openSheet(`<div class="head"><b>Свой стиль</b></div><div class="own">
+      ${seg(['mode', 'Фон'], [['light', 'Светлый'], ['dark', 'Тёмный'], ['glass', 'Стекло']], settings.mode || 'light')}
+      <div class="own-row"><span>Цвет</span><div class="own-cols">${SWATCHES.map((c) => `<button class="sw-dot" data-c="${c}" style="background:${c}"></button>`).join('')}<label class="sw-dot sw-pick"><input type="color" id="own-col" value="${settings.colors?.minimal?.accent || (PALETTES[settings.pal] || PALETTES.sky).accent}"></label></div></div>
+      ${seg(['font', 'Заголовки'], [['pen', 'Перо'], ['strict', 'Строгие'], ['bold', 'Жирные']], L0.font)}
+      ${seg(['layout', 'Плеер'], [['full', 'Во весь экран'], ['big', 'Обложка'], ['vinyl', 'Винил']], L0.layout)}
+      ${seg(['corners', 'Углы'], [['soft', 'Мягкие'], ['round', 'Круглые'], ['sharp', 'Строгие']], L0.corners)}
+      <button class="btn wide" id="own-photo">Фото на фон</button></div>`);
+    const card = document.getElementById('sheet-card');
+    const setCol = (c) => { settings.colors = { ...(settings.colors || {}), minimal: { accent: c } }; };
+    card.addEventListener('click', (e) => {
+      const sb = e.target.closest('.own-seg button');
+      if (sb) {
+        const k = sb.parentElement.dataset.k, v = sb.dataset.v;
+        sb.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === sb));
+        if (k === 'mode') settings.mode = v; else { settings.look = { ...look(), [k]: v }; if (k === 'layout') settings.laneLayout = true; }
+      }
+      const dot = e.target.closest('.sw-dot[data-c]'); if (dot) setCol(dot.dataset.c);
+      if (e.target.id === 'own-photo') { document.getElementById('photo-in').click(); return; }
+      if (sb || dot) { settings.ownStyle = true; saveSettings(); applyAppearance(); syncPresets(); }
+    });
+    card.querySelector('#own-col').addEventListener('input', (e) => { setCol(e.target.value); settings.ownStyle = true; saveSettings(); applyAppearance(); syncPresets(); });
+  };
   palBox.addEventListener('click', (e) => {
     const b = e.target.closest('.palette'); if (!b) return;
     settings.pal = b.dataset.k; if (settings.colors) delete settings.colors.minimal;
-    if (b.dataset.k === 'night') settings.autoDark = false;
     saveSettings(); applyAppearance(); syncPresets(); syncColors();
   });
   api.onLookChange = syncPresets;

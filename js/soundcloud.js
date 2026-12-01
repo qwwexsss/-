@@ -34,6 +34,30 @@ export async function findArtist(name) {
   return found;
 }
 
+// Песня на SoundCloud: страница артиста + адрес трека по названию, проверяем через oEmbed
+const trackCache = LS.get('sctracks', {});
+const cleanT = (t) => String(t || '').replace(/\((feat|ft|prod)[^)]*\)|\[[^\]]*\]/gi, ' ').replace(/\b(feat|ft)\.?\s.*$/i, ' ').replace(/\s+/g, ' ').trim();
+export async function findTrack(artist, title) {
+  const key = nrm(artist) + '|' + nrm(title);
+  if (key in trackCache) return trackCache[key];
+  let found = null;
+  try {
+    const a = await findArtist(String(artist).split(/,|&| feat\.?| ft\.?| x /i)[0].trim());
+    if (a) {
+      const base = lat(cleanT(title)).replace(/&/g, 'and');
+      const slugs = [...new Set([base.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), lat(cleanT(title).replace(/\(.*?\)/g, '')).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')])].filter((x) => x.length >= 2).slice(0, 2);
+      for (const sl of slugs) {
+        const url = a.url + '/' + sl;
+        const o = await oembed(url).catch(() => null);
+        const want = nrm(lat(cleanT(title))), got = nrm(lat(o?.title || ''));
+        if (o && want && (got.includes(want.slice(0, 8)) || want.includes(got.slice(0, 8)))) { found = { url, title: o.title, cover: o.cover }; break; }
+      }
+    }
+  } catch { /* нет связи — не запоминаем */ return null; }
+  trackCache[key] = found; LS.set('sctracks', Object.fromEntries(Object.entries(trackCache).slice(-600)));
+  return found;
+}
+
 // ---- проигрыватель ----
 let apiP = null;
 function loadApi() {
