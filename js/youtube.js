@@ -6,7 +6,7 @@ import { isIOS } from './util.js';
 
 const API = 'https://www.googleapis.com/youtube/v3/search';
 const enc = encodeURIComponent;
-let cache = LS.get('ytmap3', {});
+let cache = LS.get('ytmap4', {});
 const bad = new Set(LS.get('ytbad', []));   // видео, которые не запустились — больше не пробуем
 
 const primary = (a) => String(a || '').split(/,|&| feat\.?| ft\.?| x /i)[0].trim();
@@ -33,7 +33,7 @@ export function markBad(id) { if (!id) return; bad.add(id); LS.set('ytbad', [...
 export function markGood(key, id) {
   if (!key || !id || !cache[key]) return;
   cache[key] = [id, ...cache[key].filter((x) => x !== id)];
-  LS.set('ytmap3', cache);
+  LS.set('ytmap4', cache);
 }
 export const trackKeyYT = (track) => low(primary(track.artist) + ' — ' + cleanTitle(track.title));
 
@@ -49,7 +49,18 @@ async function details(ids, key) {
   }
   return out;
 }
-const isSong = (d, lo = 50, hi = 720) => d && d.cat === '10' && !d.live && d.dur >= lo && d.dur <= hi;
+// Музыка с YouTube. Андеграунд часто залит не в «Музыку», а в «Развлечения» / «Люди и блоги» —
+// такие ролики берём, только если по названию это песня и совпадает с запросом. Игры, спорт, новости — никогда.
+const OKCAT = new Set(['10', '22', '24', '1', '2']);
+const nz = (x) => String(x || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, '');
+const musicish = (t, ch) => / - topic$/i.test(ch) || /official|audio|lyric|клип|prod|feat|ft\.|remix|ремикс|slowed|sped ?up|speed ?up|music|музык|трек|track|song|песн|\s[-–—|]\s|«|"/i.test(t);
+const isSong = (d, lo = 50, hi = 720, v = null, need = []) => {
+  if (!d || d.live || d.dur < lo || d.dur > hi || !OKCAT.has(d.cat)) return false;
+  if (d.cat === '10') return true;
+  const t = v?.snippet?.title || '', ch = v?.snippet?.channelTitle || '';
+  const hay = nz(t + ' ' + ch);
+  return musicish(t, ch) && need.filter((w) => w.length >= 3).every((w) => hay.includes(w));
+};
 export const yt = {
   hasKey: () => !!(settings.ytKey && settings.ytKey.trim()),
   async check(key) { await apiSearch('test', key, 1); return true; },
@@ -57,13 +68,14 @@ export const yt = {
   async search(q, n = 12) {
     if (!yt.hasKey()) return [];
     const key = settings.ytKey.trim();
-    const items = await apiSearch(q, key, Math.min(25, n * 2));
+    const items = await apiSearch(q, key, 25, false);
+    const need = String(q).split(/\s+/).map(nz).filter((w) => w.length >= 3).slice(0, 2);
     let info = {};
     try { info = await details(items.map((v) => v.id?.videoId).filter(Boolean), key); } catch { return []; }
     const durs = Object.fromEntries(Object.entries(info).map(([k, d]) => [k, d.dur]));
     const bad = /interview|интервью|reaction|реакция|обзор|review|разбор|tutorial|урок|подкаст|podcast|трейлер|trailer|фильм|movie|серия|episode|news|новости|karaoke|караоке|stream|стрим/i;
     const dec = (x) => String(x || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-    return items.filter((v) => v.id?.videoId && !bad.test(v.snippet?.title || '') && isSong(info[v.id.videoId])).slice(0, n).map((v) => {
+    return items.filter((v) => v.id?.videoId && !bad.test(v.snippet?.title || '') && isSong(info[v.id.videoId], 50, 720, v, need)).slice(0, n).map((v) => {
       const raw = dec(v.snippet.title), ch = dec(v.snippet.channelTitle).replace(/ - Topic$/, '');
       const m = raw.split(/\s[-–—]\s/);
       const artist = m.length >= 2 ? m[0].trim() : ch, title = (m.length >= 2 ? m.slice(1).join(' - ') : raw).replace(/\((official|lyric|lyrics|audio|video|клип|премьера)[^)]*\)|\[(official|lyric|lyrics|audio|video)[^\]]*\]/gi, '').trim();
@@ -76,12 +88,13 @@ export const yt = {
     if (cache[k]) { const ok = cache[k].filter((id) => !bad.has(id)); if (ok.length) return ok; }
     const artist = primary(track.artist), title = cleanTitle(track.title);
     const key = settings.ytKey.trim();
-    let items = await apiSearch(`${artist} ${title}`, key, 10);
+    let items = await apiSearch(`${artist} ${title}`, key, 10, false);
+    const need = [nz(title).slice(0, 24), nz(artist)].filter(Boolean);
     // только музыка подходящей длины (если длина песни известна — близкая к ней)
     let info = {};
     try { info = await details(items.map((v) => v.id?.videoId).filter(Boolean), key); } catch { return []; }
     const want = track.fullDuration || (track.preview ? 0 : track.duration) || 0;
-    items = items.filter((v) => { const d = info[v.id?.videoId]; return isSong(d, 40, 900) && (!want || Math.abs(d.dur - want) <= Math.max(25, want * 0.25)); });
+    items = items.filter((v) => { const d = info[v.id?.videoId]; return isSong(d, 40, 900, v, need.length >= 2 && d?.cat !== '10' ? [need[0]] : []) && (d.cat === '10' || nz((v.snippet?.title || '') + (v.snippet?.channelTitle || '')).includes(need[1] || '')) && (!want || Math.abs(d.dur - want) <= Math.max(20, want * 0.2)); });
     const wantLive = /live|концерт/i.test(title), wantRemix = /remix|ремикс/i.test(title);
     const scored = items.map((v, i) => {
       const t = low(v.snippet?.title), ch = low(v.snippet?.channelTitle);
@@ -103,7 +116,7 @@ export const yt = {
       cache[k] = ids;
       const keys = Object.keys(cache);
       if (keys.length > 600) for (const old of keys.slice(0, keys.length - 600)) delete cache[old];
-      LS.set('ytmap3', cache);
+      LS.set('ytmap4', cache);
     }
     return ids;
   },
