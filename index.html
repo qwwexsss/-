@@ -155,7 +155,10 @@
         <button class="nav-row" id="set-sleep"><svg class="ico"><use href="#i-moon"/></svg><span id="set-sleep-t">Таймер сна</span></button>
       </div>
 
-      <h3 class="cap">Стиль</h3>
+      <h3 class="cap">Атмосфера</h3>
+      <div class="vibes" id="vibes"></div>
+      <button class="btn wide" id="vibe-edit">Настроить атмосферу</button>
+      <h3 class="cap">Простые стили</h3>
       <div class="presets" id="presets"></div>
       <div id="pal-box"><h3 class="cap">Цвет · <em id="pal-cur"></em></h3>
       <div class="palettes" id="palettes"></div><p class="pal-name" id="pal-name"></p></div>
@@ -285,6 +288,7 @@
     <div class="panel" id="panel-eq">
       <header class="panel-head"><button class="ic" data-close aria-label="Закрыть"><svg class="ico"><use href="#i-down"/></svg></button><span class="cap">Звук</span><button class="ic txt" id="eq-reset">Сброс</button></header>
       <div class="eq-body">
+        <div class="snd-hero" id="snd-hero"><canvas id="snd-viz"></canvas><div><b id="snd-now">Обычный</b><small id="snd-now-h">как записано</small></div></div>
         <div class="snd-modes" id="snd-modes"></div>
         <label class="rng"><span>Громкость <em id="vol-v">100%</em></span><input type="range" id="vol" min="0" max="1" step="0.01" value="1"></label>
         <details class="adv"><summary>Эквалайзер</summary>

@@ -2,6 +2,7 @@
 // своё фото на фон, свои цвета, тёмная тема по телефону.
 import { settings, saveSettings, LS } from './store.js';
 import { $, esc, toast } from './util.js';
+import { VIBES, GRADIENTS, ACCENTS, EFFECTS, VibeFX } from './vibes.js';
 
 export const LOOK = [
   ['skin', 'Стиль', [['minimal', 'Минимал'], ['sona', 'Облака'], ['classic', 'Классика'], ['stage', 'Сцена'], ['vision', 'Стекло'], ['paper', 'Журнал'], ['mono', 'Моно'], ['brut', 'Брутализм'], ['clay', 'Пластилин'], ['retro', 'Ретро-пульт'], ['aurora', 'Аврора']]],
@@ -27,6 +28,9 @@ export const LOOK = [
 ];
 // «Минимал» по умолчанию: чистые линии в волне и у обложки
 const DEF = { ...Object.fromEntries(LOOK.map(([k, , o]) => [k, o[0][0]])), orb: 'lines', viz: 'none' };
+// один раз: атмосфера «Туман» по умолчанию
+import { VIBES as VB0 } from './vibes.js';
+if (!settings.vibeMig) { settings.vibeMig = true; settings.dzLook = true; settings.mode = 'vibe'; settings.vibe = { ...VB0[0], amount: 1, tilt: false }; settings.look = { ...(settings.look || {}), skin: 'minimal', font: VB0[0].font, layout: 'full' }; saveSettings(); }
 // один раз: тёмный вид в духе Deezer и LANE
 if (!settings.dzLook) {
   settings.dzLook = true; settings.mode = 'dark'; settings.pal = 'violet'; settings.ownStyle = false; settings.laneLayout = true;
@@ -93,7 +97,7 @@ const WHITE = [255, 255, 255];
 export const DEFAULT_COLORS = { sky: { accent: '#4a9ff0', bg: '#bad9f8' }, sun: { accent: '#ff8a3d', bg: '#ffd8b8' } };
 export const SWATCHES = ['#468FCA', '#C57036', '#5B9A69', '#8E7AC7', '#C16C7C', '#AA8052', '#6F8EA4', '#3E9C9A'];
 
-let api = null, mq = null;
+let api = null, mq = null, fx = null;
 
 export function effectiveTheme() {
   const dark = settings.autoDark !== false && matchMedia('(prefers-color-scheme: dark)').matches;
@@ -129,6 +133,25 @@ export function applyAppearance() {
       W.target.bg = sysDark ? [[15, 23, 38], [24, 34, 56]] : [mix(tn, WHITE, 0.45), mix(tn, WHITE, 0.85)];
     }
   }
+  // ── атмосфера: свой фон-градиент, стеклянные поверхности, живой эффект
+  const V0 = MIN && settings.mode === 'vibe' && settings.vibe;
+  b.dataset.vibe = V0 ? (V0.id || 'custom') : '';
+  b.dataset.vdark = V0 && V0.dark ? '1' : '';
+  if (V0) {
+    b.dataset.mode = 'vibe';
+    if (V0.dark) api.paintTheme('night'); else api.paintTheme('sky');
+    const a = hex2rgb(V0.a), dk = V0.dark;
+    const vv = {
+      '--bg': V0.g[1], '--ink': dk ? '#f5f5f7' : '#1b1a1f', '--ink-2': dk ? 'rgba(245,245,247,.68)' : 'rgba(27,26,31,.64)',
+      '--surface': dk ? 'rgba(255,255,255,.08)' : 'rgba(255,255,255,.45)', '--line': dk ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.08)',
+      '--accent': V0.a, '--accent-2': css(mix(a, dk ? [0, 0, 0] : WHITE, 0.3)), '--accent-3': `rgba(${a.join(',')},.22)`, '--tint': `rgba(${a.join(',')},.18)`,
+      '--on-accent': (a[0] * 0.3 + a[1] * 0.59 + a[2] * 0.11) > 150 ? '#111' : '#fff',
+      '--vbg': `linear-gradient(180deg, ${V0.g[0]} 0%, ${V0.g[1]} 55%, ${V0.g[2]} 100%)`,
+    };
+    for (const k in vv) b.style.setProperty(k, vv[k], 'important');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', V0.g[0]);
+    fx?.set({ fx: V0.fx, c: V0.c || V0.a, amount: V0.amount ?? 1 });
+  } else { b.style.removeProperty('--vbg'); fx?.set({ fx: 'none' }); }
   // свои цвета для «Неба» и «Апельсина»
   const cc = settings.colors?.[theme];
   if (!SK && cc && (theme === 'sky' || theme === 'sun')) {
@@ -180,6 +203,8 @@ export { resizeImage };
 // ---- блок настроек ----
 export function initCustom(a) {
   api = a;
+  fx = new VibeFX(); fx.level = () => api.level?.() || 0;
+  if (settings.vibe?.tilt) document.addEventListener('pointerdown', function once() { fx.enableTilt(); document.removeEventListener('pointerdown', once); });
   const box = $('#look-set');
   const L = look();
   const rowOf = ([k, label, opts]) => `<div class="look-row"><span class="cap">${esc(label)}</span><div class="chips wrap" data-k="${k}">${opts.map(([v, n]) => `<button class="chip ${L[k] === v ? 'on' : ''}" data-v="${v}">${esc(n)}</button>`).join('')}</div></div>`;
@@ -195,6 +220,59 @@ export function initCustom(a) {
     applyAppearance(); api.onLookChange?.();
   });
 
+  // ── атмосферы
+  const vbox = $('#vibes');
+  const vcard = (v, i) => `<button class="vibe ${settings.mode === 'vibe' && settings.vibe?.id === v.id ? 'on' : ''}" data-vi="${i}" style="--g0:${v.g[0]};--g1:${v.g[1]};--g2:${v.g[2]};--va:${v.a};--vc:${v.c};color:${v.dark ? '#fff' : '#1b1a1f'}"><i class="vfx vfx-${v.fx}"></i><b>${esc(v.name)}</b><small>${esc(v.sub)}</small></button>`;
+  const drawVibes = () => {
+    const own = settings.vibe && settings.vibe.id === 'custom' ? settings.vibe : null;
+    vbox.innerHTML = VIBES.map(vcard).join('') + (own ? vcard({ ...own, name: 'Своя', sub: 'твоя атмосфера' }, -1).replace('data-vi="-1"', 'data-vi="own"').replace('class="vibe ', `class="vibe ${settings.mode === 'vibe' ? 'on' : ''} `) : '');
+    $('#vibe-edit').textContent = settings.mode === 'vibe' ? 'Настроить атмосферу' : 'Создать свою атмосферу';
+  };
+  const applyVibe = (v) => {
+    settings.vibe = { ...v, amount: settings.vibe?.amount ?? 1, tilt: !!settings.vibe?.tilt }; settings.mode = 'vibe'; settings.ownStyle = false;
+    settings.look = { ...look(), skin: 'minimal', font: v.font || look().font };
+    saveSettings(); applyAppearance(); drawVibes(); syncPresets();
+  };
+  vbox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-vi]'); if (!b) return;
+    if (b.dataset.vi === 'own') { settings.mode = 'vibe'; saveSettings(); applyAppearance(); drawVibes(); syncPresets(); return; }
+    applyVibe(VIBES[+b.dataset.vi]);
+  });
+  // редактор: переливы фона, акцент, эффект, сила, шрифт, движение фона
+  const openVibeEditor = () => {
+    if (settings.mode !== 'vibe' || !settings.vibe) applyVibe(VIBES[0]);
+    const V = settings.vibe;
+    const seg = (k, opts, cur) => `<div class="own-row"><span>${k[1]}</span><div class="seg own-seg" data-k="${k[0]}">${opts.map(([v, n]) => `<button data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${n}</button>`).join('')}</div></div>`;
+    api.openSheet(`<div class="head"><b>Своя атмосфера</b></div><div class="own">
+      <div class="own-row"><span>Фон · переливы</span><div class="grads">${GRADIENTS.map((g, i) => `<button class="grad" data-gi="${i}" style="background:linear-gradient(160deg,${g[0]},${g[1]},${g[2]})"></button>`).join('')}</div></div>
+      <div class="own-row"><span>Акцент</span><div class="own-cols">${ACCENTS.map((c) => `<button class="sw-dot" data-ac="${c}" style="background:${c}"></button>`).join('')}<label class="sw-dot sw-pick"><input type="color" id="vb-col" value="${V.a}"></label></div></div>
+      <div class="own-row"><span>Эффект</span><div class="chips wrap fx-chips">${EFFECTS.map(([k, n]) => `<button class="chip ${V.fx === k ? 'on' : ''}" data-fx="${k}">${n}</button>`).join('')}</div></div>
+      <label class="rng"><span>Сила эффекта</span><input type="range" id="vb-amt" min="0.2" max="2" step="0.1" value="${V.amount ?? 1}"></label>
+      ${seg(['dark', 'Текст'], [['1', 'Светлый'], ['0', 'Тёмный']], V.dark ? '1' : '0')}
+      ${seg(['font', 'Заголовки'], [['pen', 'Перо'], ['strict', 'Строгие'], ['bold', 'Жирные']], look().font)}
+      ${seg(['layout', 'Плеер'], [['full', 'Во весь экран'], ['big', 'Обложка'], ['vinyl', 'Винил']], look().layout)}
+      <label class="row-set"><span>Фон двигается при наклоне<small>как обои на iPhone</small></span><span class="switch"><input type="checkbox" id="vb-tilt" ${V.tilt ? 'checked' : ''}><i></i></span></label></div>`);
+    const card = document.getElementById('sheet-card');
+    const upd = (patch) => { settings.vibe = { ...settings.vibe, ...patch, id: 'custom' }; settings.mode = 'vibe'; saveSettings(); applyAppearance(); drawVibes(); };
+    card.addEventListener('click', (e) => {
+      const g = e.target.closest('[data-gi]'); if (g) { const gr = GRADIENTS[+g.dataset.gi]; const lum = (h) => { const n = parseInt(h.slice(1), 16); return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11; }; upd({ g: gr, dark: lum(gr[1]) < 140 }); return; }
+      const ac = e.target.closest('[data-ac]'); if (ac) { upd({ a: ac.dataset.ac, c: ac.dataset.ac }); return; }
+      const f = e.target.closest('[data-fx]'); if (f) { card.querySelectorAll('[data-fx]').forEach((x) => x.classList.toggle('on', x === f)); upd({ fx: f.dataset.fx }); return; }
+      const sb = e.target.closest('.own-seg button'); if (sb) {
+        const k = sb.parentElement.dataset.k; sb.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === sb));
+        if (k === 'dark') upd({ dark: sb.dataset.v === '1' }); else { settings.look = { ...look(), [k]: sb.dataset.v }; if (k === 'layout') settings.laneLayout = true; saveSettings(); applyAppearance(); }
+      }
+    });
+    card.querySelector('#vb-col').addEventListener('input', (e) => upd({ a: e.target.value, c: e.target.value }));
+    card.querySelector('#vb-amt').addEventListener('input', (e) => upd({ amount: +e.target.value }));
+    card.querySelector('#vb-tilt').addEventListener('change', async (e) => {
+      if (e.target.checked) { const ok = await fx.enableTilt(); if (!ok) { e.target.checked = false; toast('iPhone не разрешил датчик наклона'); return; } }
+      upd({ tilt: e.target.checked });
+    });
+  };
+  $('#vibe-edit').addEventListener('click', openVibeEditor);
+  drawVibes();
+
   // пресеты и палитры
   const prBox = $('#presets'), palBox = $('#palettes');
   const mock = (mode) => `<span class="pv pv-${mode}"><i class="m-cv"></i><i class="m-l1"></i><i class="m-l2"></i><i class="m-btn"></i></span>`;
@@ -202,7 +280,7 @@ export function initCustom(a) {
   palBox.innerHTML = Object.entries(PALETTES).filter(([k]) => PAL_SHOWN.includes(k)).map(([k, P]) => `<button class="palette" data-k="${k}" style="background:${P.bg};--a:${P.accent}" aria-label="${esc(P.name_ru)}"></button>`).join('');
   const syncPresets = () => {
     const L2 = look();
-    const m = settings.mode === 'glass' ? 'glass' : isDark() ? 'dark' : 'light';
+    const m = settings.mode === 'vibe' ? 'vibe' : settings.mode === 'glass' ? 'glass' : isDark() ? 'dark' : 'light';
     prBox.querySelectorAll('.preset').forEach((b) => b.classList.toggle('on', b.dataset.own ? !!settings.ownStyle : !settings.ownStyle && PRESETS[b.dataset.i]?.[1].mode === m));
     prBox.style.setProperty('--pa', (PALETTES[settings.pal] || PALETTES.sky).accent);
     const cp = curPal();
@@ -216,7 +294,7 @@ export function initCustom(a) {
     const b = e.target.closest('.preset'); if (!b) return;
     if (b.dataset.own) { openOwnStyle(); return; }
     const [, c] = PRESETS[b.dataset.i];
-    settings.mode = c.mode; settings.ownStyle = false; if (settings.pal === 'night') settings.pal = 'sky';
+    settings.mode = c.mode; settings.ownStyle = false; if (settings.pal === 'night') settings.pal = 'sky'; setTimeout(() => document.querySelectorAll('#vibes .vibe').forEach((x) => x.classList.remove('on')), 0);
     settings.look = { ...look(), ...c.look, skin: 'minimal' }; settings.laneLayout = true;
     saveSettings(); applyAppearance(); syncPresets();
   });
