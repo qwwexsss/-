@@ -90,6 +90,7 @@ function openTrackSheet(t, ctx = {}, el = null) {
     <button class="act" data-do="share">${ic('upload')}Поделиться</button>
     ${t.artist && t.src !== 'local' ? `<button class="act" data-do="artist">${ic('lib')}Исполнитель: ${esc(String(t.artist).slice(0, 28))}</button>` : ''}
     <button class="act" data-do="awave">${ic('wave')}Волна по этому исполнителю</button>
+    <button class="act" data-do="remix">${ic('shuffle')}Ремиксы и версии</button>
     ${ctx.playlist ? `<button class="act danger" data-do="plrm">${ic('x')}Убрать из плейлиста</button>` : ''}
     ${!t.local && !t.preview && !off ? `<button class="act" data-do="offline">${ic('dl')}Сохранить для офлайна</button>` : ''}
     ${off ? `<button class="act danger" data-do="del">${ic('trash')}Удалить с устройства</button>` : ''}`, async (a) => {
@@ -98,6 +99,7 @@ function openTrackSheet(t, ctx = {}, el = null) {
     else if (a === 'pl') openAddToPlaylist(t, API);
     else if (a === 'share') shareTrack(t);
     else if (a === 'artist') goArtist(t.artist);
+    else if (a === 'remix') openRemixes(t);
     else if (a === 'awave') { startWave('artist:' + String(t.artist).split(/,|&| feat/i)[0].trim()); toast('Собираю волну по исполнителю…'); }
     else if (a === 'plrm') { PL.remove(ctx.playlist, t.id); if (el) { el._tracks = el._tracks.filter((x) => x.id !== t.id); renderTracks(el, el._tracks, ctx); } toast('Убрано из плейлиста'); }
     else if (a === 'offline') saveOffline(t);
@@ -158,9 +160,34 @@ function initSearch() {
   $('#quick').hidden = true;
   const typing = () => $('#screen-search').classList.toggle('typing', document.activeElement === q || !!q.value.trim());
   q.addEventListener('focus', typing); q.addEventListener('input', typing); q.addEventListener('blur', () => setTimeout(typing, 200));
-  renderSrcChips();
+  renderSrcChips(); renderTypeChips();
   q.addEventListener('input', debounce(runSearch, 420));
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { q.blur(); runSearch(); } });
+}
+// Что искать: всё, треки, ремиксы, исполнители, альбомы
+export const REMIX = /\b(remix|ремикс|rmx|edit|bootleg|flip|rework|vip|mashup|sped ?up|speed ?up|slowed|nightcore|phonk|version|mix)\b/i;
+const STYPES = [['all', 'Все'], ['tracks', 'Треки'], ['remix', 'Ремиксы'], ['artists', 'Исполнители'], ['albums', 'Альбомы']];
+let sType = 'all';
+function renderTypeChips() {
+  const box = $('#type-chips');
+  box.innerHTML = STYPES.map(([k, l]) => `<button class="chip ${k === sType ? 'on' : ''}" data-t="${k}">${l}</button>`).join('');
+  box.onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; sType = b.dataset.t; renderTypeChips(); if ($('#q').value.trim()) runSearch(); };
+}
+async function remixSearch(text) {
+  const [a, b, c] = await Promise.all([
+    smartSearch(text + ' remix', settings.searchScope || 'all').then((r) => r.items).catch(() => []),
+    audius.search(text + ' remix', { limit: 30 }).catch(() => []),
+    audius.search(text + ' sped up', { limit: 15 }).catch(() => []),
+  ]);
+  const seen = new Set(), out = [];
+  for (const t of [...b, ...c, ...a]) { if (!t || seen.has(t.id) || !REMIX.test(t.title)) continue; seen.add(t.id); out.push(t); }
+  const score = (t) => (t.preview ? 0 : 1) + Math.log10((t.plays || 0) + (t.rank || 0) / 50 + 1);
+  return out.sort((x, y) => score(y) - score(x)).slice(0, 40);
+}
+function openRemixes(t) {
+  const title = String(t.title).replace(/\(.*?\)|\[.*?\]/g, '').split(/\s[-–—]\s/).pop().trim();
+  showTab('search'); sType = 'remix'; renderTypeChips();
+  $('#q').value = title; $('#screen-search').classList.add('typing'); runSearch();
 }
 // «Где искать»: одна площадка или везде сразу
 function renderSrcChips() {
@@ -183,8 +210,10 @@ async function searchHome() {
     if (!trendCache || Date.now() - trendCache.t > 10 * 60000) trendCache = { t: Date.now(), items: await audius.trending({ limit: 20, time: 'week' }) };
     if ($('#q').value.trim()) return;
     const chart = trendCache.chart || (trendCache.chart = await deezer.chart(15).catch(() => []));
+    const remixes = trendCache.remixes || (trendCache.remixes = (await audius.search('remix', { limit: 40 }).catch(() => [])).filter((t) => REMIX.test(t.title)).sort((a, b) => (b.plays || 0) - (a.plays || 0)).slice(0, 8));
     if ($('#q').value.trim()) return;
-    out.innerHTML = (chart.length ? `<h3 class="cap sec-title" id="chart-h">Популярное сейчас</h3><div class="chips" id="genres">${GENRES.map(([id, n]) => `<button class="chip ${id === 0 ? 'on' : ''}" data-g="${id}">${n}</button>`).join('')}${QUICK.map(([l, v]) => `<button class="chip" data-q="${esc(v)}">${l}</button>`).join('')}</div><div id="chart-list"></div>` : '') + '<h3 class="cap sec-title">Полные треки</h3><div id="trend-list"></div>';
+    out.innerHTML = (chart.length ? `<h3 class="cap sec-title" id="chart-h">Популярное сейчас</h3><div class="chips" id="genres">${GENRES.map(([id, n]) => `<button class="chip ${id === 0 ? 'on' : ''}" data-g="${id}">${n}</button>`).join('')}${QUICK.map(([l, v]) => `<button class="chip" data-q="${esc(v)}">${l}</button>`).join('')}</div><div id="chart-list"></div>` : '') + (remixes.length ? '<h3 class="cap sec-title">Ремиксы <button class="text-link" id="rmx-more">Все</button></h3><div id="rmx-list"></div>' : '') + '<h3 class="cap sec-title">Полные треки</h3><div id="trend-list"></div>';
+    if (remixes.length) { renderTracks($('#rmx-list'), remixes); $('#rmx-more').onclick = () => { sType = 'remix'; renderTypeChips(); $('#q').value = 'remix'; $('#screen-search').classList.add('typing'); runSearch(); }; }
     if (chart.length) renderTracks($('#chart-list'), chart);
     $('#genres')?.addEventListener('click', async (e) => {
       const qb = e.target.closest('[data-q]'); if (qb) { $('#q').value = qb.dataset.q; runSearch(); return; }
@@ -206,6 +235,23 @@ async function runSearch() {
   out.innerHTML = skeleton(7);
   if (/^https?:\/\//i.test(text)) { const ok = await linkSearch(text, my); if (ok) return; }
   const scope = settings.searchScope || 'all';
+  if (sType === 'artists' || sType === 'albums') {
+    const list = await (sType === 'artists' ? deezer.searchArtists(text, 25) : deezer.searchAlbums(text, 25)).catch(() => []);
+    if (my !== seq) return;
+    if (!list.length) { out.innerHTML = '<div class="empty"><span class="pen">Ничего не нашлось</span></div>'; return; }
+    out.innerHTML = `<div class="ent-list">${list.map((x, i) => sType === 'artists'
+      ? `<button class="ent" data-i="${i}"><i class="round" style="background-image:url('${esc(x.picture_medium || '')}')"></i><span><b>${esc(x.name)}</b><small>Исполнитель${x.nb_fan ? ' · ' + Number(x.nb_fan).toLocaleString('ru-RU') : ''}</small></span>${ic('chev')}</button>`
+      : `<button class="ent" data-i="${i}"><i style="background-image:url('${esc(x.cover_medium || '')}')"></i><span><b>${esc(x.title)}</b><small>${({ album: 'Альбом', single: 'Сингл', ep: 'EP' }[x.record_type] || 'Альбом')} · ${esc(x.artist?.name || '')}</small></span>${ic('chev')}</button>`).join('')}</div>`;
+    out.querySelector('.ent-list').onclick = (e) => { const b = e.target.closest('.ent'); if (!b) return; const x = list[+b.dataset.i]; if (sType === 'artists') openArtist(x, API); else { $('#artist-view').hidden = false; openAlbum(x, x.artist || { name: '' }, API); } };
+    return;
+  }
+  if (sType === 'remix') {
+    const items = await remixSearch(text);
+    if (my !== seq) return;
+    if (!items.length) { out.innerHTML = '<div class="empty"><span class="pen">Ремиксов не нашлось</span></div>'; return; }
+    out.innerHTML = `<h3 class="cap sec-title">Ремиксы и версии</h3><div id="res-list"></div>`;
+    renderTracks($('#res-list'), items); return;
+  }
   const { items, errors, relaxed } = await smartSearch(text, scope);
   if (my !== seq) return;
   const names = { audius: 'Audius', itunes: 'Apple Music', deezer: 'Deezer', jamendo: 'Jamendo', local: 'Мои файлы' };
@@ -217,7 +263,7 @@ async function runSearch() {
     return;
   }
   bus.emit('searched', text);
-  bestArtist(text, my);
+  if (sType === 'all') bestArtist(text, my);
   sugSeq++; hideSuggest();
   out.innerHTML = `<div id="best"></div><h3 class="cap sec-title">${relaxed ? 'Похожее' : 'Песни'}${where}</h3><div id="res-list"></div>${failed ? `<p class="foot">Не ответили: ${esc(failed)}</p>` : ''}${platformsHTML(text)}`;
   renderTracks($('#res-list'), items);
@@ -233,6 +279,19 @@ let libTab = null;
 async function loadLocal() {
   try { const l = await files.list(); localMap = new Map(l.map((t) => [t.id, t])); } catch { /* нет IndexedDB */ }
 }
+// «Микс»: песни исполнителя и похожих — как дейли-миксы
+async function playMix(name) {
+  toast('Собираю микс…');
+  try {
+    const a = await deezer.artistByName(name); if (!a) throw 0;
+    const rel = (await deezer.related(a.id, 8).catch(() => [])).slice(0, 6);
+    const lists = await Promise.all([deezer.top(a.id, 8), ...rel.map((r) => deezer.top(r.id, 3).catch(() => []))]);
+    const mix = []; const L = lists.map((l) => l.slice());
+    while (L.some((l) => l.length)) for (const l of L) if (l.length) mix.push(l.shift());
+    if (!mix.length) throw 0;
+    playList(mix, 0);
+  } catch { toast('Не получилось собрать микс'); }
+}
 const LIB_CATS = [['playlists', 'Плейлисты', 'lib'], ['likes', 'Избранное', 'heart'], ['news', 'Новинки', 'wave'], ['files', 'Файлы', 'upload'], ['offline', 'Скачанное', 'dl'], ['history', 'История', 'queue'], ['stats', 'Итоги', 'gauge']];
 async function renderLibrary() {
   const out = $('#lib-out'), act = $('#lib-actions');
@@ -243,8 +302,10 @@ async function renderLibrary() {
   if (!libTab) {
     await loadLocal();
     const n = { playlists: PL.list.length, likes: lib.likes.length, history: lib.history.length, files: [...localMap.values()].filter((t) => t.local).length, offline: [...localMap.values()].filter((t) => !t.local).length };
-    out.innerHTML = `<div class="lib-cats">${LIB_CATS.filter(([k]) => !(k === 'offline' || k === 'history') || n[k]).map(([k, l, i]) => `<button data-k="${k}">${ic(i)}<span>${l}</span>${n[k] ? `<em>${n[k]}</em>` : ''}${ic('chev')}</button>`).join('')}</div>`;
-    out.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; if (b.dataset.k === 'stats') { renderStats($('#stats-view'), API); return; } libTab = b.dataset.k; renderLibrary(); $('#screen-library').scrollTop = 0; };
+    const top = taste().topNames.slice(0, 3);
+    const mixes = top.length ? `<h3 class="cap sec-title">Миксы для тебя</h3><div class="mixes">${top.map((n, i) => `<button class="mix" data-mix="${esc(n)}"><i class="mx${i}"><b>${esc(n)}</b></i><span>Микс ${i + 1}</span><small>${esc(n)} и похожие</small></button>`).join('')}</div>` : '';
+    out.innerHTML = mixes + `<div class="lib-cats">${LIB_CATS.filter(([k]) => !(k === 'offline' || k === 'history') || n[k]).map(([k, l, i]) => `<button data-k="${k}">${ic(i)}<span>${l}</span>${n[k] ? `<em>${n[k]}</em>` : ''}${ic('chev')}</button>`).join('')}</div>`;
+    out.onclick = (e) => { const mx = e.target.closest('[data-mix]'); if (mx) { playMix(mx.dataset.mix); return; } const b = e.target.closest('[data-k]'); if (!b) return; if (b.dataset.k === 'stats') { renderStats($('#stats-view'), API); return; } libTab = b.dataset.k; renderLibrary(); $('#screen-library').scrollTop = 0; };
     return;
   }
   const name = LIB_CATS.find(([k]) => k === libTab)?.[1] || '';
@@ -411,6 +472,9 @@ async function onTrack(t) {
   if (P.current?.id !== t.id) return;
   V.wallpaper.setCoverPalette(pal, document.body.dataset.theme === 'cover');
   $('#player').style.setProperty('--glow', `rgba(${pal[0].join(',')},.5)`);
+  const dk = (c, k) => c.map((v) => Math.round(v * k));
+  $('#player').style.setProperty('--pc', `rgb(${dk(pal[0], 0.42).join(',')})`);
+  $('#player').style.setProperty('--pc2', `rgb(${dk(pal[1] || pal[0], 0.22).join(',')})`);
   if (document.body.dataset.theme === 'cover' && document.body.dataset.skin !== 'minimal') applyCoverAccent(pal);
   lastTrackId = t.id;
 }
@@ -754,7 +818,7 @@ export async function initUI(visuals) {
 // ═════════════════════════ Новое: волна-карточка, поиск+, звук, переходы ═════════════════════════
 let lookCache = {};
 const API = {
-  ic, openSheet, renderTracks, playList, hydrate, startWave, toast, refreshColors, paintTheme, showTab,
+  ic, openSheet, deezer, taste, renderTracks, playList, hydrate, startWave, toast, refreshColors, paintTheme, showTab,
   current: () => (P.current ? hydrate(P.current) : null),
   libHome: () => { libTab = null; renderLibrary(); },
   get V() { return V; },
@@ -1028,9 +1092,12 @@ function openImportSheet() {
 }
 function initPlanFeatures() {
   engine.setSC(new SCBackend('sc-host'));
+  const syncModes = () => $$('#pl-modes button').forEach((b) => b.classList.toggle('on', b.dataset.m === (['speedup', 'slowed'].includes(settings.soundMode) ? settings.soundMode : 'normal')));
+  $('#pl-modes').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; applySound(b.dataset.m); syncModes(); $$('#snd-modes .snd').forEach((x) => x.classList.toggle('on', x.dataset.m === b.dataset.m)); syncEq(); });
+  $('#snd-modes').addEventListener('click', () => setTimeout(syncModes, 0));
+  syncModes();
   if ((settings.look?.skin || 'minimal') === 'minimal') {
     const qb = $('#pl-queue-btn'); qb.classList.add('tool'); qb.classList.remove('ic'); $('.tools').insertBefore(qb, $('#t-more'));
-    $('#q-hd').append($('#c-shuffle'), $('#c-repeat'));
   }
   $('#search-out').addEventListener('click', (e) => {
     const b = e.target.closest('.plat-open'); if (!b) return;
@@ -1056,11 +1123,11 @@ function initPlanFeatures() {
       ${!t.local && !t.preview ? `<button class="act" data-do="off">${ic('dl')}${files.has(t.id) ? 'Скачано' : 'Скачать'}</button>` : ''}
       <button class="act" data-do="pl">${ic('plus')}В плейлист</button>
       <button class="act" data-do="share">${ic('upload')}Поделиться</button>
-      ${t.src !== 'local' ? `<button class="act" data-do="artist">${ic('lib')}К исполнителю</button>` : ''}
+      ${t.src !== 'local' ? `<button class="act" data-do="artist">${ic('lib')}К исполнителю</button><button class="act" data-do="remix">${ic('shuffle')}Ремиксы и версии</button>` : ''}
       <button class="act" data-do="edit">${ic('edit')}Изменить экран плеера</button>`, (a) => {
       if (a === 'dis') dislike(); else if (a === 'sleep') $('#t-sleep').click(); else if (a === 'full') $('#t-full').click(); else if (a === 'off') $('#t-off').click();
       else if (a === 'pl') openAddToPlaylist(t, API); else if (a === 'share') shareTrack(t);
-      else if (a === 'artist') { closePlayer(); goArtist(t.artist); } else if (a === 'edit') $('#ed-btn-player').click();
+      else if (a === 'artist') { closePlayer(); goArtist(t.artist); } else if (a === 'remix') { closePlayer(); openRemixes(t); } else if (a === 'edit') $('#ed-btn-player').click();
     });
   });
 }

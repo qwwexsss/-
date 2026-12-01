@@ -1123,7 +1123,8 @@ body[data-skin="minimal"] .seek .track, body[data-skin="minimal"] .seek .fill, b
 body[data-skin="minimal"] .seek .fill { background: color-mix(in srgb, var(--ink) 70%, transparent); }
 body[data-skin="minimal"] .seek .knob { opacity: 0; transition: opacity .2s; }
 body[data-skin="minimal"] .seek.drag .knob { opacity: 1; }
-body[data-skin="minimal"] .ctrls { justify-content: center; gap: 44px; }
+body[data-skin="minimal"] .ctrls { justify-content: space-between; }
+body[data-skin="minimal"] #c-shuffle, body[data-skin="minimal"] #c-repeat { color: var(--ink-2); }
 body[data-skin="minimal"] .play { background: none; color: var(--ink); box-shadow: none; }
 body[data-skin="minimal"] .play .ico { width: 44px; height: 44px; }
 body[data-skin="minimal"] .ctrls .ic.big .ico { width: 34px; height: 34px; }
@@ -1225,3 +1226,71 @@ body[data-skin="minimal"] .palettes { grid-template-columns: repeat(6, 1fr); }
 body[data-skin="minimal"] .row-set small { font-size: 13px; }
 body[data-skin="minimal"] input:focus-visible { outline: none; }
 body[data-skin="minimal"] .q-body:not(.editing) .rm { opacity: .35; }
+
+/* ═════════ Плеер «во весь экран» (в духе LANE): обложка сверху, цвет обложки снизу ═════════ */
+.pl-modes { display: none; }
+body[data-layout="full"] #player { --ink: #fff; --ink-2: rgba(255, 255, 255, .68); --ink-3: rgba(255, 255, 255, .32); --hair: rgba(255, 255, 255, .14); color: #fff;
+  background: linear-gradient(180deg, var(--pc, #1c2230) 0%, var(--pc2, #0e1118) 100%) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+body[data-layout="full"].pl-open #wallpaper { opacity: 0; }
+body[data-layout="full"] #player .pl-head { position: relative; z-index: 3; }
+body[data-layout="full"] #player .pl-head .ic { color: #fff; filter: drop-shadow(0 1px 6px rgba(0, 0, 0, .35)); }
+body[data-layout="full"] #player .pl-ctx span:last-child { color: rgba(255, 255, 255, .85); text-shadow: 0 1px 8px rgba(0, 0, 0, .35); }
+body[data-layout="full"] .pl-modes { display: flex; justify-content: center; gap: 26px; position: relative; z-index: 3; margin: 2px 0 0; }
+body[data-layout="full"] .pl-modes button { font: 500 14px var(--font-ui); color: rgba(255, 255, 255, .62); padding: 6px 0; border-bottom: 2px solid transparent; text-shadow: 0 1px 8px rgba(0, 0, 0, .35); transition: color .2s, border-color .2s; }
+body[data-layout="full"] .pl-modes button.on { color: #fff; border-bottom-color: #fff; }
+body[data-layout="full"] .pl-stage { --cv: 100%; position: relative; margin: calc(-1 * (var(--sat) + 100px)) -24px 0; height: min(62dvh, 560px); flex: 0 0 auto; display: block; min-height: 0; }
+body[data-layout="full"] .cover { width: 100%; height: 100%; border-radius: 0; box-shadow: none !important; transform: none !important;
+  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 100%); mask-image: linear-gradient(180deg, #000 55%, transparent 100%); }
+body[data-layout="full"] .cover::after { content: ''; position: absolute; inset: 0 0 auto; height: 160px; background: linear-gradient(180deg, rgba(0, 0, 0, .35), transparent); pointer-events: none; }
+body[data-layout="full"] #wavebars { display: none; }
+body[data-layout="full"] .pl-info { margin-top: -64px; position: relative; z-index: 2; }
+body[data-layout="full"] .titles h2 { font: 700 26px/1.15 var(--font-ui) !important; font-style: normal !important; letter-spacing: -.01em; color: #fff; }
+body[data-layout="full"] .titles p { font-size: 16px; color: rgba(255, 255, 255, .7); }
+body[data-layout="full"] #pl-like { color: #fff; } body[data-layout="full"] #pl-like.on { color: #ff5c7a; }
+body[data-layout="full"] .lyric-peek { display: none !important; }
+body[data-layout="full"] .seek { margin-top: 16px; }
+body[data-layout="full"] .seek .track { background: rgba(255, 255, 255, .22) !important; height: 3px !important; margin-top: -1.5px !important; }
+body[data-layout="full"] .seek .fill { background: #fff !important; height: 3px !important; margin-top: -1.5px !important; }
+body[data-layout="full"] .seek .buf { height: 3px !important; margin-top: -1.5px !important; }
+body[data-layout="full"] .seek .knob { opacity: 1 !important; width: 12px; height: 12px; margin: -6px 0 0 -6px; background: #fff; box-shadow: none; }
+body[data-layout="full"] .times { color: rgba(255, 255, 255, .6); }
+body[data-layout="full"] .ctrls { justify-content: space-between !important; gap: 0 !important; margin: 18px 0 10px; }
+body[data-layout="full"] .ctrls .ic { color: #fff; }
+body[data-layout="full"] .play { width: 112px !important; height: 56px !important; border-radius: 16px !important; background: #fff !important; color: #111 !important; box-shadow: none !important; }
+body[data-layout="full"] .play .ico { width: 28px !important; height: 28px !important; }
+body[data-layout="full"] .tools .tool { color: rgba(255, 255, 255, .85); }
+body[data-layout="full"] .yt-help { position: relative; z-index: 2; }
+/* в полном режиме «перемешать» и «повтор» остаются у кнопок, как в LANE */
+body[data-layout="full"] #q-hd #c-shuffle, body[data-layout="full"] #q-hd #c-repeat { display: none; }
+
+/* ═════════ Поиск: фильтры, исполнители, альбомы ═════════ */
+#screen-search:not(.typing) #type-chips { display: none; }
+#type-chips { padding-bottom: 6px; }
+.ent-list { display: flex; flex-direction: column; }
+.ent { display: flex; align-items: center; gap: 14px; padding: 8px 0; text-align: left; color: var(--ink); width: 100%; }
+.ent + .ent { box-shadow: inset 0 .5px 0 var(--hair, var(--line)); }
+.ent i { width: 56px; height: 56px; border-radius: 8px; flex: none; background: var(--surface, var(--glass)) center/cover; }
+.ent i.round { border-radius: 50%; }
+.ent span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ent b { font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ent small { color: var(--ink-2); font-size: 13px; }
+.ent .ico { width: 16px; height: 16px; color: var(--ink-3); }
+.sec-title .text-link { float: right; font-weight: 500; font-size: 15px; padding: 0; }
+
+/* ═════════ Моё: миксы для тебя ═════════ */
+.mixes { display: flex; gap: 12px; overflow-x: auto; margin: 0 -24px 18px; padding: 0 24px 4px; scrollbar-width: none; }
+.mixes::-webkit-scrollbar { display: none; }
+.mix { flex: none; width: 148px; display: flex; flex-direction: column; gap: 3px; text-align: left; color: var(--ink); }
+.mix i { height: 148px; border-radius: 14px; display: flex; align-items: flex-end; padding: 12px; font-style: normal; color: #fff; margin-bottom: 6px; }
+.mix i b { font: 700 18px/1.1 var(--font-ui); text-shadow: 0 1px 8px rgba(0, 0, 0, .25); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mix .mx0 { background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 80%, #fff), var(--accent)); }
+.mix .mx1 { background: linear-gradient(145deg, #e9a77d, #c57036); }
+.mix .mx2 { background: linear-gradient(145deg, #a99de0, #6f8ea4); }
+.mix span { font-weight: 600; font-size: 15px; } .mix small { color: var(--ink-2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ═════════ Плейлист: рекомендуемые ═════════ */
+.rec-box { margin-top: 18px; }
+.rec-box .sub { margin: -4px 0 8px; font-size: 13px; }
+.row.rec .cv { background-size: cover; background-position: center; }
+.row.rec .add { color: var(--ink-2); }
+.row.rec .add .ico { width: 22px; height: 22px; }

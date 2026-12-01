@@ -7,7 +7,7 @@ export const LOOK = [
   ['skin', 'Стиль', [['minimal', 'Минимал'], ['sona', 'Облака'], ['classic', 'Классика'], ['stage', 'Сцена'], ['vision', 'Стекло'], ['paper', 'Журнал'], ['mono', 'Моно'], ['brut', 'Брутализм'], ['clay', 'Пластилин'], ['retro', 'Ретро-пульт'], ['aurora', 'Аврора']]],
   ['font', 'Шрифт', [['pen', 'Перо'], ['hand', 'Рукописный'], ['strict', 'Строгий'], ['bold', 'Жирный']]],
   ['orb', '«Моя волна»', [['blob', 'Капля'], ['sphere', 'Шар'], ['lines', 'Линии'], ['particles', 'Частицы']]],
-  ['layout', 'Плеер', [['big', 'Большая обложка'], ['side', 'Обложка + волна'], ['vinyl', 'Винил']]],
+  ['layout', 'Плеер', [['full', 'Во весь экран'], ['big', 'Большая обложка'], ['side', 'Обложка + волна'], ['vinyl', 'Винил']]],
   ['shape', 'Обложка', [['rounded', 'Скруглённая'], ['square', 'Квадрат'], ['circle', 'Круг']]],
   ['viz', 'Волна у обложки', [['lines', 'Линии'], ['bars', 'Столбики'], ['ring', 'Свечение'], ['none', 'Без волны']]],
   ['seek', 'Полоса песни', [['line', 'Тонкая линия'], ['dashed', 'Пунктир'], ['wave', 'Волна'], ['thick', 'Толстая']]],
@@ -32,6 +32,7 @@ export const look = () => {
   if (L.tabs === 'capsule') L.tabs = 'labels';
   if (L.mini === 'bar') L.mini = 'capsule';
   if (!settings.legacySkins && L.skin !== 'minimal') L.skin = 'minimal';
+  if (!settings.laneLayout && L.layout === 'big') L.layout = 'full';
   return L;
 };
 // группы в «Оформлении»
@@ -56,8 +57,8 @@ export const curPal = () => {
 };
 // Пресеты: стиль + палитра + вид в один тап
 export const PRESETS = [
-  ['Небо', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'big' }, 'sky'],
-  ['Абрикос', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'big' }, 'apricot'],
+  ['Небо', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'full' }, 'sky'],
+  ['Абрикос', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'full' }, 'apricot'],
   ['Шалфей', { skin: 'minimal', orb: 'lines', viz: 'none', layout: 'big' }, 'sage'],
   ['Пластинка', { skin: 'minimal', orb: 'particles', viz: 'none', layout: 'vinyl' }, 'lavender'],
 ];
@@ -177,7 +178,7 @@ export function initCustom(a) {
   box.addEventListener('click', (e) => {
     const b = e.target.closest('.chip'); if (!b) return;
     const k = b.parentElement.dataset.k;
-    settings.look = { ...look(), [k]: b.dataset.v }; saveSettings();
+    settings.look = { ...look(), [k]: b.dataset.v }; if (k === 'layout') settings.laneLayout = true; saveSettings();
     b.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b));
     applyAppearance(); api.onLookChange?.();
   });

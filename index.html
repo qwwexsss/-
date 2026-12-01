@@ -92,6 +92,7 @@
       <h1 class="pen">Поиск</h1>
       <div class="search-wrap"><label class="search"><svg class="ico"><use href="#i-search"/></svg><input id="q" type="search" inputmode="search" enterkeyhint="search" placeholder="Трек, исполнитель, ремикс…" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="ic sm" id="q-mic" type="button" aria-label="Голосовой поиск" hidden><svg class="ico"><use href="#i-mic"/></svg></button></label>
       <div class="suggest" id="suggest" hidden></div></div>
+      <div class="chips" id="type-chips"></div>
       <div class="chips" id="src-chips"></div>
       <div class="chips quick" id="quick"></div>
       <div id="qhist"></div>
@@ -209,6 +210,7 @@
         <div class="hd-r"><button class="ic" id="ed-btn-player" aria-label="Изменить"><svg class="ico"><use href="#i-edit"/></svg></button><button class="ic" id="pl-queue-btn" aria-label="Очередь"><svg class="ico"><use href="#i-queue"/></svg></button></div>
       </header>
 
+      <div class="pl-modes" id="pl-modes"><button data-m="normal">Обычный</button><button data-m="speedup">Speed up</button><button data-m="slowed">Slowed</button></div>
       <div class="pl-stage" id="pl-stage">
         <div class="cover" id="cover"><img id="cover-img" alt="" draggable="false"><span id="cover-ph" class="ph"></span><div id="sc-wrap"><div id="sc-host"></div></div><div id="yt-wrap"><div id="yt-host"></div><div id="yt-tap" hidden><span>Нажми ▶ на видео</span><small>один раз — дальше песни пойдут сами</small></div></div></div>
         <canvas id="wavebars" aria-hidden="true"></canvas>
