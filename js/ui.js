@@ -346,7 +346,7 @@ async function renderHome(force) {
   if (homeCache && !force && Date.now() - homeCache < 10 * 60000) return;
   homeCache = Date.now();
   const [remix, chart, rel, fresh, artists] = await Promise.all([
-    (ru ? Promise.all([...top.map((n) => deezer.search(n + ' remix', { limit: 10 }).catch(() => [])), deezer.search('ремикс рэп', { limit: 15 }).catch(() => [])]).then((x) => { const seen = new Set(); return x.flat().filter((t) => (REMIX.test(t.title) || /ремикс/i.test(t.title)) && !seen.has(t.id) && seen.add(t.id)).slice(0, 14); })
+    (ru ? Promise.all([...top.map((n) => deezer.search(n + ' remix', { limit: 10 }).catch(() => [])), deezer.search('ремикс рэп', { limit: 15 }).catch(() => [])]).then((x) => { const seen = new Set(); return x.flat().filter((t) => { const k = (t.artist + '|' + t.title).toLowerCase(); return (REMIX.test(t.title) || /ремикс/i.test(t.title)) && !seen.has(k) && seen.add(k); }).slice(0, 14); })
       : audius.search('remix', { limit: 40 }).then((l) => l.filter((t) => REMIX.test(t.title)).sort((a, b) => (b.plays || 0) - (a.plays || 0)).slice(0, 12))).catch(() => []),
     (ru && top.length ? buildBatch('my', {}) : deezer.chart(20)).catch(() => []),
     deezer.releases(14).catch(() => []),
