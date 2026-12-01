@@ -18,6 +18,16 @@ export async function oembed(url) {
 
 // Страница артиста на SoundCloud: пробуем варианты адреса и проверяем, что имя совпадает
 const userCache = LS.get('scusers', {});
+// все подходящие страницы (официальная часто не первая: cupsize / cupsizemusic / cup-size …)
+const allCache = {};
+export async function findArtists(name) {
+  const key = nrm(name);
+  if (allCache[key]) return allCache[key];
+  const b = lat(name).replace(/&/g, 'and'), j = b.replace(/[^a-z0-9]+/g, ''), d = b.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const slugs = [...new Set([j, d, b.replace(/[^a-z0-9]+/g, '_'), j + 'music', j + 'official', d + '-music', j + 'band', 'its' + j, 'the' + j])].filter((s) => s.length >= 2);
+  const res = await Promise.all(slugs.map(async (s) => { try { const o = await oembed('https://soundcloud.com/' + s); return o && (nrm(o.title) === key || nrm(o.title) === nrm(lat(name)) || nrm(lat(o.title)) === nrm(lat(name))) ? { url: 'https://soundcloud.com/' + s, name: o.title, cover: o.cover } : null; } catch { return null; } }));
+  return (allCache[key] = res.filter(Boolean));
+}
 export async function findArtist(name) {
   const key = nrm(name);
   if (key in userCache) return userCache[key];
@@ -69,6 +79,55 @@ function loadApi() {
     document.head.appendChild(s);
   });
   return apiP;
+}
+
+// Все треки страницы на SoundCloud — через скрытый официальный виджет (getSounds)
+const listCache = new Map();
+export async function pageTracks(url, max = 40) {
+  if (listCache.has(url) && Date.now() - listCache.get(url).at < 30 * 60000) return listCache.get(url).list;
+  const SC = await loadApi();
+  return new Promise((res) => {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;left:-9999px;top:0;width:300px;height:300px;opacity:0;pointer-events:none';
+    f.src = `https://w.soundcloud.com/player/?url=${enc(url)}&auto_play=false&visual=false&show_comments=false&hide_related=true`;
+    document.body.appendChild(f);
+    const w = SC.Widget(f);
+    let finished = false;
+    const finish = (sounds) => {
+      if (finished) return; finished = true; clearTimeout(to); f.remove();
+      const list = (sounds || []).filter((x) => x && x.permalink_url && x.title && x.streamable !== false).slice(0, max).map((x) => ({
+        id: 'sc:' + x.permalink_url, src: 'soundcloud', sc: x.permalink_url, title: x.title, artist: x.user?.username || '',
+        cover: (x.artwork_url || x.user?.avatar_url || '').replace('-large', '-t500x500') || null, duration: Math.round((x.duration || x.full_duration || 0) / 1000), plays: x.playback_count || 0, preview: false,
+      }));
+      listCache.set(url, { at: Date.now(), list }); res(list);
+    };
+    const to = setTimeout(() => { try { w.getSounds(finish); } catch { finish([]); } setTimeout(() => finish([]), 1500); }, 9000);
+    w.bind(SC.Widget.Events.READY, () => {
+      // список догружается порциями — опрашиваем, пока число треков не перестанет расти
+      let last = -1, same = 0, n = 0;
+      const poll = () => { try { w.getSounds((a) => { const c = (a || []).filter((x) => x && x.title).length; n++; if (c === last && c > 0) same++; else same = 0; last = c; if (same >= 2 || c >= max || n > 12) finish(a); else setTimeout(poll, 700); }); } catch { finish([]); } };
+      setTimeout(poll, 600);
+    });
+  });
+}
+// Поиск на SoundCloud: страница исполнителя по запросу → его треки
+export async function searchSC(q, max = 30) {
+  const words = String(q).trim().split(/\s+/);
+  // сначала весь запрос как имя, потом первые 1–2 слова (запрос «Артист песня»)
+  const tries = [...new Set([q, words.slice(0, 2).join(' '), words[0]])].filter((x) => x && x.length >= 2).slice(0, 3);
+  for (const name of tries) {
+    const pages = (await findArtists(name).catch(() => [])).slice(0, 3);
+    if (!pages.length) continue;
+    // берём страницу, где больше треков — обычно это официальная
+    const lists = await Promise.all(pages.map((a) => pageTracks(a.url + '/tracks', max).catch(() => [])));
+    const list = lists.sort((x, y) => y.length - x.length)[0] || [];
+    if (!list.length) continue;
+    const rest = words.slice(name.split(/\s+/).length).map((w) => nrm(lat(w))).filter(Boolean);
+    if (!rest.length) return list;
+    const hit = list.filter((t) => rest.every((w) => nrm(lat(t.title)).includes(w)));
+    return hit.length ? [...hit, ...list.filter((t) => !hit.includes(t))] : list;
+  }
+  return [];
 }
 
 export class SCBackend {

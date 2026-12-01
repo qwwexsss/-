@@ -71,7 +71,8 @@ export const itunes = {
   async search(q, { limit = 20 } = {}) {
     const u = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&country=${storeCountry()}&limit=${limit}`;
     let j;
-    try { j = await getJSON(u); } catch { await new Promise((r) => setTimeout(r, 900)); j = await getJSON(u); } // Apple иногда отвечает 403 — один повтор
+    // в Safari на iPhone обычный запрос к Apple часто режется — сначала JSONP, потом обычный
+    try { j = await jsonp(u, 8000); } catch { try { j = await getJSON(u); } catch { await new Promise((r) => setTimeout(r, 900)); j = await jsonp(u, 8000); } }
     return (j.results || []).filter((r) => r.previewUrl).map((r) => ({
       id: 'itunes:' + r.trackId, src: 'itunes', title: r.trackName, artist: r.artistName, album: r.collectionName,
       cover: (r.artworkUrl100 || '').replace('100x100bb', '600x600bb') || null,

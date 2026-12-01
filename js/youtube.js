@@ -13,8 +13,9 @@ const primary = (a) => String(a || '').split(/,|&| feat\.?| ft\.?| x /i)[0].trim
 const cleanTitle = (t) => String(t || '').replace(/\((feat|ft)[^)]*\)/gi, '').replace(/\s+/g, ' ').trim();
 const low = (s) => String(s || '').toLowerCase();
 
-async function apiSearch(q, key, max = 6) {
-  const r = await fetch(`${API}?part=snippet&type=video&videoEmbeddable=true&videoSyndicated=true&maxResults=${max}&q=${enc(q)}&key=${enc(key)}`);
+async function apiSearch(q, key, max = 6, music = true) {
+  // videoCategoryId=10 — только раздел «Музыка», без роликов про что угодно
+  const r = await fetch(`${API}?part=snippet&type=video&videoEmbeddable=true&videoSyndicated=true${music ? '&videoCategoryId=10' : ''}&maxResults=${max}&q=${enc(q)}&key=${enc(key)}`);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const reason = j.error?.errors?.[0]?.reason || '';
@@ -42,13 +43,23 @@ export const yt = {
   // Поиск песен на YouTube (там есть почти всё: ремиксы, андеграунд, то, что лежит на SoundCloud и в Яндексе)
   async search(q, n = 12) {
     if (!yt.hasKey()) return [];
-    const items = await apiSearch(q, settings.ytKey.trim(), n);
+    const key = settings.ytKey.trim();
+    const items = await apiSearch(q, key, Math.min(25, n * 2));
+    // длительность: убираем часовые сборники, интервью и короткие ролики
+    const durs = {};
+    try {
+      const ids = items.map((v) => v.id?.videoId).filter(Boolean).join(',');
+      const r = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${ids}&key=${enc(key)}`);
+      const j = await r.json();
+      for (const v of j.items || []) { const m = String(v.contentDetails?.duration || '').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); if (m) durs[v.id] = (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0); }
+    } catch { /* без длительности */ }
+    const bad = /interview|интервью|reaction|реакция|обзор|review|разбор|tutorial|урок|подкаст|podcast|трейлер|trailer|фильм|movie|серия|episode|news|новости|karaoke|караоке|stream|стрим/i;
     const dec = (x) => String(x || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-    return items.filter((v) => v.id?.videoId).map((v) => {
+    return items.filter((v) => v.id?.videoId && !bad.test(v.snippet?.title || '') && (!durs[v.id.videoId] || (durs[v.id.videoId] >= 50 && durs[v.id.videoId] <= 720))).slice(0, n).map((v) => {
       const raw = dec(v.snippet.title), ch = dec(v.snippet.channelTitle).replace(/ - Topic$/, '');
       const m = raw.split(/\s[-–—]\s/);
       const artist = m.length >= 2 ? m[0].trim() : ch, title = (m.length >= 2 ? m.slice(1).join(' - ') : raw).replace(/\((official|lyric|lyrics|audio|video|клип|премьера)[^)]*\)|\[(official|lyric|lyrics|audio|video)[^\]]*\]/gi, '').trim();
-      return { id: 'yt:' + v.id.videoId, src: 'youtube', ytIds: [v.id.videoId], title, artist, cover: v.snippet.thumbnails?.high?.url || v.snippet.thumbnails?.medium?.url, duration: 0, plays: 0 };
+      return { id: 'yt:' + v.id.videoId, src: 'youtube', ytIds: [v.id.videoId], title, artist, cover: v.snippet.thumbnails?.high?.url || v.snippet.thumbnails?.medium?.url, duration: durs[v.id.videoId] || 0, plays: 0, topic: / - Topic$/.test(v.snippet.channelTitle || '') };
     });
   },
   // Песня → список подходящих видео (лучшее первым; если первое не встраивается — пробуем следующее)
@@ -56,7 +67,8 @@ export const yt = {
     const k = trackKeyYT(track);
     if (cache[k]) { const ok = cache[k].filter((id) => !bad.has(id)); if (ok.length) return ok; }
     const artist = primary(track.artist), title = cleanTitle(track.title);
-    const items = await apiSearch(`${artist} ${title}`, settings.ytKey.trim(), 8);
+    let items = await apiSearch(`${artist} ${title}`, settings.ytKey.trim(), 8);
+    if (!items.length) items = await apiSearch(`${artist} ${title}`, settings.ytKey.trim(), 8, false);
     const wantLive = /live|концерт/i.test(title), wantRemix = /remix|ремикс/i.test(title);
     const scored = items.map((v, i) => {
       const t = low(v.snippet?.title), ch = low(v.snippet?.channelTitle);

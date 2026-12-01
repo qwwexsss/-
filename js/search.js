@@ -5,7 +5,7 @@ import { files } from './files.js';
 import { settings } from './store.js';
 import { kidsOK } from './features.js';
 import { yt } from './youtube.js';
-import { findTrack as scFind } from './soundcloud.js';
+import { findTrack as scFind, searchSC } from './soundcloud.js';
 
 const SOURCES = {
   audius: (q, n) => audius.search(q, { limit: n }),
@@ -15,10 +15,10 @@ const SOURCES = {
   jamendo: (q, n) => (settings.jamendoKey ? jamendo.search(q, { limit: n }) : Promise.resolve([])),
   youtube: (q, n) => yt.search(q, Math.min(n, 12)),
   // SoundCloud: берём песни из каталога и проверяем, есть ли они на SoundCloud — такие играют целиком
-  soundcloud: async (q) => {
-    const dz = await deezer.search(q, { limit: 12 });
-    const res = await Promise.all(dz.slice(0, 10).map(async (t) => { const sc = await scFind(t.artist, t.title).catch(() => null); return sc ? { ...t, id: 'sc:' + sc.url, src: 'soundcloud', sc: sc.url, preview: false, duration: t.fullDuration || 0, cover: t.cover || sc.cover } : null; }));
-    return res.filter(Boolean);
+  soundcloud: async (q, n, deep) => {
+    const [own, dz] = await Promise.all([searchSC(q, 30).catch(() => []), deep ? deezer.search(q, { limit: 10 }).catch(() => []) : Promise.resolve([])]);
+    const res = deep ? await Promise.all(dz.slice(0, 8).map(async (t) => { const sc = await scFind(t.artist, t.title).catch(() => null); return sc ? { ...t, id: 'sc:' + sc.url, src: 'soundcloud', sc: sc.url, preview: false, duration: t.fullDuration || 0, cover: t.cover || sc.cover } : null; })) : [];
+    return [...own, ...res.filter(Boolean)];
   },
 };
 export const SCOPES = [['all', 'Везде'], ['youtube', 'YouTube'], ['soundcloud', 'SoundCloud'], ['deezer', 'Deezer'], ['itunes', 'Apple Music'], ['audius', 'Audius'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
@@ -80,14 +80,15 @@ function relevance(t, qws) {
   for (const w of qws) s += Math.max(wordMatch(w, t.title) * 0.9, wordMatch(w, t.artist) * 1.3, wordMatch(w, t.album) * 0.5);
   if (t.src === 'audius' && !qws.some((w) => wordMatch(w, t.artist)) && qws.some((w) => wordMatch(w, t.title))) s -= 0.8;
   if (!t.preview) s += 0.3;
-  if (t.src === 'youtube') s += 0.4; // целиком и почти всё есть
+  if (t.src === 'youtube') s += t.topic ? 0.5 : 0.2; // целиком; официальный звук выше
+  if (t.src === 'soundcloud') s += 0.45; // целиком, официальный плеер
   return s;
 }
 
 async function run(scope, q, n, noYT) {
   const ids = scope === 'all' ? Object.keys(SOURCES).filter((k) => settings.sources[k] || (k === 'youtube' && yt.hasKey())) : [scope];
-  const use = noYT ? ids.filter((k) => k !== 'youtube') : ids;
-  const res = await Promise.allSettled(use.map((k) => SOURCES[k](q, n)));
+  const use = noYT ? ids.filter((k) => k !== 'youtube' && k !== 'soundcloud') : ids;
+  const res = await Promise.allSettled(use.map((k) => SOURCES[k](q, n, scope === k)));
   ids.length = 0; ids.push(...use);
   const items = [], errors = [];
   res.forEach((r, i) => { if (r.status === 'fulfilled') items.push(...r.value); else errors.push(ids[i]); });
@@ -113,6 +114,8 @@ export async function smartSearch(q, scope = 'all') {
   }
 
   // убрать дубли (один трек с разных площадок) и отсортировать по похожести
+  // полные версии вперёд — тогда 30-секундный дубль той же песни отбрасывается
+  pool = pool.filter(Boolean).sort((a, b) => (a.preview ? 1 : 0) - (b.preview ? 1 : 0));
   const seen = new Set(), seenKey = new Set(), out = [];
   pool.forEach((t, i) => {
     if (!t || seen.has(t.id)) return;
