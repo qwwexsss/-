@@ -753,8 +753,15 @@ function syncEq(light) {
   if (!light) ['#pre', '#vol', '#rate'].forEach((id) => $(id)._sync?.());
   $('#eq-note').textContent = P.full === 'yt' ? 'Эта песня играет через YouTube — эквалайзер на неё не действует.' : settings.fx === false ? 'Эквалайзер выключен в настройках («Ещё» → Звук).' : engine.graph ? 'Эквалайзер и анализатор звука активны.' : 'Эквалайзер включится, как только начнётся воспроизведение.';
 }
-function drawEqSpec() {
-  const cv = $('#eq-spec'), r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+// режим звука — на виду: плашка в плеере и большая карточка в панели «Звук»
+function syncSoundUI() {
+  const m = SOUND_MODES.find((x) => x.id === settings.soundMode) || SOUND_MODES[0];
+  const n = $('#snd-now'); if (n) { n.textContent = m.name; $('#snd-now-h').textContent = m.hint; $('#snd-hero').style.setProperty('--s0', m.col[0]); $('#snd-hero').style.setProperty('--s1', m.col[1]); }
+  const c = $('#snd-chip'); if (c) { c.querySelector('span').textContent = m.name; c.classList.toggle('on', m.id !== 'normal'); c.style.setProperty('--s0', m.col[0]); }
+}
+function drawEqSpec(sel = '#eq-spec') {
+  const cv = $(sel); if (!cv) return; const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  if (!r.width) return;
   if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
   const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, r.width, r.height);
   const n = 64, w = r.width / n, col = getComputedStyle(document.body).getPropertyValue('--accent-2').trim() || '#8cc4ff';
@@ -897,7 +904,7 @@ export function frame(now, dt) {
   }
   syncLyrics();
   if ($('#panel-eq').classList.contains('open')) {
-    drawEqSpec();
+    drawEqSpec(); drawEqSpec('#snd-viz');
     $('#eq-pulse').style.setProperty('--bp', 1 + engine.beat * 0.7);
     $('#eq-bpm').textContent = engine.bpm ? Math.round(engine.bpm) : '—';
   }
@@ -950,7 +957,7 @@ export async function initUI(visuals) {
 // ═════════════════════════ Новое: волна-карточка, поиск+, звук, переходы ═════════════════════════
 let lookCache = {};
 const API = {
-  ic, openSheet, deezer, taste, renderTracks, playList, hydrate, startWave, toast, refreshColors, paintTheme, showTab,
+  ic, openSheet, deezer, taste, level: () => Math.min(1, (engine.levels?.bass || 0) * 1.4), renderTracks, playList, hydrate, startWave, toast, refreshColors, paintTheme, showTab,
   current: () => (P.current ? hydrate(P.current) : null),
   libHome: () => { libTab = null; renderLibrary(); },
   get V() { return V; },
@@ -1054,12 +1061,13 @@ function initVoice() {
 // ---- простой звук ----
 function buildSound() {
   const box = $('#snd-modes');
-  box.innerHTML = SOUND_MODES.map((m) => `<button class="snd ${settings.soundMode === m.id ? 'on' : ''}" data-m="${m.id}"><b>${m.name}</b><small>${m.hint}</small><svg class="ico chk"><use href="#i-check"/></svg></button>`).join('');
+  box.innerHTML = SOUND_MODES.map((m) => `<button class="snd ${settings.soundMode === m.id ? 'on' : ''}" data-m="${m.id}" style="--s0:${m.col[0]};--s1:${m.col[1]}"><b>${m.name}</b><small>${m.hint}</small><svg class="ico chk"><use href="#i-check"/></svg></button>`).join('');
+  syncSoundUI();
   box.addEventListener('click', (e) => {
     const b = e.target.closest('.snd'); if (!b) return;
     const m = applySound(b.dataset.m);
     $$('.snd', box).forEach((x) => x.classList.toggle('on', x === b));
-    syncEq(); if (P.full === 'yt' && m.id !== 'normal') toast('На песни с YouTube не действует');
+    syncEq(); syncSoundUI(); if ((P.full === 'yt' || P.full === 'sc') && m.id !== 'normal') toast('На песни из YouTube и SoundCloud звук не меняется — их играют их плееры');
   });
   bus.on('audio:graph', () => applySound(settings.soundMode || 'normal', false));
 }
@@ -1263,6 +1271,9 @@ function initPlatforms() {
 }
 function initPlanFeatures() {
   engine.setSC(new SCBackend('sc-host'));
+  $('.pl-info .titles').insertAdjacentHTML('beforeend', `<button class="snd-chip" id="snd-chip">${ic('eq')}<span>Обычный</span></button>`);
+  $('#snd-chip').addEventListener('click', (e) => { e.stopPropagation(); openPanel('eq'); });
+  syncSoundUI();
   initPlatforms();
   const syncModes = () => $$('#pl-modes button').forEach((b) => b.classList.toggle('on', b.dataset.m === (['speedup', 'slowed'].includes(settings.soundMode) ? settings.soundMode : 'normal')));
   $('#pl-modes').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; applySound(b.dataset.m); syncModes(); $$('#snd-modes .snd').forEach((x) => x.classList.toggle('on', x.dataset.m === b.dataset.m)); syncEq(); });
