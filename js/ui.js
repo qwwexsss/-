@@ -57,8 +57,16 @@ function renderTracks(el, tracks, ctx = {}) {
   markCurrent();
   if (!el._bound) {
     el._bound = true;
+    // долгое нажатие на песню — меню (как на iPhone), «…» в Минимале скрыто
+    let hold = null, held = false;
+    const menuFor = (row) => { const i = +row.dataset.i; held = true; try { navigator.vibrate?.(8); } catch { /* */ } openTrackSheet(el._tracks[i], el._ctx, el); };
+    el.addEventListener('pointerdown', (e) => { const row = e.target.closest('.row'); held = false; if (!row) return; clearTimeout(hold); hold = setTimeout(() => menuFor(row), 480); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => el.addEventListener(ev, () => clearTimeout(hold)));
+    el.addEventListener('pointermove', (e) => { if (Math.abs(e.movementY) + Math.abs(e.movementX) > 4) clearTimeout(hold); });
+    el.addEventListener('contextmenu', (e) => { const row = e.target.closest('.row'); if (!row) return; e.preventDefault(); if (!held) menuFor(row); });
     el.addEventListener('click', (e) => {
       const row = e.target.closest('.row'); if (!row) return;
+      if (held) { held = false; return; }
       const list = el._tracks, i = +row.dataset.i;
       if (e.target.closest('[data-act="more"]')) { openTrackSheet(list[i], el._ctx, el); return; }
       playList(list.map(hydrate), i);
@@ -254,7 +262,7 @@ async function runSearch() {
   }
   const { items, errors, relaxed } = await smartSearch(text, scope);
   if (my !== seq) return;
-  const names = { audius: 'Audius', itunes: 'Apple Music', deezer: 'Deezer', jamendo: 'Jamendo', local: 'Мои файлы' };
+  const names = { audius: 'Audius', itunes: 'Apple Music', deezer: 'Deezer', jamendo: 'Jamendo', local: 'Мои файлы', youtube: 'YouTube', soundcloud: 'SoundCloud' };
   const failed = errors.map((e) => names[e] || e).join(', ');
   const where = scope === 'all' ? '' : ' на ' + (names[scope] || scope);
   if (!items.length) {

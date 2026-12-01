@@ -1,4 +1,5 @@
 // Контроллер: очередь, перемешивание, повтор, «Моя волна», таймер сна, медиа-сессия (экран блокировки).
+import { findTrack as findSCTrack } from './soundcloud.js';
 import { bus, LS, lib, settings, slim } from './store.js';
 import { engine } from './audio.js';
 import { files } from './files.js';
@@ -83,6 +84,16 @@ async function loadAndPlay(track, autoplay = true) {
       if (my === token) bus.emit('state'); persist(); return;
     }
     diag(track, 'Audius (полная)', false, 'не нашлась');
+  }
+  // → ищем ту же песню на SoundCloud и играем там целиком (официальный плеер SoundCloud)
+  if (track.preview && settings.fullYT !== false && settings.scFull !== false) {
+    const sc = await findSCTrack(track.artist, track.title).catch(() => null);
+    if (my !== token) return;
+    if (sc) {
+      P.full = 'sc'; bus.emit('track', track);
+      try { await engine.loadSC(sc.url, autoplay); if (my !== token) return; P.loaded = true; if (autoplay) lib.pushHistory(track); else P.loading = false; diag(track, 'SoundCloud (полная)', true, sc.title); bus.emit('yt:loaded', autoplay); if (my === token) bus.emit('state'); persist(); return; }
+      catch (e) { P.full = null; diag(track, 'SoundCloud (полная)', false, e.message); }
+    } else diag(track, 'SoundCloud (полная)', false, 'не нашлась');
   }
   // популярная песня (превью 30 с) → пробуем найти её целиком на YouTube
   if (track.preview && yt.hasKey() && settings.fullYT !== false) {

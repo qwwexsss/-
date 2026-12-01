@@ -5,6 +5,7 @@ import { files } from './files.js';
 import { settings } from './store.js';
 import { kidsOK } from './features.js';
 import { yt } from './youtube.js';
+import { findTrack as scFind } from './soundcloud.js';
 
 const SOURCES = {
   audius: (q, n) => audius.search(q, { limit: n }),
@@ -13,8 +14,14 @@ const SOURCES = {
   local: (q) => files.search(q),
   jamendo: (q, n) => (settings.jamendoKey ? jamendo.search(q, { limit: n }) : Promise.resolve([])),
   youtube: (q, n) => yt.search(q, Math.min(n, 12)),
+  // SoundCloud: берём песни из каталога и проверяем, есть ли они на SoundCloud — такие играют целиком
+  soundcloud: async (q) => {
+    const dz = await deezer.search(q, { limit: 12 });
+    const res = await Promise.all(dz.slice(0, 10).map(async (t) => { const sc = await scFind(t.artist, t.title).catch(() => null); return sc ? { ...t, id: 'sc:' + sc.url, src: 'soundcloud', sc: sc.url, preview: false, duration: t.fullDuration || 0, cover: t.cover || sc.cover } : null; }));
+    return res.filter(Boolean);
+  },
 };
-export const SCOPES = [['all', 'Везде'], ['youtube', 'YouTube'], ['deezer', 'Deezer'], ['itunes', 'Apple Music'], ['audius', 'Audius'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
+export const SCOPES = [['all', 'Везде'], ['youtube', 'YouTube'], ['soundcloud', 'SoundCloud'], ['deezer', 'Deezer'], ['itunes', 'Apple Music'], ['audius', 'Audius'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
 
 // ---- транслитерация ----
 const C2L = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };

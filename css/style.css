@@ -1324,3 +1324,47 @@ body[data-skin="minimal"] #screen-wave .moods { margin-bottom: 4px; }
 .c5 b { font-weight: 500; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c5 small { color: var(--ink-2); font-size: 13px; }
 #home-feed { margin-top: 6px; }
+
+/* ═════════ Стили: Светлый / Тёмный / Стекло / Свой ═════════ */
+/* шрифт заголовков в Минимале */
+body[data-skin="minimal"][data-font="strict"] .pen { font-family: var(--font-ui); font-style: normal; font-weight: 700; letter-spacing: -.02em; }
+body[data-skin="minimal"][data-font="bold"] .pen { font-family: 'Unbounded', var(--font-ui); font-style: normal; font-weight: 600; letter-spacing: -.02em; }
+body[data-skin="minimal"][data-font="bold"] .screen > h1.pen, body[data-skin="minimal"][data-font="bold"] .hero .big { font-size: 34px; }
+body[data-skin="minimal"][data-corners="round"] :is(.card, .grp, .lib-cats, .nav-row, .wave-card, .snd-modes) { border-radius: 22px; }
+body[data-skin="minimal"][data-corners="sharp"] :is(.card, .grp, .lib-cats, .nav-row, .wave-card, .snd-modes, .tcard i, .mix i) { border-radius: 6px; }
+/* Стекло: размытая обложка за всем приложением, поверхности — матовое стекло */
+body[data-skin="minimal"][data-mode="glass"] #wallpaper { opacity: 1 !important; filter: blur(2px) saturate(1.5) brightness(1.05); }
+body[data-skin="minimal"][data-mode="glass"] { --surface: color-mix(in srgb, var(--bg) 52%, transparent); }
+body[data-skin="minimal"][data-mode="glass"] :is(.card, .grp, .lib-cats, .nav-row, .wave-card, .snd-modes, .seg, .search, .lib-pp .btn, .pls-head .pl-btns .btn) {
+  background: var(--surface) !important; -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .45); }
+body[data-skin="minimal"][data-mode="glass"] .tcard i, body[data-skin="minimal"][data-mode="glass"] .c5 i { box-shadow: 0 6px 18px -8px rgb(0 0 0 / .3); }
+/* превью стилей */
+.preset .pv { position: relative; overflow: hidden; display: block; }
+.pv i { position: absolute; display: block; font-style: normal; }
+.pv .m-cv { left: 12%; right: 12%; top: 12%; height: 46%; border-radius: 6px; background: linear-gradient(135deg, var(--pa, #468fca), color-mix(in srgb, var(--pa, #468fca) 40%, #fff)); }
+.pv .m-l1 { left: 12%; width: 56%; top: 64%; height: 5px; border-radius: 3px; background: currentColor; opacity: .8; }
+.pv .m-l2 { left: 12%; width: 36%; top: 72%; height: 4px; border-radius: 3px; background: currentColor; opacity: .35; }
+.pv .m-btn { left: 50%; top: 81%; width: 34%; height: 10%; margin-left: -17%; border-radius: 6px; background: var(--pa, #468fca); }
+.pv-light { background: #fbfdff; color: #151f28; }
+.pv-dark { background: linear-gradient(180deg, #1c2a3d, #0f1726); color: #ebf1f7; }
+.pv-dark .m-btn { background: #fff; }
+.pv-glass { background: radial-gradient(circle at 25% 25%, color-mix(in srgb, var(--pa, #468fca) 70%, #fff), transparent 60%), radial-gradient(circle at 80% 75%, #f2b8c6, transparent 55%), linear-gradient(160deg, #cfe3f7, #f3dfe8); color: #151f28; }
+.pv-glass .m-cv { background: rgb(255 255 255 / .55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .8); }
+.pv-own { background: repeating-linear-gradient(135deg, var(--surface, #f0f5fa) 0 8px, transparent 8px 16px); box-shadow: inset 0 0 0 1px var(--hair, rgba(0,0,0,.1)) !important; }
+.pv-own .m-plus { inset: 0; display: grid; place-items: center; font-size: 30px; font-weight: 300; color: var(--ink-2); }
+body[data-skin="minimal"] .preset { width: 92px; }
+body[data-skin="minimal"] .preset .pv { height: 132px; border-radius: 14px; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .1); }
+body[data-skin="minimal"] .preset.on .pv { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+/* «Свой стиль» */
+.own { display: flex; flex-direction: column; gap: 14px; padding: 6px 12px 12px; }
+.own-row { display: flex; flex-direction: column; gap: 8px; }
+.own-row > span { font-size: 13px; color: var(--ink-2); font-weight: 500; }
+.own-seg { display: flex; margin: 0; }
+.own-cols { display: flex; gap: 10px; flex-wrap: wrap; }
+.own .sw-dot { width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); }
+.own .sw-pick { position: relative; overflow: hidden; background: conic-gradient(#f66, #fc6, #6c6, #6cf, #96f, #f6c, #f66); }
+.own .sw-pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
+/* без постоянных значков: «…» у песен — долгим нажатием; списки без иконок слева */
+body[data-skin="minimal"] .row [data-act="more"] { display: none; }
+body[data-skin="minimal"] .lib-cats .ico:first-child, body[data-skin="minimal"] .nav-row > .ico { display: none; }
+body[data-skin="minimal"] .row { -webkit-touch-callout: none; }
