@@ -132,10 +132,8 @@ function initWave() {
 function renderTaste() {
   const el = $('#taste'); if (!el) return;
   const ts = taste();
-  if (!ts.plays && !ts.likes) {
-    el.innerHTML = '<b>Волна учится на тебе</b><small>дослушал — больше похожего, пропустил — меньше</small>';
-    return;
-  }
+  el.hidden = !ts.plays && !ts.likes;
+  if (el.hidden) return;
   const top = ts.topNames.slice(0, 4);
   el.innerHTML = `<b>Твой вкус</b><span>${top.length ? esc(top.join(' · ')) : 'пока собираю данные'}</span><small>${ts.plays} ${plural(ts.plays, 'прослушивание', 'прослушивания', 'прослушиваний')}${ts.likes ? ` · ${ts.likes} в избранном` : ''}</small>`;
 }
@@ -146,7 +144,7 @@ function updateWaveState() {
   btn.innerHTML = ic(on ? 'pause' : 'play');
   if (P.loading && P.wave) st.textContent = 'Собираю волну…';
   else if (P.wave && P.current) { st.textContent = `${moodLabel(P.wave.mood)} · ${P.current.title}`; }
-  else st.textContent = 'Нажми на волну — музыка подберётся сама';
+  else st.textContent = '';
   selMood = P.wave?.mood || selMood;
   $$('#moods .mood').forEach((b) => b.classList.toggle('on', b.dataset.m === selMood));
   renderWaveCard();
@@ -157,8 +155,9 @@ const QUICK = [['Ремиксы', 'remix'], ['Андеграунд', 'undergroun
 let trendCache = null, seq = 0;
 function initSearch() {
   const q = $('#q');
-  $('#quick').innerHTML = QUICK.map(([l, v]) => `<button class="chip" data-q="${esc(v)}">${l}</button>`).join('');
-  $('#quick').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; q.value = b.dataset.q; runSearch(); });
+  $('#quick').hidden = true;
+  const typing = () => $('#screen-search').classList.toggle('typing', document.activeElement === q || !!q.value.trim());
+  q.addEventListener('focus', typing); q.addEventListener('input', typing); q.addEventListener('blur', () => setTimeout(typing, 200));
   renderSrcChips();
   q.addEventListener('input', debounce(runSearch, 420));
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { q.blur(); runSearch(); } });
@@ -185,9 +184,10 @@ async function searchHome() {
     if ($('#q').value.trim()) return;
     const chart = trendCache.chart || (trendCache.chart = await deezer.chart(15).catch(() => []));
     if ($('#q').value.trim()) return;
-    out.innerHTML = (chart.length ? `<h3 class="cap sec-title" id="chart-h">Популярное сейчас</h3><div class="chips" id="genres">${GENRES.map(([id, n]) => `<button class="chip ${id === 0 ? 'on' : ''}" data-g="${id}">${n}</button>`).join('')}</div><div id="chart-list"></div>` : '') + '<h3 class="cap sec-title">Полные треки независимых артистов</h3><div id="trend-list"></div>';
+    out.innerHTML = (chart.length ? `<h3 class="cap sec-title" id="chart-h">Популярное сейчас</h3><div class="chips" id="genres">${GENRES.map(([id, n]) => `<button class="chip ${id === 0 ? 'on' : ''}" data-g="${id}">${n}</button>`).join('')}${QUICK.map(([l, v]) => `<button class="chip" data-q="${esc(v)}">${l}</button>`).join('')}</div><div id="chart-list"></div>` : '') + '<h3 class="cap sec-title">Полные треки</h3><div id="trend-list"></div>';
     if (chart.length) renderTracks($('#chart-list'), chart);
     $('#genres')?.addEventListener('click', async (e) => {
+      const qb = e.target.closest('[data-q]'); if (qb) { $('#q').value = qb.dataset.q; runSearch(); return; }
       const b = e.target.closest('[data-g]'); if (!b) return;
       $$('#genres .chip').forEach((c) => c.classList.toggle('on', c === b));
       $('#chart-h').textContent = b.dataset.g === '0' ? 'Популярное сейчас' : 'Чарт: ' + b.textContent;
@@ -195,8 +195,8 @@ async function searchHome() {
       const list = await genreChart(+b.dataset.g).catch(() => []);
       renderTracks($('#chart-list'), list);
     });
-    renderTracks($('#trend-list'), trendCache.items.slice(0, 12));
-  } catch { out.innerHTML = '<div class="empty"><span class="pen">Нет связи</span>Проверь интернет — поиск и «Моя волна» берут музыку из сети. Свои файлы и офлайн-треки играют и так.</div>'; trendCache = null; }
+    renderTracks($('#trend-list'), trendCache.items.slice(0, 6));
+  } catch { out.innerHTML = '<div class="empty"><span class="pen">Нет подключения</span>Свои файлы и скачанное играют и без сети.</div>'; trendCache = null; }
 }
 async function runSearch() {
   const text = $('#q').value.trim(), out = $('#search-out');
@@ -212,32 +212,44 @@ async function runSearch() {
   const failed = errors.map((e) => names[e] || e).join(', ');
   const where = scope === 'all' ? '' : ' на ' + (names[scope] || scope);
   if (!items.length) {
-    out.innerHTML = `<div class="empty"><span class="pen">${failed && errors.length && scope !== 'all' ? 'Нет связи с ' + failed : 'Ничего не нашлось' + where}</span>${failed ? `Не ответили: ${failed}. Проверь интернет и нажми «Повторить».<br>` : ''}${scope !== 'all' ? 'Попробуй искать «Везде». ' : ''}Можно ввести только название песни или только исполнителя.<br><br><button class="btn" id="retry">Повторить</button></div>${platformsHTML(text)}`;
-    $('#retry').onclick = runSearch;
+    out.innerHTML = `<div class="empty"><span class="pen">${failed && errors.length && scope !== 'all' ? 'Нет связи с ' + failed : 'Ничего не нашлось' + where}</span>${scope !== 'all' ? 'Попробуйте искать везде.' : 'Попробуйте только название или только исполнителя.'}${failed ? '<br><br><button class="btn" id="retry">Повторить</button>' : ''}</div>${platformsHTML(text)}`;
+    if ($('#retry')) $('#retry').onclick = runSearch;
     return;
   }
   bus.emit('searched', text);
   bestArtist(text, my);
   sugSeq++; hideSuggest();
-  out.innerHTML = `<div id="best"></div><h3 class="cap sec-title">${relaxed ? 'Точного совпадения нет — вот самое похожее' : 'Найдено: ' + items.length}${where}${failed ? ' · не ответили: ' + failed : ''}</h3><div id="res-list"></div>${platformsHTML(text)}`;
+  out.innerHTML = `<div id="best"></div><h3 class="cap sec-title">${relaxed ? 'Похожее' : 'Песни'}${where}</h3><div id="res-list"></div>${failed ? `<p class="foot">Не ответили: ${esc(failed)}</p>` : ''}${platformsHTML(text)}`;
   renderTracks($('#res-list'), items);
 }
 
 function platformsHTML(q) {
+  if ((settings.look?.skin || 'minimal') === 'minimal') return `<button class="nav-row plat-open" data-q="${esc(q)}">${ic('upload')}<span>Открыть в другом приложении</span></button>`;
   return `<h3 class="cap sec-title">Нет нужного? Открыть запрос в приложении</h3><div class="plat">${PLATFORMS.map(([n, f]) => `<a class="chip" href="${esc(f(q))}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div><p class="foot plat-note">Эти сервисы не дают слушать свою музыку в чужих плеерах, поэтому они открываются в своём приложении.</p>`;
 }
 
 // ───────────────────────── МОЁ ─────────────────────────
-let libTab = 'likes';
+let libTab = null;
 async function loadLocal() {
   try { const l = await files.list(); localMap = new Map(l.map((t) => [t.id, t])); } catch { /* нет IndexedDB */ }
 }
+const LIB_CATS = [['playlists', 'Плейлисты', 'lib'], ['likes', 'Избранное', 'heart'], ['news', 'Новинки', 'wave'], ['files', 'Файлы', 'upload'], ['offline', 'Скачанное', 'dl'], ['history', 'История', 'queue'], ['stats', 'Итоги', 'gauge']];
 async function renderLibrary() {
   const out = $('#lib-out'), act = $('#lib-actions');
-  $$('#lib-seg button').forEach((b) => b.classList.toggle('on', b.dataset.k === libTab));
   let list = [];
   act.innerHTML = '';
   out.onclick = null;
+  $('#lib-title').hidden = !!libTab;
+  if (!libTab) {
+    await loadLocal();
+    const n = { playlists: PL.list.length, likes: lib.likes.length, history: lib.history.length, files: [...localMap.values()].filter((t) => t.local).length, offline: [...localMap.values()].filter((t) => !t.local).length };
+    out.innerHTML = `<div class="lib-cats">${LIB_CATS.filter(([k]) => !(k === 'offline' || k === 'history') || n[k]).map(([k, l, i]) => `<button data-k="${k}">${ic(i)}<span>${l}</span>${n[k] ? `<em>${n[k]}</em>` : ''}${ic('chev')}</button>`).join('')}</div>`;
+    out.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; if (b.dataset.k === 'stats') { renderStats($('#stats-view'), API); return; } libTab = b.dataset.k; renderLibrary(); $('#screen-library').scrollTop = 0; };
+    return;
+  }
+  const name = LIB_CATS.find(([k]) => k === libTab)?.[1] || '';
+  act.innerHTML = `<button class="back-link" id="lib-back">${ic('back')}Моё</button><h1 class="pen lib-h">${name}</h1>`;
+  $('#lib-back').onclick = () => { libTab = null; renderLibrary(); };
   if (libTab === 'playlists') { renderPlaylists(out, act, API); return; }
   if (libTab === 'news') { renderReleases(out); return; }
   if (libTab === 'likes') list = lib.likes;
@@ -246,21 +258,20 @@ async function renderLibrary() {
     await loadLocal();
     list = [...localMap.values()].filter((t) => (libTab === 'files' ? t.local : !t.local));
   }
-  if (libTab === 'files') act.innerHTML = `<button class="btn wide accent" id="add-files">${ic('upload')}Добавить треки с телефона</button>`;
+  if (libTab === 'files') act.insertAdjacentHTML('beforeend', `<button class="text-link" id="add-files">${ic('plus')}Добавить из «Файлов»</button>`);
   if (list.length) {
-    act.innerHTML += `<div style="display:flex;gap:8px;margin-top:${libTab === 'files' ? 10 : 0}px"><button class="btn" style="flex:1;justify-content:center" id="lib-play">${ic('play')}Играть</button><button class="btn" style="flex:1;justify-content:center" id="lib-shuf">${ic('shuffle')}Вперемешку</button></div>`;
+    act.insertAdjacentHTML('beforeend', `<div class="lib-pp"><button class="btn" id="lib-play">${ic('play')}Играть</button><button class="btn" id="lib-shuf">${ic('shuffle')}Вперемешку</button></div>`);
     renderTracks(out, list);
   } else {
-    const msg = { likes: ['Пока пусто', 'Нажми сердечко в плеере — трек появится здесь и научит «Мою волну» твоему вкусу.'], files: ['Здесь будет твоя музыка', 'Добавь mp3/m4a/flac из «Файлов» на iPhone — они останутся в приложении и будут играть без интернета.'], offline: ['Нет офлайн-треков', 'В меню «⋯» у любого трека выбери «Сохранить для офлайна».'], history: ['История пуста', 'Тут будут последние прослушанные треки.'] }[libTab];
-    out.innerHTML = `<div class="empty"><span class="pen">${msg[0]}</span>${msg[1]}<div class="empty-cta"><button class="btn accent" data-go="wave">${ic('wave')}Включить волну</button><button class="btn" data-go="search">${ic('search')}Найти музыку</button></div></div>`;
-    out.onclick = (e) => { const b = e.target.closest('[data-go]'); if (!b) return; if (b.dataset.go === 'wave') { showTab('wave'); startWave(selMood); } else { showTab('search'); setTimeout(() => $('#q').focus(), 300); } };
+    const msg = { likes: 'Отмечайте песни сердечком', files: 'Добавьте музыку из «Файлов»', offline: 'Скачанных песен нет', history: 'Пока пусто' }[libTab];
+    out.innerHTML = `<div class="empty">${msg}${libTab !== 'files' ? `<div class="empty-cta"><button class="text-link" data-go="search">Найти музыку</button></div>` : ''}</div>`;
+    out.onclick = (e) => { const b = e.target.closest('[data-go]'); if (!b) return; showTab('search'); setTimeout(() => $('#q').focus(), 300); };
   }
   $('#add-files')?.addEventListener('click', () => $('#file-in').click());
   $('#lib-play')?.addEventListener('click', () => playList(list.map(hydrate), 0));
   $('#lib-shuf')?.addEventListener('click', () => { setShuffle(true); playList(list.map(hydrate).sort(() => Math.random() - 0.5), 0); });
 }
 function initLibrary() {
-  $('#lib-seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; libTab = b.dataset.k; renderLibrary(); });
   $('#file-in').addEventListener('change', async (e) => { const fl = [...e.target.files]; e.target.value = ''; if (fl.length) await importFiles(fl); });
   bus.on('likes', () => { if (tab === 'library') renderLibrary(); });
   bus.on('files', () => { if (tab === 'library') renderLibrary(); });
@@ -337,7 +348,7 @@ function initSettings() {
   const yk = $('#yt-key'); yk.value = settings.ytKey || '';
   const fy = $('#set-fullyt'); fy.checked = settings.fullYT !== false;
   fy.addEventListener('change', () => { settings.fullYT = fy.checked; saveSettings(); });
-  const ytStatus = (ok, msg) => { const el = $('#yt-status'); el.textContent = msg; el.classList.toggle('ok', ok === true); el.classList.toggle('bad', ok === false); };
+  const ytStatus = (ok, msg) => { const el = $('#yt-status'); el.textContent = msg; $('#yt-val').textContent = settings.ytKey ? 'Вкл' : '30 с'; el.classList.toggle('ok', ok === true); el.classList.toggle('bad', ok === false); };
   const ytSet = $('.yt-set'); ytSet.classList.toggle('has-key', !!settings.ytKey);
   $('#yt-change').addEventListener('click', () => ytSet.classList.remove('has-key'));
   if (settings.ytKey) ytStatus(true, '✓ Полные песни включены — популярное играет целиком.');
@@ -462,8 +473,8 @@ function renderLyrics() {
   pk.classList.toggle('none', lyr.status !== 'synced' && lyr.status !== 'plain');
   pk.hidden = lyr.status === 'none' || lyr.status === 'instr';
   if (lyr.status === 'loading') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Ищу текст…</span></div>'; peek.textContent = 'Ищу текст…'; }
-  else if (lyr.status === 'none') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Текст не найден</span>Для ремиксов и андеграунда текстов часто нет. Попробуй «Искать снова» или «Другой вариант» вверху.</div>'; peek.textContent = 'Текст не найден'; }
-  else if (lyr.status === 'error') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Нет связи с базой текстов</span>Нажми «Искать снова» вверху.</div>'; peek.textContent = 'Текст не загрузился — нажми, чтобы повторить'; }
+  else if (lyr.status === 'none') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Текста нет</span><button class="chip" data-lyr="retry">Искать снова</button> <button class="chip" data-lyr="alt">Другой вариант</button></div>'; peek.textContent = 'Текст не найден'; }
+  else if (lyr.status === 'error') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Нет связи</span><button class="chip" data-lyr="retry">Искать снова</button></div>'; peek.textContent = 'Текст не загрузился — нажми, чтобы повторить'; }
   else if (lyr.status === 'instr') { body.innerHTML = '<div class="lyr-msg"><span class="pen">Без слов</span>Это инструментальная песня.</div>'; peek.textContent = '♪ инструментал'; }
   else if (lyr.status === 'plain') { body.innerHTML = lyr.plain.split('\n').map((l) => `<p class="ln">${esc(l) || '&nbsp;'}</p>`).join(''); peek.textContent = (lyr.plain.split('\n').find((l) => l.trim()) || '').trim(); }
   else { body.innerHTML = lyr.synced.map((l, i) => `<p class="ln" data-i="${i}">${esc(l.text) || '♪'}</p>`).join(''); peek.textContent = lyr.synced[0]?.text || '♪'; }
@@ -559,10 +570,10 @@ function drawEqSpec() {
 // ---- очередь ----
 function renderQueue() {
   const body = $('#q-body');
-  if (!P.queue.length) { body.innerHTML = '<div class="empty"><span class="pen">Очередь пуста</span>Запусти волну или выбери трек.</div>'; return; }
+  if (!P.queue.length) { body.innerHTML = '<div class="empty"><span class="pen">Очередь пуста</span></div>'; return; }
   const row = (t, i) => `<div class="row ${i === P.idx ? 'cur' : ''}" data-i="${i}"><div class="cv">${coverIn(hydrate(t))}</div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div>${i === P.idx ? '' : `<button class="ic sm rm" data-rm="${i}" aria-label="Убрать">${ic('x')}</button>`}</div>`;
   const cur = P.queue[P.idx];
-  body.innerHTML = `<button class="btn wide" id="q-save">${ic('plus')}Сохранить очередь как плейлист</button>` + (cur ? `<h3 class="cap group">Сейчас</h3>${row(cur, P.idx)}` : '') + `<h3 class="cap group">${P.wave ? 'Дальше — подбирается автоматически' : 'Дальше'}</h3>` + P.queue.slice(P.idx + 1).map((t, k) => row(t, P.idx + 1 + k)).join('');
+  body.innerHTML = (cur ? row(cur, P.idx) : '') + `<h3 class="cap group">Дальше${P.wave ? '<small> · волна</small>' : ''}</h3>` + P.queue.slice(P.idx + 1).map((t, k) => row(t, P.idx + 1 + k)).join('') + `<button class="q-foot" id="q-save">Сохранить как плейлист</button>`;
 }
 
 // ---- жесты ----
@@ -614,7 +625,13 @@ function initPlayer() {
   $('#t-eq').addEventListener('click', () => openPanel('eq'));
   $('#t-lyr').addEventListener('click', () => openPanel('lyrics'));
   $('#lyric-peek').addEventListener('click', () => { if (lyr.status === 'error' && P.current) loadLyrics(P.current, true); else openPanel('lyrics'); });
-  $('#lyr-retry').addEventListener('click', () => { if (P.current) { toast('Ищу текст заново…'); loadLyrics(P.current, true); } });
+  $('#lyr-retry').addEventListener('click', () => { if (P.current) loadLyrics(P.current, true); });
+  $('#lyr-body').addEventListener('click', (e) => { const b = e.target.closest('[data-lyr]'); if (!b) return; e.stopPropagation(); $(b.dataset.lyr === 'alt' ? '#lyr-alt' : '#lyr-retry').click(); });
+  $('#lyr-more').addEventListener('click', () => openSheet(`<button class="act" data-do="retry">${ic('search')}Искать снова</button><button class="act" data-do="alt">${ic('lyrics')}Другой вариант</button>${lyr.status === 'synced' ? `<button class="act" data-do="sync">${ic('gauge')}Подогнать время</button>` : ''}`, (a) => {
+    if (a === 'retry') $('#lyr-retry').click(); else if (a === 'alt') $('#lyr-alt').click();
+    else { $('#lyr-tools').classList.add('edit'); if (!lyrSyncMode) $('#lyr-sync').click(); }
+  }));
+  $('#lyr-done').addEventListener('click', () => { $('#lyr-tools').classList.remove('edit'); if (lyrSyncMode) $('#lyr-sync').click(); });
   $('#lyr-alt').addEventListener('click', openLyricsChoice);
   const shift = (d) => { if (!P.current || lyr.status !== 'synced') return; lyr.off = Math.round(((lyr.off || 0) + d) * 10) / 10; setOffset(P.current.id, lyr.off); lyr.idx = -2; $('#lyr-off-v').textContent = (lyr.off > 0 ? '+' : '') + lyr.off.toFixed(1) + ' с'; };
   $('#lyr-earlier').addEventListener('click', () => shift(0.5)); $('#lyr-later').addEventListener('click', () => shift(-0.5));
@@ -739,6 +756,7 @@ let lookCache = {};
 const API = {
   ic, openSheet, renderTracks, playList, hydrate, startWave, toast, refreshColors, paintTheme, showTab,
   current: () => (P.current ? hydrate(P.current) : null),
+  libHome: () => { libTab = null; renderLibrary(); },
   get V() { return V; },
 };
 window.__sonaApi = API;
@@ -840,13 +858,12 @@ function initVoice() {
 // ---- простой звук ----
 function buildSound() {
   const box = $('#snd-modes');
-  box.innerHTML = SOUND_MODES.map((m) => `<button class="snd ${settings.soundMode === m.id ? 'on' : ''}" data-m="${m.id}"><b>${m.name}</b><small>${m.hint}</small></button>`).join('');
+  box.innerHTML = SOUND_MODES.map((m) => `<button class="snd ${settings.soundMode === m.id ? 'on' : ''}" data-m="${m.id}"><b>${m.name}</b><small>${m.hint}</small><svg class="ico chk"><use href="#i-check"/></svg></button>`).join('');
   box.addEventListener('click', (e) => {
     const b = e.target.closest('.snd'); if (!b) return;
     const m = applySound(b.dataset.m);
     $$('.snd', box).forEach((x) => x.classList.toggle('on', x === b));
-    $('#panel-eq .panel-head .cap').textContent = 'Звук · ' + m.name;
-    syncEq(); toast('Звук: ' + m.name + (P.full === 'yt' && m.id !== 'normal' ? ' (на песни с YouTube не действует)' : ''));
+    syncEq(); if (P.full === 'yt' && m.id !== 'normal') toast('На песни с YouTube не действует');
   });
   bus.on('audio:graph', () => applySound(settings.soundMode || 'normal', false));
 }
@@ -878,7 +895,7 @@ function initExtras() {
   $('#search-out').addEventListener('click', (e) => { if (e.target.closest('.row')) pushQuery(q.value); }, true);
   makeSeekWave();
   renderHistory();
-  bus.on('playlists', () => { if (tab === 'library' && libTab === 'playlists' && !$('.pl-head')) renderLibrary(); });
+  bus.on('playlists', () => { if (tab === 'library' && libTab === 'playlists' && !$('.pls-head')) renderLibrary(); });
   bus.on('track', () => renderWaveCard());
   bus.on('likes', () => renderWaveCard());
 }
@@ -890,7 +907,7 @@ function openFullSheet() {
   openSheet(`<div class="head"><b>Это отрывок 30 секунд</b><span>Популярные песни бесплатно доступны только отрывками. Целиком они играют через YouTube — нужен бесплатный ключ, это 5 минут один раз.</span></div>
     <button class="act on" data-do="setup">${ic('play')}Слушать целиком — настроить</button>
     <button class="act" data-do="ok">${ic('check')}Слушать отрывками</button>`, (a) => {
-    if (a === 'setup') { closePlayer(); showTab('settings'); setTimeout(() => { const el = $('#yt-section'); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }); const d = $('.yt-howto'); if (d) d.open = true; }, 350); }
+    if (a === 'setup') { closePlayer(); showTab('settings'); setTimeout(() => { const el = $('#yt-section'); if (el) el.open = true; el?.scrollIntoView({ behavior: 'smooth', block: 'start' }); const d = $('.yt-howto'); if (d) d.open = true; }, 350); }
   });
 }
 bus.on('preview:first', () => { if (!yt.hasKey() && !LS.get('previewSheetSeen', false)) { LS.set('previewSheetSeen', true); openFullSheet(); } });
@@ -936,11 +953,11 @@ function openFromHash() {
 function openTuneSheet() {
   const T = tune();
   const opt = (k, v, l) => `<button class="chip ${T[k] === v ? 'on' : ''}" data-k="${k}" data-v="${v}">${l}</button>`;
-  openSheet(`<div class="head"><b>Настроить волну</b><span>изменения применятся к следующим трекам</span></div>
+  openSheet(`<div class="head"><b>Настроить волну</b></div>
     <div class="tune"><span class="cap">Характер</span><div class="chips wrap">${opt('char', 'fav', 'Любимое')}${opt('char', 'balance', 'Баланс')}${opt('char', 'new', 'Новое')}</div>
     <span class="cap">Популярность</span><div class="chips wrap">${opt('pop', 'popular', 'Популярное')}${opt('pop', 'all', 'Всё')}${opt('pop', 'under', 'Андеграунд')}</div>
     <span class="cap">Язык</span><div class="chips wrap">${opt('lang', 'all', 'Любой')}${opt('lang', 'ru', 'Русское')}${opt('lang', 'foreign', 'Зарубежное')}</div></div>
-    <button class="act on" data-do="ok">${ic('check')}Готово</button><button class="act" data-do="artists">${ic('lib')}Изменить любимых исполнителей</button>`, (a) => {
+    <button class="act" data-do="artists">${ic('lib')}Любимые исполнители</button>`, (a) => {
     if (a === 'artists') openOnboarding(API, { again: true });
     else if (P.wave) toast('Волна подстроится со следующих треков');
   });
@@ -960,7 +977,7 @@ function initJudgeFixes() {
   $('#wc-yes').addEventListener('click', (e) => { e.stopPropagation(); if (P.current && !lib.isLiked(P.current.id)) { like(); toast('Нравится — будет больше такого'); } renderWaveCard(); });
   ['pointerdown', 'pointerup'].forEach((ev) => $$('.wc-b').forEach((b) => b.addEventListener(ev, (e) => e.stopPropagation())));
   // ⚙ настройка волны рядом с настроениями
-  $('#moods').insertAdjacentHTML('afterbegin', '<button class="mood tune-btn" id="tune-btn" aria-label="Настроить волну">⚙</button>');
+  $('#moods').insertAdjacentHTML('beforeend', `<button class="mood tune-btn" id="tune-btn" aria-label="Настроить волну">${ic('set')}</button>`);
   $('.pl-info .titles').appendChild($('#pl-why'));
   $('#wave-card .wc-meta').insertAdjacentHTML('beforeend', '<small class="wc-why2" id="wc-why2"></small>');
   const sm = SOUND_MODES.find((m) => m.id === (settings.soundMode || 'normal')); if (sm) $('#panel-eq .panel-head .cap').textContent = 'Звук · ' + sm.name;
@@ -1011,8 +1028,16 @@ function openImportSheet() {
 }
 function initPlanFeatures() {
   engine.setSC(new SCBackend('sc-host'));
+  if ((settings.look?.skin || 'minimal') === 'minimal') {
+    const qb = $('#pl-queue-btn'); qb.classList.add('tool'); qb.classList.remove('ic'); $('.tools').insertBefore(qb, $('#t-more'));
+    $('#q-hd').append($('#c-shuffle'), $('#c-repeat'));
+  }
+  $('#search-out').addEventListener('click', (e) => {
+    const b = e.target.closest('.plat-open'); if (!b) return;
+    const q = b.dataset.q;
+    openSheet(`<div class="head"><b>Открыть в приложении</b><span>эти сервисы не дают слушать свою музыку в других плеерах</span></div>${PLATFORMS.map(([n, f]) => `<a class="act" href="${esc(f(q))}" target="_blank" rel="noopener">${ic('upload')}${n}</a>`).join('')}`);
+  });
   $('#diag-open').addEventListener('click', openDiag);
-  $('#lib-stats').addEventListener('click', () => renderStats($('#stats-view'), API));
   $('#bk-export').addEventListener('click', () => exportBackup());
   $('#bk-import').addEventListener('click', () => $('#bk-file').click());
   $('#bk-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); });
@@ -1025,14 +1050,15 @@ function initPlanFeatures() {
   $('#t-more').addEventListener('click', () => {
     const t = P.current; if (!t) return;
     openSheet(`<div class="head"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div>
-      <button class="act" data-do="sleep">${ic('moon')}${P.sleep ? 'Таймер сна: включён' : 'Таймер сна'}</button>
-      ${t.preview ? `<button class="act" data-do="full">${ic('full')}${P.full === 'yt' ? 'Играет целиком ✓' : 'Слушать целиком'}</button>` : ''}
-      ${!t.local && !t.preview ? `<button class="act" data-do="off">${ic('dl')}${files.has(t.id) ? 'Сохранено для офлайна ✓' : 'Сохранить для офлайна'}</button>` : ''}
+      ${P.wave ? `<button class="act" data-do="dis">${ic('thumbdown')}Не то — меньше такого</button>` : ''}
+      <button class="act ${P.sleep ? 'on' : ''}" data-do="sleep">${ic('moon')}Таймер сна</button>
+      ${t.preview ? `<button class="act" data-do="full">${ic('full')}Слушать целиком</button>` : ''}
+      ${!t.local && !t.preview ? `<button class="act" data-do="off">${ic('dl')}${files.has(t.id) ? 'Скачано' : 'Скачать'}</button>` : ''}
       <button class="act" data-do="pl">${ic('plus')}В плейлист</button>
       <button class="act" data-do="share">${ic('upload')}Поделиться</button>
       ${t.src !== 'local' ? `<button class="act" data-do="artist">${ic('lib')}К исполнителю</button>` : ''}
       <button class="act" data-do="edit">${ic('edit')}Изменить экран плеера</button>`, (a) => {
-      if (a === 'sleep') $('#t-sleep').click(); else if (a === 'full') $('#t-full').click(); else if (a === 'off') $('#t-off').click();
+      if (a === 'dis') dislike(); else if (a === 'sleep') $('#t-sleep').click(); else if (a === 'full') $('#t-full').click(); else if (a === 'off') $('#t-off').click();
       else if (a === 'pl') openAddToPlaylist(t, API); else if (a === 'share') shareTrack(t);
       else if (a === 'artist') { closePlayer(); goArtist(t.artist); } else if (a === 'edit') $('#ed-btn-player').click();
     });
