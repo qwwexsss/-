@@ -1521,3 +1521,11 @@ body[data-skin="minimal"] .snd.on { box-shadow: inset 0 0 0 2.5px #fff, 0 0 0 1p
 body[data-skin="minimal"] .snd.on .chk { opacity: 1; }
 body[data-mode="vibe"][data-vdark="1"] .mood.on { background: #fff !important; color: #111 !important; }
 body[data-mode="vibe"]:not([data-vdark="1"]) .mood.on { background: #1b1a1f !important; color: #fff !important; }
+.icons-pick { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+.ipick { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11px; color: var(--ink-2); }
+.ipick img { width: 100%; aspect-ratio: 1; border-radius: 22%; display: block; box-shadow: 0 4px 12px rgba(0, 0, 0, .2); }
+.ipick.on img { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+.ipick.on span { color: var(--ink); font-weight: 600; }
+.icon-help { font-size: 13px; line-height: 1.45; }
+.icon-url { overflow-wrap: anywhere; font-weight: 600; color: var(--ink); }
+@media (max-width: 380px) { .icons-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
