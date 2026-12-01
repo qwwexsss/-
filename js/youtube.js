@@ -6,7 +6,7 @@ import { isIOS } from './util.js';
 
 const API = 'https://www.googleapis.com/youtube/v3/search';
 const enc = encodeURIComponent;
-let cache = LS.get('ytmap2', {});
+let cache = LS.get('ytmap3', {});
 const bad = new Set(LS.get('ytbad', []));   // видео, которые не запустились — больше не пробуем
 
 const primary = (a) => String(a || '').split(/,|&| feat\.?| ft\.?| x /i)[0].trim();
@@ -33,10 +33,23 @@ export function markBad(id) { if (!id) return; bad.add(id); LS.set('ytbad', [...
 export function markGood(key, id) {
   if (!key || !id || !cache[key]) return;
   cache[key] = [id, ...cache[key].filter((x) => x !== id)];
-  LS.set('ytmap2', cache);
+  LS.set('ytmap3', cache);
 }
 export const trackKeyYT = (track) => low(primary(track.artist) + ' — ' + cleanTitle(track.title));
 
+// Проверка роликов: категория «Музыка» (10) и длительность. Без проверки ролик не берём.
+async function details(ids, key) {
+  const out = {};
+  if (!ids.length) return out;
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails,snippet&id=${ids.join(',')}&key=${enc(key)}`);
+  const j = await r.json();
+  for (const v of j.items || []) {
+    const m = String(v.contentDetails?.duration || '').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+    out[v.id] = { dur: m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0, cat: v.snippet?.categoryId, live: v.snippet?.liveBroadcastContent !== 'none' };
+  }
+  return out;
+}
+const isSong = (d, lo = 50, hi = 720) => d && d.cat === '10' && !d.live && d.dur >= lo && d.dur <= hi;
 export const yt = {
   hasKey: () => !!(settings.ytKey && settings.ytKey.trim()),
   async check(key) { await apiSearch('test', key, 1); return true; },
@@ -45,17 +58,12 @@ export const yt = {
     if (!yt.hasKey()) return [];
     const key = settings.ytKey.trim();
     const items = await apiSearch(q, key, Math.min(25, n * 2));
-    // длительность: убираем часовые сборники, интервью и короткие ролики
-    const durs = {};
-    try {
-      const ids = items.map((v) => v.id?.videoId).filter(Boolean).join(',');
-      const r = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${ids}&key=${enc(key)}`);
-      const j = await r.json();
-      for (const v of j.items || []) { const m = String(v.contentDetails?.duration || '').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); if (m) durs[v.id] = (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0); }
-    } catch { /* без длительности */ }
+    let info = {};
+    try { info = await details(items.map((v) => v.id?.videoId).filter(Boolean), key); } catch { return []; }
+    const durs = Object.fromEntries(Object.entries(info).map(([k, d]) => [k, d.dur]));
     const bad = /interview|интервью|reaction|реакция|обзор|review|разбор|tutorial|урок|подкаст|podcast|трейлер|trailer|фильм|movie|серия|episode|news|новости|karaoke|караоке|stream|стрим/i;
     const dec = (x) => String(x || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-    return items.filter((v) => v.id?.videoId && !bad.test(v.snippet?.title || '') && (!durs[v.id.videoId] || (durs[v.id.videoId] >= 50 && durs[v.id.videoId] <= 720))).slice(0, n).map((v) => {
+    return items.filter((v) => v.id?.videoId && !bad.test(v.snippet?.title || '') && isSong(info[v.id.videoId])).slice(0, n).map((v) => {
       const raw = dec(v.snippet.title), ch = dec(v.snippet.channelTitle).replace(/ - Topic$/, '');
       const m = raw.split(/\s[-–—]\s/);
       const artist = m.length >= 2 ? m[0].trim() : ch, title = (m.length >= 2 ? m.slice(1).join(' - ') : raw).replace(/\((official|lyric|lyrics|audio|video|клип|премьера)[^)]*\)|\[(official|lyric|lyrics|audio|video)[^\]]*\]/gi, '').trim();
@@ -67,8 +75,13 @@ export const yt = {
     const k = trackKeyYT(track);
     if (cache[k]) { const ok = cache[k].filter((id) => !bad.has(id)); if (ok.length) return ok; }
     const artist = primary(track.artist), title = cleanTitle(track.title);
-    let items = await apiSearch(`${artist} ${title}`, settings.ytKey.trim(), 8);
-    if (!items.length) items = await apiSearch(`${artist} ${title}`, settings.ytKey.trim(), 8, false);
+    const key = settings.ytKey.trim();
+    let items = await apiSearch(`${artist} ${title}`, key, 10);
+    // только музыка подходящей длины (если длина песни известна — близкая к ней)
+    let info = {};
+    try { info = await details(items.map((v) => v.id?.videoId).filter(Boolean), key); } catch { return []; }
+    const want = track.fullDuration || (track.preview ? 0 : track.duration) || 0;
+    items = items.filter((v) => { const d = info[v.id?.videoId]; return isSong(d, 40, 900) && (!want || Math.abs(d.dur - want) <= Math.max(25, want * 0.25)); });
     const wantLive = /live|концерт/i.test(title), wantRemix = /remix|ремикс/i.test(title);
     const scored = items.map((v, i) => {
       const t = low(v.snippet?.title), ch = low(v.snippet?.channelTitle);
@@ -90,7 +103,7 @@ export const yt = {
       cache[k] = ids;
       const keys = Object.keys(cache);
       if (keys.length > 600) for (const old of keys.slice(0, keys.length - 600)) delete cache[old];
-      LS.set('ytmap2', cache);
+      LS.set('ytmap3', cache);
     }
     return ids;
   },
