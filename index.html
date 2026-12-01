@@ -137,10 +137,17 @@
       <details class="yt-howto"><summary>Как получить Client ID Spotify (5 минут)</summary><ol>
         <li>Открой <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> и войди своим Spotify.</li>
         <li><b>Create app</b>: название любое, в «Redirect URIs» вставь <b id="sp-redirect"></b>, отметь <b>Web API</b>, сохрани.</li>
-        <li>Скопируй <b>Client ID</b> в поле выше и нажми «Войти через Spotify».</li></ol></details>
+        <li>Скопируй <b>Client ID</b> в поле выше и нажми «Войти через Spotify».</li></ol>
+        <p>С февраля 2026 Spotify выдаёт ключ только аккаунту с Premium.</p></details>
       <label class="field"><span>SoundCloud Client ID</span><input id="sc-id" type="text" placeholder="необязательно" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
       <label class="field"><span>SoundCloud Client Secret</span><input id="sc-secret" type="password" placeholder="необязательно" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
       <button class="btn wide" id="sc-save">Проверить ключи SoundCloud</button>
+      <details class="yt-howto"><summary>Как получить ключи SoundCloud</summary><ol>
+        <li>Нужен SoundCloud с подпиской <b>Artist Pro</b> — без неё SoundCloud ключи не выдаёт.</li>
+        <li>Открой <a href="https://soundcloud.com/you/apps" target="_blank" rel="noopener">soundcloud.com/you/apps</a> → <b>Register a new application</b>.</li>
+        <li>Название — <b>Sona</b>, сайт — <b id="sc-site"></b>, прими условия.</li>
+        <li>Скопируй <b>Client ID</b> и <b>Client Secret</b> в поля выше и нажми «Проверить».</li></ol>
+        <p>Без ключей SoundCloud всё равно работает: ищет по страницам исполнителей и играет целиком.</p></details>
       </details>
 
       <div class="grp list">

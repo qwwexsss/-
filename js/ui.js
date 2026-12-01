@@ -250,8 +250,12 @@ async function searchHome() {
     const chart = trendCache.chart || (trendCache.chart = await deezer.chart(15).catch(() => []));
     const remixes = trendCache.remixes || (trendCache.remixes = (await audius.search('remix', { limit: 40 }).catch(() => [])).filter((t) => REMIX.test(t.title)).sort((a, b) => (b.plays || 0) - (a.plays || 0)).slice(0, 8));
     if ($('#q').value.trim()) return;
-    out.innerHTML = (chart.length ? `<h3 class="cap sec-title" id="chart-h">Популярное сейчас</h3><div class="chips" id="genres">${GENRES.map(([id, n]) => `<button class="chip ${id === 0 ? 'on' : ''}" data-g="${id}">${n}</button>`).join('')}${QUICK.map(([l, v]) => `<button class="chip" data-q="${esc(v)}">${l}</button>`).join('')}</div><div id="chart-list"></div>` : '') + (remixes.length ? '<h3 class="cap sec-title">Ремиксы <button class="text-link" id="rmx-more">Все</button></h3><div id="rmx-list"></div>' : '') + '<h3 class="cap sec-title">Полные треки</h3><div id="trend-list"></div>';
+    const ruTaste = langPref() === 'ru';
+    out.innerHTML = (ruTaste ? `<h3 class="cap sec-title">Твои артисты</h3><div class="shelf" id="my-artists">${taste().topNames.slice(0, 10).map((n) => `<button class="acard" data-artist="${esc(n)}"><i style="background-image:url('${esc(picCache[n] || '')}')"></i><b>${esc(n)}</b></button>`).join('')}</div>` : '') + (chart.length ? `<h3 class="cap sec-title" id="chart-h">Популярное сейчас</h3><div class="chips" id="genres">${GENRES.map(([id, n]) => `<button class="chip ${id === 0 ? 'on' : ''}" data-g="${id}">${n}</button>`).join('')}${QUICK.map(([l, v]) => `<button class="chip" data-q="${esc(v)}">${l}</button>`).join('')}</div><div id="chart-list"></div>` : '') + (remixes.length ? '<h3 class="cap sec-title">Ремиксы <button class="text-link" id="rmx-more">Все</button></h3><div id="rmx-list"></div>' : '') + '<h3 class="cap sec-title">Полные треки</h3><div id="trend-list"></div>';
     if (remixes.length) { renderTracks($('#rmx-list'), remixes); $('#rmx-more').onclick = () => { sType = 'remix'; renderTypeChips(); $('#q').value = 'remix'; $('#screen-search').classList.add('typing'); runSearch(); }; }
+    $('#my-artists')?.addEventListener('click', (e) => { const b = e.target.closest('[data-artist]'); if (b) openArtist(b.dataset.artist, API); });
+    if (ruTaste) taste().topNames.slice(0, 10).forEach((n) => { if (!(n in picCache)) artistPic(n).then((pic) => { const i = $(`#my-artists [data-artist="${CSS.escape(n)}"] i`); if (pic && i) i.style.backgroundImage = `url('${pic}')`; }); });
+    if (ruTaste) { chartOf('itunes').then((c) => { if (c.items.length && $('#chart-list') && !$('#genres .chip.on:not([data-g="0"])')) { $('#chart-h').textContent = 'Чарт России'; renderTracks($('#chart-list'), c.items); } }); }
     if (chart.length) renderTracks($('#chart-list'), chart);
     $('#genres')?.addEventListener('click', async (e) => {
       const qb = e.target.closest('[data-q]'); if (qb) { $('#q').value = qb.dataset.q; runSearch(); return; }
@@ -1200,11 +1204,12 @@ function seedMigrate() {
 function initPlatforms() {
   seedMigrate();
   const spid = $('#sp-id'), scid = $('#sc-id'), scs = $('#sc-secret');
-  $('#sp-redirect').textContent = location.origin + location.pathname;
+  $('#sp-redirect').textContent = location.origin + location.pathname.replace(/index\.html$/, '');
+  $('#sc-site').textContent = location.origin + location.pathname.replace(/index\.html$/, '');
   spid.value = settings.spotifyId || ''; scid.value = settings.scId || ''; scs.value = settings.scSecret || '';
   const sync = () => {
     $('#sp-login').textContent = spotify.connected() ? 'Выйти из Spotify' : 'Войти через Spotify';
-    $('#plat-val').textContent = [spotify.connected() && 'Spotify', scApi.has() && 'SoundCloud'].filter(Boolean).join(' · ') || 'не подключены';
+    $('#plat-val').textContent = [spotify.connected() && 'Spotify', scApi.has() && 'SC'].filter(Boolean).join(' · ') || 'Выкл';
   };
   spid.addEventListener('change', () => { settings.spotifyId = spid.value.trim(); saveSettings(); });
   $('#sp-login').addEventListener('click', async () => {

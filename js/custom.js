@@ -196,7 +196,7 @@ export function initCustom(a) {
   palBox.innerHTML = Object.entries(PALETTES).filter(([k]) => PAL_SHOWN.includes(k)).map(([k, P]) => `<button class="palette" data-k="${k}" style="background:${P.bg};--a:${P.accent}" aria-label="${esc(P.name_ru)}"></button>`).join('');
   const syncPresets = () => {
     const L2 = look();
-    const m = settings.mode || 'light';
+    const m = settings.mode === 'glass' ? 'glass' : isDark() ? 'dark' : 'light';
     prBox.querySelectorAll('.preset').forEach((b) => b.classList.toggle('on', b.dataset.own ? !!settings.ownStyle : !settings.ownStyle && PRESETS[b.dataset.i]?.[1].mode === m));
     prBox.style.setProperty('--pa', (PALETTES[settings.pal] || PALETTES.sky).accent);
     const cp = curPal();
