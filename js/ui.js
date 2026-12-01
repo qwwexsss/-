@@ -17,7 +17,7 @@ import { needOnboarding, openOnboarding } from './onboarding.js';
 import { tune } from './wave.js';
 import { exportBackup, importBackup, importPlaylist, renderStats, follows, releases, GENRES, genreChart } from './features.js';
 import { openAlbum } from './artist.js';
-import { SCBackend, oembed as scOembed, findArtist } from './soundcloud.js';
+import { SCBackend, oembed as scOembed, findArtist, pageTracks } from './soundcloud.js';
 import { diag, resolveFull } from './player.js';
 import { deezer } from './sources.js';
 import { getLyrics, candidates, choose, getOffset, setOffset } from './lyrics.js';
@@ -170,6 +170,8 @@ function initSearch() {
   const typing = () => $('#screen-search').classList.toggle('typing', document.activeElement === q || !!q.value.trim());
   q.addEventListener('focus', typing); q.addEventListener('input', typing); q.addEventListener('blur', () => setTimeout(typing, 200));
   renderSrcChips(); renderTypeChips(); renderPlatBtn();
+  $('#search-out').insertAdjacentHTML('beforebegin', pasteHTML()); $('#paste-link').onclick = pasteLink;
+  const syncPaste = () => { $('#paste-link').hidden = !!q.value.trim(); }; q.addEventListener('input', syncPaste);
   $('#plat-btn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openPlatSheet(); });
   q.addEventListener('input', debounce(runSearch, 420));
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { q.blur(); runSearch(); } });
@@ -241,6 +243,15 @@ function renderSrcChips() {
     if ($('#q').value.trim()) runSearch();
   };
 }
+// «Вставить ссылку»: нашёл песню в SoundCloud / YouTube / Spotify — вставил, и она играет здесь целиком
+async function pasteLink() {
+  let t = '';
+  try { t = await navigator.clipboard.readText(); } catch { toast('Разреши вставку или вставь ссылку в поле поиска'); $('#q').focus(); return; }
+  const m = String(t).match(/https?:\/\/\S+/);
+  if (!m) { toast('В буфере нет ссылки'); return; }
+  $('#q').value = m[0]; $('#screen-search').classList.add('typing'); runSearch();
+}
+const pasteHTML = () => `<button class="paste-link" id="paste-link">${LOGO.soundcloud}<span><b>Вставить ссылку</b><small>Нашёл песню в SoundCloud, YouTube или Spotify — «Поделиться» → «Скопировать ссылку», вставь сюда, и она заиграет здесь</small></span></button>`;
 async function searchHome() {
   if ($('#q').value.trim()) return;
   const out = $('#search-out');
@@ -1323,8 +1334,17 @@ async function linkSearch(url, my) {
   let tracks = [], note = '';
   try {
     if (/soundcloud\.com\//i.test(url)) {
-      const o = await scOembed(url.split('?')[0]);
-      if (o) tracks = [{ id: 'sc:' + url, src: 'soundcloud', sc: url.split('?')[0], scRadio: /\/sets\/|\/(tracks|popular-tracks)$/.test(url) || !/soundcloud\.com\/[^/]+\/[^/]+/.test(url), title: o.title, artist: o.author || 'SoundCloud', cover: o.cover }];
+      const o = await scOembed(url.split('?')[0]).catch(() => null);
+      const isList = /\/sets\/|\/(tracks|popular-tracks)$/.test(url) || !/soundcloud\.com\/[^/]+\/[^/]+/.test(url);
+      if (o && isList) {
+        // страница исполнителя или плейлист — показываем все треки списком, каждый играет целиком
+        const list = await pageTracks(url.split('?')[0], 60).catch(() => []);
+        tracks = list.length ? list : [{ id: 'sc:' + url, src: 'soundcloud', sc: url.split('?')[0], scRadio: true, title: o.title, artist: o.author || 'SoundCloud', cover: o.cover }];
+      } else if (o) tracks = [{ id: 'sc:' + url, src: 'soundcloud', sc: url.split('?')[0], title: o.title.replace(/ by [^]+$/, ''), artist: o.author || 'SoundCloud', cover: o.cover }];
+      else if (/on\.soundcloud\.com|snd\.sc/i.test(url)) {
+        // короткая ссылка из приложения SoundCloud: официальный плеер сам раскрывает её
+        tracks = (await pageTracks(url.split('?')[0], 60).catch(() => []));
+      }
       note = 'SoundCloud — играет целиком';
     } else if (/youtu\.?be/i.test(url)) {
       const id = (url.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || [])[1];
