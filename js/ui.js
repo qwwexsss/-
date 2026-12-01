@@ -88,6 +88,7 @@ function openSheet(html, bind) {
   $('.sheet-bg', sh).onclick = close;
   card.onclick = (e) => { const b = e.target.closest('[data-do]'); if (b) { close(); bind?.(b.dataset.do); } };
 }
+const origUrl = (t) => t.sc || (t.ytIds?.[0] ? 'https://www.youtube.com/watch?v=' + t.ytIds[0] : '') || (t.dzid ? 'https://www.deezer.com/track/' + t.dzid : '') || (t.spid ? 'https://open.spotify.com/track/' + t.spid : '') || '';
 function openTrackSheet(t, ctx = {}, el = null) {
   t = hydrate(t);
   const liked = lib.isLiked(t.id), off = files.has(t.id);
@@ -97,6 +98,7 @@ function openTrackSheet(t, ctx = {}, el = null) {
     <button class="act ${liked ? 'on' : ''}" data-do="like">${ic('heart')}${liked ? 'Убрать из избранного' : 'В избранное'}</button>
     <button class="act" data-do="pl">${ic('plus')}В плейлист</button>
     <button class="act" data-do="share">${ic('upload')}Поделиться</button>
+    ${origUrl(t) ? `<a class="act" href="${esc(origUrl(t))}" target="_blank" rel="noopener">${ic('full')}Открыть оригинал · ${esc(SRC_NAME[t.src] || '')}</a>` : ''}
     ${t.artist && t.src !== 'local' ? `<button class="act" data-do="artist">${ic('lib')}Исполнитель: ${esc(String(t.artist).slice(0, 28))}</button>` : ''}
     <button class="act" data-do="awave">${ic('wave')}Волна по этому исполнителю</button>
     <button class="act" data-do="remix">${ic('shuffle')}Ремиксы и версии</button>
@@ -244,12 +246,14 @@ function renderSrcChips() {
     if ($('#q').value.trim()) runSearch();
   };
 }
+let linkHint = '';
 // «Вставить ссылку»: нашёл песню в SoundCloud / YouTube / Spotify — вставил, и она играет здесь целиком
 async function pasteLink() {
   let t = '';
   try { t = await navigator.clipboard.readText(); } catch { toast('Разреши вставку или вставь ссылку в поле поиска'); $('#q').focus(); return; }
   const m = String(t).match(/https?:\/\/\S+/);
   if (!m) { toast('В буфере нет ссылки'); return; }
+  linkHint = String(t).replace(m[0], ' ').replace(/слушайте|трек|в яндекс[ .]?музыке|listen to|on spotify|[«»"]/gi, ' ').replace(/\s+/g, ' ').trim();
   $('#q').value = m[0]; $('#screen-search').classList.add('typing'); runSearch();
 }
 const pasteHTML = () => `<button class="paste-link" id="paste-link">${LOGO.soundcloud}<span><b>Вставить ссылку</b><small>Нашёл песню в SoundCloud, YouTube или Spotify — «Поделиться» → «Скопировать ссылку», вставь сюда, и она заиграет здесь</small></span></button>`;
@@ -1335,11 +1339,21 @@ function initPlanFeatures() {
 }
 
 
+// Яндекс Музыка: искать снаружи нельзя, но их официальный плеер играет песню по ссылке
+function openYandex(album, track, url) {
+  const src = album ? `https://music.yandex.ru/iframe/album/${album}/track/${track}` : `https://music.yandex.ru/iframe/track/${track}`;
+  if (engine.playing) toggle();
+  openSheet(`<div class="head"><b>Яндекс Музыка</b><span>играет официальный плеер Яндекса. Целиком — если в Safari ты вошёл в Яндекс с Плюсом, иначе отрывок</span></div>
+    <div class="ya-frame"><iframe src="${esc(src)}" allow="autoplay; encrypted-media" loading="eager"></iframe></div>
+    <a class="act" href="${esc(url)}" target="_blank" rel="noopener">${ic('upload')}Открыть в Яндекс Музыке</a>`);
+}
 // ═════════════════════════ Ссылки и SoundCloud ═════════════════════════
 async function linkSearch(url, my) {
   const out = $('#search-out');
   let tracks = [], note = '';
   try {
+    const ym = url.match(/music\.yandex\.[a-z]+\/album\/(\d+)\/track\/(\d+)/i) || url.match(/music\.yandex\.[a-z]+\/track\/(\d+)/i);
+    if (ym) { openYandex(ym[2] ? ym[1] : null, ym[2] || ym[1], url); const hint = linkHint; linkHint = ''; if (hint && hint.length > 2) { $('#q').value = hint; setTimeout(runSearch, 50); } else { out.innerHTML = '<div class="empty"><span class="pen">Яндекс Музыка</span>Песня открыта в плеере Яндекса. Чтобы найти её целиком на других площадках, напиши название в поиск.</div>'; } return true; }
     if (/soundcloud\.com\//i.test(url)) {
       const o = await scOembed(url.split('?')[0]).catch(() => null);
       const isList = /\/sets\/|\/(tracks|popular-tracks)$/.test(url) || !/soundcloud\.com\/[^/]+\/[^/]+/.test(url);
