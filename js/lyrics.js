@@ -4,7 +4,7 @@
 import { LS } from './store.js';
 
 const API = 'https://lrclib.net/api';
-const KEY = 'lyr2:';
+const KEY = 'lyr3:';
 const NEG_TTL = 6 * 3600 * 1000;
 
 const low = (s) => String(s || '').toLowerCase();
@@ -66,10 +66,14 @@ function pack(r) {
   return null;
 }
 
+const C2L = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+const lat = (s) => norm(s).replace(/[а-яё]/g, (c) => C2L[c] ?? c);
 function score(x, artist, title, dur) {
   let s = 0;
   const xa = norm(x.artistName), xt = norm(x.trackName), a = norm(artist), t = norm(title);
-  if (a && (xa === a || xa.includes(a) || a.includes(xa))) s += 4;
+  if (a && (xa === a || xa.includes(a) || a.includes(xa) || (lat(x.artistName) && lat(x.artistName) === lat(artist)))) s += 4;
+  // залито как «Название - Исполнитель» от чужого аккаунта — исполнитель внутри названия
+  else if (a && a.length >= 3 && xt.includes(a)) { s += 3.5; if (t && xt.replace(a, '').includes(t)) s += 1; }
   if (t && xt === t) s += 4; else if (t && (xt.includes(t) || t.includes(xt))) s += 2;
   if (x.syncedLyrics) s += 2; else if (x.plainLyrics) s += 0.5;
   if (dur && x.duration) { const d = Math.abs(x.duration - dur); s += d <= 3 ? 2 : d <= 10 ? 1 : d <= 25 ? 0 : -1.5; }

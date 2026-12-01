@@ -144,6 +144,7 @@ export class YTBackend {
     return this.ready;
   }
   async load(ids, autoplay = true, key = null) {
+    this.tries = 0;
     const req = this.req = (this.req || 0) + 1;
     this.key = key;
     this.ids = ids; this.i = 0; this.playing = false; this.state = -1;
@@ -165,7 +166,7 @@ export class YTBackend {
   _watch() {
     clearTimeout(this.stallT);
     if (!this.unlocked) return;
-    this.stallT = setTimeout(() => { if (this.state !== 1 && this.state !== 2) this._error('stall'); }, 9000);
+    this.stallT = setTimeout(() => { if (this.state !== 1 && this.state !== 2) this._error('stall'); }, 6000);
   }
   _state(s) {
     this.state = s;
@@ -181,7 +182,9 @@ export class YTBackend {
     // 101/150 — владелец запретил встраивание; пробуем следующее видео
     clearTimeout(this.stallT); this.stallT = null;
     markBad(this.ids[this.i]);
-    if (this.i < this.ids.length - 1) { this.i++; this.player.loadVideoById(this.ids[this.i]); this._watch(); return; }
+    // не больше двух запасных видео — дальше быстро переходим на другую площадку / отрывок
+    this.tries = (this.tries || 0) + 1;
+    if (this.i < this.ids.length - 1 && this.tries <= 2) { this.i++; this.player.loadVideoById(this.ids[this.i]); this._watch(); return; }
     this.playing = false;
     bus.emit('yt:error', code);
   }

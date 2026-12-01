@@ -79,51 +79,38 @@ async function loadAndPlay(track, autoplay = true) {
     catch (e) { P.full = null; P.loading = false; diag(track, 'YouTube (ссылка)', false, e.message); }
     if (my === token) bus.emit('state'); persist(); return;
   }
-  // отрывок → сначала ищем ПОЛНУЮ версию на Audius (бесплатно и играет с выключенным экраном)
-  if (track.preview && settings.fullYT !== false) {
-    const full = await findAudiusFull(track).catch(() => null);
+  // отрывок → полная версия: Audius, SoundCloud и YouTube ищутся параллельно, берётся лучшая из найденных
+  if (track.preview) {
+    // ждём полную версию не дольше 1,5 с — дальше играет отрывок, а полная подхватится, когда найдётся
+    const job = resolveTrack(track);
+    let r = await within(job, 1500);
     if (my !== token) return;
-    if (full) {
-      P.full = 'audius'; listen.track = { ...track, duration: full.duration };
-      diag(track, 'Audius (полная)', true, full.artist + ' — ' + full.title);
-      engine.load(full.url); P.loaded = true;
+    if (!r && track.url) { upgradeLater(track, job, my); r = null; track._waitFull = true; }
+    if (r?.kind === 'audius') {
+      P.full = 'audius'; listen.track = { ...track, duration: r.duration };
+      diag(track, 'Audius (полная)', true, r.artist + ' — ' + r.title);
+      engine.load(r.url); P.loaded = true;
       if (autoplay) { lib.pushHistory(track); await engine.play(); } else P.loading = false;
-      if (my === token) bus.emit('state'); persist(); return;
+      if (my === token) bus.emit('state'); persist(); prefetchNext(); return;
     }
-    diag(track, 'Audius (полная)', false, 'не нашлась');
-  }
-  // → ищем ту же песню на SoundCloud и играем там целиком (официальный плеер SoundCloud)
-  if (track.preview && settings.fullYT !== false && settings.scFull !== false) {
-    const sc = await findSCTrack(track.artist, track.title).catch(() => null);
-    if (my !== token) return;
-    if (sc) {
+    if (r?.kind === 'sc') {
       P.full = 'sc'; bus.emit('track', track);
-      try { await engine.loadSC(sc.url, autoplay); if (my !== token) return; P.loaded = true; if (autoplay) lib.pushHistory(track); else P.loading = false; diag(track, 'SoundCloud (полная)', true, sc.title); bus.emit('yt:loaded', autoplay); if (my === token) bus.emit('state'); persist(); return; }
+      try { await engine.loadSC(r.url, autoplay); if (my !== token) return; P.loaded = true; if (autoplay) lib.pushHistory(track); else P.loading = false; diag(track, 'SoundCloud (полная)', true, r.title); bus.emit('yt:loaded', autoplay); armExtWatch(track, my); if (my === token) bus.emit('state'); persist(); prefetchNext(); return; }
       catch (e) { P.full = null; diag(track, 'SoundCloud (полная)', false, e.message); }
-    } else diag(track, 'SoundCloud (полная)', false, 'не нашлась');
-  }
-  // популярная песня (превью 30 с) → пробуем найти её целиком на YouTube
-  if (track.preview && yt.hasKey() && settings.fullYT !== false) {
-    let ids = null;
-    try { ids = await yt.find(track); } catch (e) { ytNotice(e.message); diag(track, 'YouTube', false, e.message); }
-    if (ids && !ids.length) diag(track, 'YouTube', false, 'видео не найдено');
-    if (my !== token) return;
-    if (ids?.length) {
-      P.full = 'yt';
-      listen.track = { ...track, duration: track.fullDuration || 0 };
-      bus.emit('track', track);
-      try {
-        await engine.loadYT(ids, autoplay, trackKeyYT(track));
-        if (my !== token) return;
-        P.loaded = true;
-        if (autoplay) lib.pushHistory(track); else P.loading = false;
-        bus.emit('yt:loaded', autoplay); diag(track, 'YouTube', true);
-      } catch (e) { P.full = null; ytNotice('проигрыватель YouTube не загрузился'); diag(track, 'YouTube', false, 'плеер не загрузился'); }
-      if (P.full) { if (my === token) bus.emit('state'); persist(); return; }
     }
-  } else if (track.preview && !yt.hasKey() && !previewHint) {
-    previewHint = true;
-    setTimeout(() => bus.emit('preview:first'), 1200);
+    if (r?.kind === 'yt') {
+      P.full = 'yt'; listen.track = { ...track, duration: track.fullDuration || 0 }; bus.emit('track', track);
+      try {
+        await engine.loadYT(r.ids, autoplay, trackKeyYT(track));
+        if (my !== token) return;
+        P.loaded = true; if (autoplay) lib.pushHistory(track); else P.loading = false;
+        bus.emit('yt:loaded', autoplay); diag(track, 'YouTube', true); armExtWatch(track, my);
+      } catch (e) { P.full = null; diag(track, 'YouTube', false, 'плеер не загрузился'); }
+      if (P.full) { if (my === token) bus.emit('state'); persist(); prefetchNext(); return; }
+    }
+    if (!r && !track._waitFull) diag(track, 'Полная версия', false, 'нет на Audius / SoundCloud' + (yt.hasKey() ? ' / YouTube' : ''));
+    delete track._waitFull;
+    if (!yt.hasKey() && !previewHint) { previewHint = true; setTimeout(() => bus.emit('preview:first'), 1200); }
   }
 
   const url = await srcFor(track);
@@ -137,7 +124,7 @@ async function loadAndPlay(track, autoplay = true) {
     await engine.play();
   } else P.loading = false;
   if (my === token) bus.emit('state');
-  persist();
+  persist(); prefetchNext();
 }
 // сторож: если обычный звук «завис» на загрузке 12 с — перезагружаем, при повторе — следующий трек
 let stallT = null, stallCount = 0;
@@ -175,8 +162,66 @@ async function findAudiusFull(t) {
   LS.set('aufull', fullCache);
   return val;
 }
+// ── Выбор источника: всё ищется одновременно, ответ кэшируется (следующие песни готовятся заранее)
+const resCache = new Map();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const within = (p, ms) => Promise.race([p, sleep(ms).then(() => null)]);
+export function resolveTrack(t) {
+  if (!t?.preview || settings.fullYT === false) return Promise.resolve(null);
+  if (resCache.has(t.id)) return resCache.get(t.id);
+  const job = (async () => {
+    let found = false;
+    const au = findAudiusFull(t).then((x) => (x ? (found = true, { kind: 'audius', ...x }) : null)).catch(() => null);
+    const sc = settings.scFull === false ? Promise.resolve(null) : findSCTrack(t.artist, t.title).then((x) => (x ? (found = true, { kind: 'sc', url: x.url, title: x.title }) : null)).catch(() => null);
+    // YouTube стартует чуть позже и только если Audius / SoundCloud ещё ничего не нашли — бережём лимит ключа
+    const ytP = yt.hasKey() && !settings.noYT ? sleep(600).then(() => (found ? null : yt.find(t))).then((ids) => (ids?.length ? { kind: 'yt', ids } : null)).catch((e) => { ytNotice(e.message); return null; }) : Promise.resolve(null);
+    const a = await within(au, 3500); if (a) return a;
+    const s1 = await within(sc, 4500); if (s1) return s1;
+    return within(ytP, 7000);
+  })();
+  resCache.set(t.id, job);
+  if (resCache.size > 300) resCache.delete(resCache.keys().next().value);
+  job.then((r) => { if (!r) setTimeout(() => resCache.delete(t.id), 5 * 60000); });
+  return job;
+}
+// играет отрывок, а полная нашлась позже — переключаемся с того же места
+function upgradeLater(track, job, my) {
+  job.then(async (r) => {
+    if (!r || my !== token || P.current !== track || P.full) return;
+    const at = engine.time || 0;
+    if (at > 25) return; // отрывок почти доигран — полная включится в следующий раз сразу
+    const unlocked = r.kind === 'audius' || (r.kind === 'sc' ? engine.scb?.unlocked : engine.ytbYT?.unlocked) || !/iPhone|iPad/.test(navigator.userAgent);
+    if (!unlocked) { toast('Нашлась полная версия — в следующий раз включится сразу'); return; }
+    diag(track, 'Полная версия (позже)', true, r.kind);
+    if (r.kind === 'audius') {
+      P.full = 'audius'; listen.track = { ...track, duration: r.duration };
+      engine.load(r.url); engine.el.addEventListener('loadedmetadata', () => engine.seek(at), { once: true }); await engine.play();
+    } else if (r.kind === 'sc') {
+      P.full = 'sc'; bus.emit('track', track);
+      try { const off = bus.on('audio:playing', () => { off(); if (at > 2) engine.seek(at); }); await engine.loadSC(r.url, true); armExtWatch(track, my); } catch { P.full = null; }
+    } else if (r.kind === 'yt') {
+      P.full = 'yt'; listen.track = { ...track, duration: track.fullDuration || 0 }; bus.emit('track', track);
+      try { const off = bus.on('audio:playing', () => { off(); if (at > 2) engine.seek(at); }); await engine.loadYT(r.ids, true, trackKeyYT(track)); armExtWatch(track, my); } catch { P.full = null; }
+    }
+    bus.emit('state'); toast('Играет целиком');
+  });
+}
+// следующие две песни очереди — заранее, пока играет текущая
+function prefetchNext() {
+  setTimeout(() => { for (const t of P.queue.slice(P.idx + 1, P.idx + 3)) if (t?.preview) resolveTrack(t).catch(() => {}); }, 2500);
+}
+// сторож для встроенных плееров: не заиграло за 8 с — сразу запасной вариант
+let extT = null;
+function armExtWatch(track, my) {
+  clearTimeout(extT);
+  extT = setTimeout(() => { if (my === token && P.current === track && (P.full === 'yt' || P.full === 'sc') && !engine.playing && !P.needTap) bus.emit('yt:error', 'slow'); }, 8000);
+}
+bus.on('audio:playing', () => clearTimeout(extT));
+bus.on('yt:needtap', () => { P.needTap = true; clearTimeout(extT); });
+bus.on('yt:started', () => { P.needTap = false; });
 // Заранее найти полную версию (кэшируется — при нажатии песня сразу играет целиком)
 export async function resolveFull(t) {
+  // в списке результатов — только Audius и SoundCloud (без трат лимита YouTube)
   if (!t?.preview || settings.fullYT === false) return null;
   const a = await findAudiusFull(t).catch(() => null);
   if (a) return { src: 'Audius' };
@@ -379,8 +424,16 @@ export function initPlayer() {
   bus.on('yt:error', async () => {
     const t = P.current; if (!t || (P.full !== 'yt' && P.full !== 'sc')) return;
     diag(t, P.full === 'sc' ? 'SoundCloud' : 'YouTube', false, 'запрет встраивания или ошибка плеера');
-    if (P.full === 'sc' || !t.url) { P.full = null; toast('Этот трек не играет — включаю следующий'); setTimeout(() => next(), 600); return; }
-    P.full = null; ytNotice('владельцы запретили встраивать эту песню');
+    clearTimeout(extT);
+    resCache.delete(t.id);
+    if (!t.url) { P.full = null; toast('Этот трек не играет — включаю следующий'); setTimeout(() => next(), 400); return; }
+    if (P.full === 'sc' && yt.hasKey() && !settings.noYT) {
+      engine.scb?.stop?.();
+      const ids = await yt.find(t).catch(() => null);
+      if (P.current !== t) return;
+      if (ids?.length) { P.full = 'yt'; try { await engine.loadYT(ids, true, trackKeyYT(t)); armExtWatch(t, token); bus.emit('state'); return; } catch { /* ниже — отрывок */ } }
+    }
+    P.full = null; toast('Полная версия не грузится — играет отрывок');
     const url = await srcFor(t); if (P.current !== t || !url) return;
     engine.load(url); await engine.play(); bus.emit('state');
   });
