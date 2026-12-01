@@ -1529,3 +1529,8 @@ body[data-mode="vibe"]:not([data-vdark="1"]) .mood.on { background: #1b1a1f !imp
 .icon-help { font-size: 13px; line-height: 1.45; }
 .icon-url { overflow-wrap: anywhere; font-weight: 600; color: var(--ink); }
 @media (max-width: 380px) { .icons-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.paste-link { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; margin: 4px 0 6px; border-radius: 16px; background: var(--surface); color: var(--ink); text-align: left; }
+.paste-link svg { width: 34px; height: 34px; flex: none; }
+.paste-link span { display: flex; flex-direction: column; gap: 2px; }
+.paste-link b { font: 700 16px var(--font-ui); }
+.paste-link small { font-size: 12.5px; color: var(--ink-2); line-height: 1.35; }
