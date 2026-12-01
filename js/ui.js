@@ -18,11 +18,11 @@ import { tune } from './wave.js';
 import { exportBackup, importBackup, importPlaylist, renderStats, follows, releases, GENRES, genreChart } from './features.js';
 import { openAlbum } from './artist.js';
 import { SCBackend, oembed as scOembed, findArtist } from './soundcloud.js';
-import { diag } from './player.js';
+import { diag, resolveFull } from './player.js';
 import { deezer } from './sources.js';
 import { getLyrics, candidates, choose, getOffset, setOffset } from './lyrics.js';
 import { readTags } from './id3.js';
-import { PLATS, CLOSED, platOf, SRC_NAME, ready as platReady, chartOf, spotify, scApi } from './platforms.js';
+import { PLATS, CLOSED, platOf, SRC_NAME, ready as platReady, chartOf, spotify, scApi, LOGO, SRC_LOGO } from './platforms.js';
 import { THEMES, extractPalette, toCss, accentFrom } from './visuals.js';
 
 const ic = (n) => `<svg class="ico"><use href="#i-${n}"/></svg>`;
@@ -49,7 +49,7 @@ function rowHTML(t, i) {
   t = hydrate(t);
   const lbl = t.local ? 'Файл' : files.has(t.id) ? 'Офлайн' : t.preview ? '30 с' : t.reupload ? 'перезалив' : '';
   return `<div class="row" data-i="${i}" data-id="${esc(t.id)}"><div class="cv">${coverIn(t)}<span class="eqi"><i></i><i></i><i></i></span></div>
-    <div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span style="overflow:hidden;text-overflow:ellipsis">${esc(t.artist)}</span>${lbl ? `<span class="badge ${t.preview ? 'pv' : ''}">${esc(lbl)}</span>` : ''}</div>${!t.local && (t.found || SRC_NAME[t.src]) ? `<div class="found">${esc(t.found || SRC_NAME[t.src])}${t.preview ? '' : ' · целиком'}</div>` : ''}</div>
+    <div class="meta"><div class="t">${esc(t.title)}</div><div class="a"><span style="overflow:hidden;text-overflow:ellipsis">${esc(t.artist)}</span>${lbl ? `<span class="badge ${t.preview ? 'pv' : ''}">${esc(lbl)}</span>` : ''}</div>${!t.local && (t.found || SRC_NAME[t.src]) ? `<div class="found ${t.preview ? '' : 'full'}">${LOGO[SRC_LOGO[t.found === 'Apple Music' ? 'itunes' : t.src]] || ''}<span>${esc(t.found || SRC_NAME[t.src])}${t.preview ? '' : ' · целиком'}</span></div>` : ''}</div>
     <span class="dur">${t.preview ? (t.fullDuration ? fmt(t.fullDuration) : '') : t.duration ? fmt(t.duration) : ''}</span><button class="ic sm" data-act="more" aria-label="Ещё">${ic('more')}</button></div>`;
 }
 function renderTracks(el, tracks, ctx = {}) {
@@ -199,15 +199,30 @@ function openRemixes(t) {
   showTab('search'); sType = 'remix'; renderTypeChips();
   $('#q').value = title; $('#screen-search').classList.add('typing'); runSearch();
 }
+// Заранее ищем полные версии верхних песен и подписываем «целиком» прямо в списке
+async function prefetchFull(list, getEl) {
+  const todo = list.filter((t) => t.preview);
+  let i = 0;
+  const worker = async () => {
+    while (i < todo.length) {
+      const t = todo[i++];
+      const r = await resolveFull(t).catch(() => null);
+      const el = getEl(); if (!el) return;
+      const f = el.querySelector(`.row[data-id="${CSS.escape(t.id)}"] .found`);
+      if (f) { f.innerHTML = (r ? LOGO[r.src === 'Audius' ? 'audius' : 'soundcloud'] : f.querySelector('svg')?.outerHTML || '') + `<span>${esc(r ? `${r.src} · целиком` : (t.found || SRC_NAME[t.src]) + ' · 30 с')}</span>`; f.classList.toggle('full', !!r); }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+}
 // Кружок площадки в поле поиска: выбрал площадку — ищешь и видишь чарт только там
 function renderPlatBtn() {
   const p = platOf(settings.searchScope || 'all'), b = $('#plat-btn');
-  b.style.setProperty('--pc', p.color); b.querySelector('span').textContent = p.short; b.classList.toggle('all', p.id === 'all');
+  b.innerHTML = `${LOGO[p.id] || LOGO.all}<span>${esc(p.id === 'all' ? 'Все' : p.name.replace(' Music', ''))}</span>`; b.setAttribute('aria-label', 'Площадка: ' + p.name);
 }
 function openPlatSheet() {
   const cur = settings.searchScope || 'all';
-  openSheet(`<div class="head"><b>Где искать</b></div>${PLATS.map((p) => `<button class="act plat-act ${p.id === cur ? 'on' : ''}" data-do="${p.id}"><span class="pdot" style="--pc:${p.color}">${esc(p.short)}</span><span class="pname">${esc(p.name)}<small>${platReady(p) ? esc(p.note) : p.need === 'yt' ? 'нужен ключ YouTube в Настройках' : 'войдите в Spotify в Настройках'}</small></span></button>`).join('')}
-    ${CLOSED.map(([n, why]) => `<div class="act plat-act off"><span class="pdot">—</span><span class="pname">${esc(n)}<small>${esc(why)}</small></span></div>`).join('')}`, (id) => {
+  openSheet(`<div class="head"><b>Где искать</b></div>${PLATS.map((p) => `<button class="act plat-act ${p.id === cur ? 'on' : ''}" data-do="${p.id}"><span class="plogo">${LOGO[p.id]}</span><span class="pname">${esc(p.name)}<small>${platReady(p) ? esc(p.note) : p.need === 'yt' ? 'нужен ключ YouTube в Настройках' : 'войдите в Spotify в Настройках'}</small></span></button>`).join('')}
+    ${CLOSED.map(([n, why]) => `<div class="act plat-act off"><span class="plogo">${LOGO.closed}</span><span class="pname">${esc(n)}<small>${esc(why)}</small></span></div>`).join('')}`, (id) => {
     const p = platOf(id);
     if (!platReady(p)) { showTab('settings'); setTimeout(() => { const g = p.need === 'yt' ? $('#yt-section') : $('#plat-section'); if (g) { g.open = true; g.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, 300); return; }
     settings.searchScope = id; saveSettings(); renderPlatBtn();
@@ -253,6 +268,8 @@ async function searchHome() {
     const ruTaste = langPref() === 'ru';
     out.innerHTML = (ruTaste ? `<h3 class="cap sec-title">Твои артисты</h3><div class="shelf" id="my-artists">${taste().topNames.slice(0, 10).map((n) => `<button class="acard" data-artist="${esc(n)}"><i style="background-image:url('${esc(picCache[n] || '')}')"></i><b>${esc(n)}</b></button>`).join('')}</div>` : '') + (chart.length ? `<h3 class="cap sec-title" id="chart-h">Популярное сейчас</h3><div class="chips" id="genres">${GENRES.map(([id, n]) => `<button class="chip ${id === 0 ? 'on' : ''}" data-g="${id}">${n}</button>`).join('')}${QUICK.map(([l, v]) => `<button class="chip" data-q="${esc(v)}">${l}</button>`).join('')}</div><div id="chart-list"></div>` : '') + (remixes.length ? '<h3 class="cap sec-title">Ремиксы <button class="text-link" id="rmx-more">Все</button></h3><div id="rmx-list"></div>' : '') + '<h3 class="cap sec-title">Полные треки</h3><div id="trend-list"></div>';
     if (remixes.length) { renderTracks($('#rmx-list'), remixes); $('#rmx-more').onclick = () => { sType = 'remix'; renderTypeChips(); $('#q').value = 'remix'; $('#screen-search').classList.add('typing'); runSearch(); }; }
+    const gb = $('#genres');
+    if (gb && gb.children.length > 8) { gb.insertAdjacentHTML('afterend', '<button class="text-link" id="genres-all">Все жанры</button>'); $('#genres-all').onclick = (e) => { gb.classList.add('all'); e.currentTarget.remove(); }; }
     $('#my-artists')?.addEventListener('click', (e) => { const b = e.target.closest('[data-artist]'); if (b) openArtist(b.dataset.artist, API); });
     if (ruTaste) taste().topNames.slice(0, 10).forEach((n) => { if (!(n in picCache)) artistPic(n).then((pic) => { const i = $(`#my-artists [data-artist="${CSS.escape(n)}"] i`); if (pic && i) i.style.backgroundImage = `url('${pic}')`; }); });
     if (ruTaste) { chartOf('itunes').then((c) => { if (c.items.length && $('#chart-list') && !$('#genres .chip.on:not([data-g="0"])')) { $('#chart-h').textContent = 'Чарт России'; renderTracks($('#chart-list'), c.items); } }); }
@@ -294,21 +311,32 @@ async function runSearch() {
     out.innerHTML = `<h3 class="cap sec-title">Ремиксы и версии</h3><div id="res-list"></div>`;
     renderTracks($('#res-list'), items); return;
   }
-  const { items, errors, relaxed } = await smartSearch(text, scope);
-  if (my !== seq) return;
   const names = { audius: 'Audius', itunes: 'Apple Music', deezer: 'Deezer', jamendo: 'Jamendo', local: 'Мои файлы', youtube: 'YouTube', soundcloud: 'SoundCloud', spotify: 'Spotify' };
-  const failed = errors.map((e) => names[e] || e).join(', ');
   const where = scope === 'all' ? '' : ' на ' + (names[scope] || scope);
-  if (!items.length) {
-    out.innerHTML = `<div class="empty"><span class="pen">${failed && errors.length && scope !== 'all' ? 'Нет связи с ' + failed : 'Ничего не нашлось' + where}</span>${scope !== 'all' ? 'Попробуйте искать везде.' : 'Попробуйте только название или только исполнителя.'}${failed ? '<br><br><button class="btn" id="retry">Повторить</button>' : ''}</div>${platformsHTML(text)}`;
-    if ($('#retry')) $('#retry').onclick = runSearch;
-    return;
-  }
-  bus.emit('searched', text);
-  if (sType === 'all') bestArtist(text, my);
-  sugSeq++; hideSuggest();
-  out.innerHTML = `<div id="best"></div><h3 class="cap sec-title">${relaxed ? 'Похожее' : 'Песни'}${where}</h3><div id="res-list"></div>${failed ? `<p class="foot">Не ответили: ${esc(failed)}</p>` : ''}${platformsHTML(text)}`;
-  renderTracks($('#res-list'), items);
+  let shown = false;
+  // быстрые результаты — сразу; SoundCloud / YouTube / Spotify дописываются, не сбивая прокрутку
+  const show = ({ items, errors, relaxed }, final) => {
+    if (my !== seq) return;
+    const failed = errors.map((e) => names[e] || e).join(', ');
+    if (!items.length) {
+      if (!final) return;
+      out.innerHTML = `<div class="empty"><span class="pen">${failed && errors.length && scope !== 'all' ? 'Нет связи с ' + failed : 'Ничего не нашлось' + where}</span>${scope !== 'all' ? 'Попробуйте искать везде.' : 'Попробуйте только название или только исполнителя.'}${failed ? '<br><br><button class="btn" id="retry">Повторить</button>' : ''}</div>${platformsHTML(text)}`;
+      if ($('#retry')) $('#retry').onclick = runSearch;
+      return;
+    }
+    if (!shown) {
+      shown = true;
+      bus.emit('searched', text);
+      if (sType === 'all') bestArtist(text, my);
+      sugSeq++; hideSuggest();
+      out.innerHTML = `<div id="best"></div><h3 class="cap sec-title"><span id="res-h">${relaxed ? 'Похожее' : 'Песни'}${where}</span><small class="res-more" id="res-more">${final ? '' : 'ищу на SoundCloud и YouTube…'}</small></h3><div id="res-list"></div><p class="foot" id="res-fail"></p>${platformsHTML(text)}`;
+    }
+    if (final) { $('#res-more').textContent = ''; $('#res-fail').textContent = failed ? 'Не ответили: ' + failed : ''; }
+    renderTracks($('#res-list'), items);
+    prefetchFull(items.slice(0, 8), () => my === seq ? $('#res-list') : null);
+  };
+  const res = await smartSearch(text, scope, { onPartial: (r) => show(r, false) });
+  show(res, true);
 }
 
 function platformsHTML(q) {

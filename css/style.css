@@ -1402,3 +1402,58 @@ body[data-skin="minimal"] .preset { width: auto; font-size: 12.5px; white-space:
 body[data-skin="minimal"] .preset .pv { height: auto; aspect-ratio: 3 / 4.2; }
 /* значение у групп настроек — в одну строку */
 body[data-skin="minimal"] #screen-settings .grp > summary em { white-space: nowrap; font-size: 15px; }
+
+/* ═════════ Вид в духе Deezer и LANE ═════════ */
+/* заголовки — жирный гротеск */
+body[data-skin="minimal"][data-font="strict"] .screen > h1.pen, body[data-skin="minimal"][data-font="strict"] .lib-h { font: 800 32px/1.05 var(--font-ui); letter-spacing: -.025em; }
+body[data-skin="minimal"][data-font="strict"] #screen-wave .hero .big { font: 800 30px/1.05 var(--font-ui); letter-spacing: -.025em; }
+body[data-skin="minimal"] .screen h3.cap, body[data-skin="minimal"] .sec-title { font: 700 21px/1.2 var(--font-ui) !important; letter-spacing: -.015em; }
+/* «Моя волна» — большая карточка, как Flow */
+body[data-skin="minimal"] #screen-wave .orb-stage { width: auto; max-width: none; aspect-ratio: 16 / 9; margin: 10px 0 14px; border-radius: 22px; overflow: hidden;
+  background: radial-gradient(120% 90% at 12% 15%, color-mix(in srgb, var(--accent) 85%, transparent), transparent 60%), radial-gradient(90% 80% at 90% 85%, color-mix(in srgb, var(--accent-2) 70%, #ff7a9a 30%), transparent 65%), color-mix(in srgb, var(--accent) 30%, #121218); }
+body[data-skin="minimal"] #screen-wave .orb-stage canvas { inset: 0; width: 100%; height: 100%; -webkit-mask-image: none; mask-image: none; opacity: .9; }
+body[data-skin="minimal"] #screen-wave .orb-stage::after { content: 'Моя волна'; position: absolute; left: 18px; bottom: 14px; font: 800 24px/1 var(--font-ui); letter-spacing: -.02em; color: #fff; text-shadow: 0 2px 12px rgba(0, 0, 0, .25); pointer-events: none; }
+body[data-skin="minimal"] #screen-wave .orb-btn { left: auto; top: auto; right: 16px; bottom: 14px; margin: 0; width: 56px; height: 56px; background: #fff; color: #111; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+body[data-skin="minimal"] #screen-wave .hero .big { display: none; }
+body[data-skin="minimal"] #screen-wave .hero { margin-top: 6px; }
+body[data-skin="minimal"] #screen-wave .top-line { font: 800 30px/1.1 var(--font-ui); letter-spacing: -.025em; color: var(--ink); }
+body[data-skin="minimal"] #screen-wave .top-line > span, body[data-skin="minimal"] #greet { font: inherit !important; color: var(--ink); }
+/* настроения — плотные пилюли */
+body[data-skin="minimal"] .mood { background: var(--surface); color: var(--ink); font-weight: 600; height: 36px; }
+body[data-skin="minimal"] .mood.on { background: var(--ink); color: var(--bg); }
+/* полки и обложки */
+body[data-skin="minimal"] .tcard i, body[data-skin="minimal"] .mix i { border-radius: 8px; }
+body[data-skin="minimal"] .tcard { width: 140px; } body[data-skin="minimal"] .tcard i { width: 140px; height: 140px; }
+body[data-skin="minimal"] .tcard b, body[data-skin="minimal"] .mix span { font-weight: 700; }
+/* нижнее меню во всю ширину и мини-плеер-полоса, как в LANE */
+body[data-skin="minimal"] #tabbar { left: 0; right: 0; bottom: 0; border-radius: 0; height: calc(58px + max(var(--sab), 6px)); padding: 0 8px max(var(--sab), 6px);
+  background: color-mix(in srgb, var(--bg) 94%, transparent); box-shadow: inset 0 .5px 0 var(--hair); }
+body[data-skin="minimal"] #tabbar button.on::before { display: none; }
+body[data-skin="minimal"] #tabbar button { color: var(--ink-3); font-size: 10.5px; font-weight: 600; }
+body[data-skin="minimal"] #tabbar button.on { color: var(--ink); }
+body[data-skin="minimal"] #mini { left: 8px; right: 8px; bottom: calc(58px + max(var(--sab), 6px) + 6px); height: 56px; border-radius: 12px; background: color-mix(in srgb, var(--surface) 96%, var(--accent) 4%); box-shadow: 0 8px 24px -10px rgb(0 0 0 / .45); -webkit-backdrop-filter: none; backdrop-filter: none; }
+body[data-skin="minimal"] .mini-prog { display: block; top: auto; bottom: 0; left: 10px; right: 10px; height: 2px; background: color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 2px; overflow: hidden; }
+body[data-skin="minimal"] .mini-prog i { background: var(--ink); }
+body[data-skin="minimal"] .mini-cover { width: 40px; height: 40px; border-radius: 6px; }
+body[data-skin="minimal"][data-tabs="icons"] #tabbar { height: calc(50px + max(var(--sab), 6px)); border-radius: 0; }
+/* поиск: логотип площадки и плитки жанров */
+.plat-btn { gap: 6px; padding: 0 10px 0 3px; height: 32px; border-radius: 16px; background: var(--surface); }
+.plat-btn svg { width: 24px; height: 24px; flex: none; }
+.plat-btn span { font: 600 13px var(--font-ui); }
+.plat-act .plogo svg { width: 34px; height: 34px; display: block; }
+.plat-act .plogo { flex: none; color: var(--ink-2); }
+.row .found { display: flex; align-items: center; gap: 5px; }
+.row .found svg { width: 13px; height: 13px; flex: none; }
+.row .found.full span { color: var(--ink-2); font-weight: 500; }
+body[data-skin="minimal"] #genres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0 0 6px; overflow: visible; }
+body[data-skin="minimal"] #genres .chip { height: 64px; border-radius: 10px; display: flex; align-items: flex-end; justify-content: flex-start; padding: 10px 12px; font: 700 15px var(--font-ui); color: #fff !important; background: var(--g, #555) !important; box-shadow: none; white-space: normal; text-align: left; }
+body[data-skin="minimal"] #genres .chip.on { box-shadow: inset 0 0 0 2.5px #fff, 0 0 0 2px var(--g) !important; }
+#genres .chip:nth-child(8n+1) { --g: linear-gradient(135deg, #8b5cf6, #5b2bd6); } #genres .chip:nth-child(8n+2) { --g: linear-gradient(135deg, #ff6b6b, #c0304a); }
+#genres .chip:nth-child(8n+3) { --g: linear-gradient(135deg, #2ec4b6, #13807a); } #genres .chip:nth-child(8n+4) { --g: linear-gradient(135deg, #ff9f43, #d1621c); }
+#genres .chip:nth-child(8n+5) { --g: linear-gradient(135deg, #4d96ff, #2457c5); } #genres .chip:nth-child(8n+6) { --g: linear-gradient(135deg, #f15bb5, #9b2c83); }
+#genres .chip:nth-child(8n+7) { --g: linear-gradient(135deg, #3a3a46, #1c1c24); } #genres .chip:nth-child(8n+8) { --g: linear-gradient(135deg, #8ac926, #4d8a12); }
+.res-more { font: 500 13px var(--font-ui); color: var(--ink-3); margin-left: 10px; letter-spacing: 0; }
+/* тёмная тема: чистый чёрный фон, без синевы */
+body[data-skin="minimal"][data-mode="dark"] .wave-card, body[data-skin="minimal"][data-mode="dark"] .lib-cats, body[data-skin="minimal"][data-mode="dark"] .grp { background: var(--surface); }
+body[data-skin="minimal"] #genres:not(.all) .chip:nth-child(n+9) { display: none; }
+#genres-all { margin: 2px 0 8px; }

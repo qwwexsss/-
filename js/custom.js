@@ -27,6 +27,12 @@ export const LOOK = [
 ];
 // «Минимал» по умолчанию: чистые линии в волне и у обложки
 const DEF = { ...Object.fromEntries(LOOK.map(([k, , o]) => [k, o[0][0]])), orb: 'lines', viz: 'none' };
+// один раз: тёмный вид в духе Deezer и LANE
+if (!settings.dzLook) {
+  settings.dzLook = true; settings.mode = 'dark'; settings.pal = 'violet'; settings.ownStyle = false; settings.laneLayout = true;
+  settings.look = { ...(settings.look || {}), skin: 'minimal', font: 'strict', layout: 'full' };
+  saveSettings();
+}
 export const look = () => {
   const L = { ...DEF, ...(settings.look || {}) };
   if (L.tabs === 'capsule') L.tabs = 'labels';
@@ -50,7 +56,7 @@ const FONTS = {
   plexmono: G + 'IBM+Plex+Mono:wght@400;500;600&display=swap',
 };
 // Мягкие палитры: одна светлота у всех акцентов (OKLCH L≈0.63), контраст проверен
-export const PALETTES = {"sky": {"name_ru": "Небо","accent": "#468FCA","accent2": "#91BDE3","accent3": "#E1EFFC","bg": "#FBFDFF","surface": "#F0F5FA","ink": "#151F28","ink2": "#5A6672","line": "#DEE4E9","tint": "#CAE3FA"},"apricot": {"name_ru": "Абрикос","accent": "#C57036","accent2": "#E1A988","accent3": "#FCE8DD","bg": "#FFFCFB","surface": "#FAF3EF","ink": "#281B13","ink2": "#726157","line": "#E9E1DC","tint": "#FAD8C4"},"sage": {"name_ru": "Шалфей","accent": "#5B9A69","accent2": "#9CC3A3","accent3": "#E4F1E6","bg": "#FCFDFC","surface": "#F1F6F2","ink": "#182119","ink2": "#5D685F","line": "#DFE5E0","tint": "#D0E7D4"},"lavender": {"name_ru": "Лаванда","accent": "#8E7AC7","accent2": "#BAAFE1","accent3": "#EDEAFB","bg": "#FDFCFE","surface": "#F5F3F9","ink": "#1F1C28","ink2": "#656271","line": "#E3E2E9","tint": "#E1DBF9"},"rose": {"name_ru": "Пудра","accent": "#C16C7C","accent2": "#DEA6AF","accent3": "#FBE7EA","bg": "#FEFCFC","surface": "#F9F2F3","ink": "#271A1C","ink2": "#716062","line": "#E9E0E2","tint": "#F8D5DB"},"sand": {"name_ru": "Песок","accent": "#AA8052","accent2": "#CDB296","accent3": "#F4EBE2","bg": "#FEFCFB","surface": "#F7F4F0","ink": "#231D16","ink2": "#6B635B","line": "#E6E2DE","tint": "#EDDDCC"},"mist": {"name_ru": "Туман","accent": "#6F8EA4","accent2": "#A7BAC9","accent3": "#E7EEF3","bg": "#FCFDFE","surface": "#F2F5F7","ink": "#1A1F23","ink2": "#5F666B","line": "#E0E3E6","tint": "#D6E1EA"},"night": {"name_ru": "Ночь","accent": "#8FC4F1","accent2": "#5F8BB1","accent3": "#1C3346","bg": "#0F1726","surface": "#192232","ink": "#EBF1F7","ink2": "#A3B0BB","line": "#283040","tint": "#1C2E49"}};
+export const PALETTES = {"violet": {"name_ru": "Фиалка","accent": "#8B5CF6","accent2": "#BBA3FA","accent3": "#EEE8FE","bg": "#FDFCFF","surface": "#F4F1FC","ink": "#1C1726","ink2": "#625C70","line": "#E4E0EE","tint": "#E2D9FC"},"sky": {"name_ru": "Небо","accent": "#468FCA","accent2": "#91BDE3","accent3": "#E1EFFC","bg": "#FBFDFF","surface": "#F0F5FA","ink": "#151F28","ink2": "#5A6672","line": "#DEE4E9","tint": "#CAE3FA"},"apricot": {"name_ru": "Абрикос","accent": "#C57036","accent2": "#E1A988","accent3": "#FCE8DD","bg": "#FFFCFB","surface": "#FAF3EF","ink": "#281B13","ink2": "#726157","line": "#E9E1DC","tint": "#FAD8C4"},"sage": {"name_ru": "Шалфей","accent": "#5B9A69","accent2": "#9CC3A3","accent3": "#E4F1E6","bg": "#FCFDFC","surface": "#F1F6F2","ink": "#182119","ink2": "#5D685F","line": "#DFE5E0","tint": "#D0E7D4"},"lavender": {"name_ru": "Лаванда","accent": "#8E7AC7","accent2": "#BAAFE1","accent3": "#EDEAFB","bg": "#FDFCFE","surface": "#F5F3F9","ink": "#1F1C28","ink2": "#656271","line": "#E3E2E9","tint": "#E1DBF9"},"rose": {"name_ru": "Пудра","accent": "#C16C7C","accent2": "#DEA6AF","accent3": "#FBE7EA","bg": "#FEFCFC","surface": "#F9F2F3","ink": "#271A1C","ink2": "#716062","line": "#E9E0E2","tint": "#F8D5DB"},"sand": {"name_ru": "Песок","accent": "#AA8052","accent2": "#CDB296","accent3": "#F4EBE2","bg": "#FEFCFB","surface": "#F7F4F0","ink": "#231D16","ink2": "#6B635B","line": "#E6E2DE","tint": "#EDDDCC"},"mist": {"name_ru": "Туман","accent": "#6F8EA4","accent2": "#A7BAC9","accent3": "#E7EEF3","bg": "#FCFDFE","surface": "#F2F5F7","ink": "#1A1F23","ink2": "#5F666B","line": "#E0E3E6","tint": "#D6E1EA"},"night": {"name_ru": "Ночь","accent": "#B79BFF","accent2": "#8B6CF0","accent3": "#2A2340","bg": "#0E0E12","surface": "#1A1A21","ink": "#F4F4F6","ink2": "#A3A3AE","line": "#2A2A33","tint": "#221C33"}};
 export const isDark = () => settings.mode === 'dark' || settings.pal === 'night' || (settings.mode !== 'light-only' && settings.autoDark !== false && matchMedia('(prefers-color-scheme: dark)').matches);
 export const curPal = () => (isDark() ? 'night' : (PALETTES[settings.pal] ? settings.pal : 'sky'));
 // Пресеты: стиль + палитра + вид в один тап
@@ -60,7 +66,7 @@ export const PRESETS = [
   ['Тёмный', { mode: 'dark', look: { layout: 'full', font: 'strict' } }],
   ['Стекло', { mode: 'glass', look: { layout: 'full', font: 'pen' } }],
 ];
-export const PAL_SHOWN = ['sky', 'apricot', 'sage', 'lavender', 'rose', 'mist'];
+export const PAL_SHOWN = ['violet', 'sky', 'apricot', 'sage', 'rose', 'mist'];
 const PV = { classic: ['#ffffff', '#1c1c1e', '#fa2d48'], vision: ['#7d8fa8', '#ffffff', '#ffffff'], paper: ['#f5f1ea', '#16130f', '#c8321e'], retro: ['#d6d5d0', '#141414', '#ff5a1f'], sona: ['#e8f3fe', '#0f1c3d', '#4a9ff0'] };
 // Стили целиком: своя тема под ними + шрифты. Цвета и формы — в css (body[data-skin])
 export const SKINS = {
