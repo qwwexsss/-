@@ -1534,3 +1534,5 @@ body[data-mode="vibe"]:not([data-vdark="1"]) .mood.on { background: #1b1a1f !imp
 .paste-link span { display: flex; flex-direction: column; gap: 2px; }
 .paste-link b { font: 700 16px var(--font-ui); }
 .paste-link small { font-size: 12.5px; color: var(--ink-2); line-height: 1.35; }
+.ya-frame { margin: 6px 8px 10px; border-radius: 14px; overflow: hidden; height: 140px; background: #fff; }
+.ya-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
