@@ -45,6 +45,40 @@ export function openPlaylist(id, out, act, api) {
   $('#pl-play').onclick = () => api.playList(p.tracks.map(api.hydrate), 0);
   $('#pl-shuf').onclick = () => api.playList(p.tracks.map(api.hydrate).sort(() => Math.random() - 0.5), 0);
   $('#pl-edit').onclick = () => openEditor(api, p, () => openPlaylist(id, out, act, api), () => renderPlaylists(out, act, api));
+  out.insertAdjacentHTML('beforeend', `<div class="rec-box"><h3 class="cap sec-title">Рекомендуемые <button class="text-link" id="rec-more">Обновить</button></h3><p class="sub">на основе песен в этом плейлисте</p><div id="pl-rec"></div></div>`);
+  const draw = async () => {
+    const box = $('#pl-rec'); if (!box) return;
+    box.innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+    const recs = await recommend(p, api).catch(() => []);
+    if (!document.contains(box)) return;
+    if (!recs.length) { box.innerHTML = '<div class="empty">Добавьте пару песен — появятся рекомендации</div>'; return; }
+    box.innerHTML = recs.map((t, i) => `<div class="row rec" data-i="${i}"><div class="cv" style="background-image:url('${esc(t.cover || '')}')"></div><div class="meta"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div><button class="ic add" data-add="${i}" aria-label="Добавить">${api.ic('plus')}</button></div>`).join('');
+    box.onclick = (e) => {
+      const ad = e.target.closest('[data-add]');
+      if (ad) { const t = recs[+ad.dataset.add]; PL.add(p.id, t); ad.closest('.row').remove(); api.toast('Добавлено в «' + p.name + '»'); return; }
+      const r = e.target.closest('.row'); if (r) api.playList(recs, +r.dataset.i);
+    };
+  };
+  $('#rec-more').onclick = draw;
+  draw();
+}
+// Рекомендации: исполнители плейлиста и похожие на них, без уже добавленных песен
+async function recommend(p, api) {
+  const counts = {};
+  for (const t of p.tracks) { const a = String(t.artist || '').split(/,|&| feat\.?| ft\.?/i)[0].trim(); if (a) counts[a] = (counts[a] || 0) + 1; }
+  let names = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, 3);
+  if (!names.length) names = api.taste().topNames.slice(0, 3);
+  if (!names.length) return [];
+  const have = new Set(p.tracks.map((t) => (t.artist + '|' + t.title).toLowerCase()));
+  const pool = [];
+  for (const n of names) {
+    const a = await api.deezer.artistByName(n).catch(() => null); if (!a) continue;
+    const rel = (await api.deezer.related(a.id, 6).catch(() => [])).sort(() => Math.random() - 0.5).slice(0, 3);
+    const lists = await Promise.all([api.deezer.top(a.id, 6).catch(() => []), ...rel.map((r) => api.deezer.top(r.id, 3).catch(() => []))]);
+    lists.forEach((l) => pool.push(...l));
+  }
+  const seen = new Set();
+  return pool.filter((t) => { const k = (t.artist + '|' + t.title).toLowerCase(); if (have.has(k) || seen.has(k)) return false; seen.add(k); return true; }).sort(() => Math.random() - 0.5).slice(0, 10);
 }
 
 export function openEditor(api, p, done, deleted) {
