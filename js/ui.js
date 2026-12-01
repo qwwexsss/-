@@ -37,7 +37,7 @@ function showTab(t) {
   $$('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
   if (t === 'library') renderLibrary();
   if (t === 'search') searchHome();
-  if (t === 'wave') V.orb?.resize();
+  if (t === 'wave') { V.orb?.resize(); renderHome(); }
 }
 
 // ───────────────────────── Треки в списках ─────────────────────────
@@ -278,6 +278,55 @@ function platformsHTML(q) {
 let libTab = null;
 async function loadLocal() {
   try { const l = await files.list(); localMap = new Map(l.map((t) => [t.id, t])); } catch { /* нет IndexedDB */ }
+}
+// ═════════ Главная: полки под волной (миксы, недавнее, ремиксы, чарт, релизы, артисты) ═════════
+let homeCache = null, homeData = {};
+const shelf = (title, items, more) => items.length ? `<section class="shelf-sec"><h3 class="cap sec-title">${title}${more ? `<button class="text-link" data-more="${more}">Все</button>` : ''}</h3><div class="shelf">${items}</div></section>` : '';
+const tcard = (t, i, key) => `<button class="tcard" data-sh="${key}" data-i="${i}"><i style="background-image:url('${esc(t.cover || '')}')">${t.cover ? '' : `<span>${esc(initial(t))}</span>`}</i><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></button>`;
+async function renderHome(force) {
+  const box = $('#home-feed'); if (!box) return;
+  const ts = taste();
+  const top = ts.topNames.slice(0, 3);
+  const recent = []; const seen = new Set();
+  for (const t of lib.history) { const k = t.id; if (seen.has(k)) continue; seen.add(k); recent.push(t); if (recent.length >= 12) break; }
+  homeData.recent = recent;
+  const mixes = top.map((n, i) => `<button class="mix" data-mix="${esc(n)}"><i class="mx${i}"><b>${esc(n)}</b></i><span>Микс ${i + 1}</span><small>${esc(n)} и похожие</small></button>`).join('');
+  const sk = '<div class="shelf">' + '<div class="tcard sk"><i></i><b></b></div>'.repeat(4) + '</div>';
+  const draw = () => {
+    const d = homeData;
+    box.innerHTML = shelf('Миксы для тебя', mixes)
+      + shelf('Недавно играли', recent.map((t, i) => tcard(t, i, 'recent')).join(''))
+      + (d.remix ? shelf('Ремиксы недели', d.remix.map((t, i) => tcard(t, i, 'remix')).join(''), 'remix') : `<section class="shelf-sec"><h3 class="cap sec-title">Ремиксы недели</h3>${sk}</section>`)
+      + (d.chart ? `<section class="shelf-sec"><h3 class="cap sec-title">Чарт<button class="text-link" data-more="chart">Все</button></h3><div class="chart5">${d.chart.slice(0, 5).map((t, i) => `<button class="c5" data-sh="chart" data-i="${i}"><em>${i + 1}</em><i style="background-image:url('${esc(t.cover || '')}')"></i><span><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span></button>`).join('')}</div></section>` : '')
+      + (d.rel ? shelf('Новые релизы', d.rel.map((a, i) => `<button class="tcard" data-al="${i}"><i style="background-image:url('${esc(a.cover_medium || a.cover_big || '')}')"></i><b>${esc(a.title)}</b><small>${esc(a.artist?.name || '')}</small></button>`).join('')) : '')
+      + (d.artists?.length ? shelf('Тебе может понравиться', d.artists.map((a, i) => `<button class="acard" data-ar="${i}"><i style="background-image:url('${esc(a.picture_medium || '')}')"></i><b>${esc(a.name)}</b></button>`).join('')) : '')
+      + (d.fresh ? shelf('Полные треки', d.fresh.map((t, i) => tcard(t, i, 'fresh')).join('')) : '');
+  };
+  draw();
+  if (homeCache && !force && Date.now() - homeCache < 10 * 60000) return;
+  homeCache = Date.now();
+  const [remix, chart, rel, fresh, artists] = await Promise.all([
+    audius.search('remix', { limit: 40 }).then((l) => l.filter((t) => REMIX.test(t.title)).sort((a, b) => (b.plays || 0) - (a.plays || 0)).slice(0, 12)).catch(() => []),
+    deezer.chart(20).catch(() => []),
+    deezer.releases(14).catch(() => []),
+    audius.trending({ time: 'week', limit: 12 }).catch(() => []),
+    (async () => { if (!top[0]) return []; const a = await deezer.artistByName(top[0]); return a ? (await deezer.related(a.id, 12)).slice(0, 12) : []; })().catch(() => []),
+  ]);
+  homeData = { recent, remix, chart, rel, fresh, artists };
+  draw();
+}
+function initHome() {
+  const box = $('#home-feed');
+  box.addEventListener('click', (e) => {
+    const mx = e.target.closest('[data-mix]'); if (mx) { playMix(mx.dataset.mix); return; }
+    const c = e.target.closest('[data-sh]'); if (c) { const list = homeData[c.dataset.sh] || []; playList(list.map(hydrate), +c.dataset.i); return; }
+    const al = e.target.closest('[data-al]'); if (al) { const a = homeData.rel[+al.dataset.al]; showTab('search'); $('#artist-view').hidden = false; openAlbum(a, a.artist || { name: '' }, API); return; }
+    const ar = e.target.closest('[data-ar]'); if (ar) { showTab('search'); openArtist(homeData.artists[+ar.dataset.ar], API); return; }
+    const m = e.target.closest('[data-more]');
+    if (m) { showTab('search'); if (m.dataset.more === 'remix') { sType = 'remix'; renderTypeChips(); $('#q').value = 'remix'; $('#screen-search').classList.add('typing'); runSearch(); } }
+  });
+  renderHome();
+  bus.on('likes', () => { if (tab === 'wave') renderHome(); });
 }
 // «Микс»: песни исполнителя и похожих — как дейли-миксы
 async function playMix(name) {
@@ -949,7 +998,7 @@ function makeSeekWave() {
   $('#seek').style.setProperty('--wavemask', svg);
 }
 function initExtras() {
-  initWaveCard(); initVoice(); initJudgeFixes(); initPlanFeatures();
+  initWaveCard(); initVoice(); initJudgeFixes(); initPlanFeatures(); initHome();
   initEditor(API);
   const q = $('#q');
   q.addEventListener('input', () => { renderHistory(); suggest(); $('#quick').hidden = !!q.value.trim(); });

@@ -39,6 +39,18 @@ export const trackKeyYT = (track) => low(primary(track.artist) + ' — ' + clean
 export const yt = {
   hasKey: () => !!(settings.ytKey && settings.ytKey.trim()),
   async check(key) { await apiSearch('test', key, 1); return true; },
+  // Поиск песен на YouTube (там есть почти всё: ремиксы, андеграунд, то, что лежит на SoundCloud и в Яндексе)
+  async search(q, n = 12) {
+    if (!yt.hasKey()) return [];
+    const items = await apiSearch(q, settings.ytKey.trim(), n);
+    const dec = (x) => String(x || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    return items.filter((v) => v.id?.videoId).map((v) => {
+      const raw = dec(v.snippet.title), ch = dec(v.snippet.channelTitle).replace(/ - Topic$/, '');
+      const m = raw.split(/\s[-–—]\s/);
+      const artist = m.length >= 2 ? m[0].trim() : ch, title = (m.length >= 2 ? m.slice(1).join(' - ') : raw).replace(/\((official|lyric|lyrics|audio|video|клип|премьера)[^)]*\)|\[(official|lyric|lyrics|audio|video)[^\]]*\]/gi, '').trim();
+      return { id: 'yt:' + v.id.videoId, src: 'youtube', ytIds: [v.id.videoId], title, artist, cover: v.snippet.thumbnails?.high?.url || v.snippet.thumbnails?.medium?.url, duration: 0, plays: 0 };
+    });
+  },
   // Песня → список подходящих видео (лучшее первым; если первое не встраивается — пробуем следующее)
   async find(track) {
     const k = trackKeyYT(track);

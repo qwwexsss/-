@@ -248,8 +248,10 @@ export async function startWave(moodId) {
   P.loading = true; bus.emit('wave'); bus.emit('state');
   const excl = new Set(lib.history.slice(0, 40).map((t) => t.id));
   let batch = await buildBatch(wid, { exclude: excl }).catch(() => []);
-  if (!batch.length) { await new Promise((r) => setTimeout(r, 1500)); batch = await buildBatch(wid, { exclude: excl }).catch(() => []); } // повтор при сбое сети
-  if (!batch.length) { P.loading = false; P.wave = null; bus.emit('wave'); bus.emit('state'); toast('Не удалось собрать волну — проверь интернет'); return false; }
+  // строгие настройки (только полные, язык, андеграунд) могли отсеять всё — тогда собираем без них
+  if (!batch.length) { diag({ title: 'волна', artist: wid }, 'wave', false, 'пусто — собираю без ограничений'); batch = await buildBatch(wid, { exclude: excl, relaxed: true }).catch(() => []); }
+  if (!batch.length) { await new Promise((r) => setTimeout(r, 1500)); batch = await buildBatch(wid, { exclude: new Set(), relaxed: true }).catch(() => []); }
+  if (!batch.length) { P.loading = false; P.wave = null; bus.emit('wave'); bus.emit('state'); toast(navigator.onLine === false ? 'Нет интернета' : 'Сервисы музыки не ответили — попробуйте ещё раз'); diag({ title: 'волна', artist: wid }, 'wave', false, 'не собралась'); return false; }
   await playList(batch, 0, { wave: { mood: wid } });
   return true;
 }
@@ -260,14 +262,15 @@ async function refill() {
   try {
     const exclude = new Set([...P.queue.map((t) => t.id), ...lib.history.slice(0, 40).map((t) => t.id)]);
     const recent = P.queue.slice(-4).map((t) => (t.artist || '').toLowerCase());
-    const batch = await buildBatch(P.wave.mood, { exclude, recentArtists: recent });
+    let batch = await buildBatch(P.wave.mood, { exclude, recentArtists: recent });
+    if (!batch.length) batch = await buildBatch(P.wave.mood, { exclude, recentArtists: recent, relaxed: true });
     if (!batch.length) throw new Error('empty');
     P.queue.push(...batch); refillTry = 0;
     bus.emit('queue'); persist();
   } catch {
     // нет сети — ждём и пробуем снова (2 → 5 → 15 с, и сразу при появлении интернета)
     refillTry++;
-    if (refillTry === 1) toast('Нет сети — волна продолжится, когда появится интернет');
+    if (refillTry === 1 && navigator.onLine === false) toast('Нет сети — волна продолжится, когда появится интернет');
     setTimeout(() => { if (P.wave && P.queue.length - P.idx <= 2) refill(); }, [2000, 5000, 15000][Math.min(refillTry - 1, 2)]);
   } finally { refilling = false; }
 }

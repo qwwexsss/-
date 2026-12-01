@@ -95,10 +95,10 @@ async function deezerRecs(seedNames, wantNew) {
 }
 
 // Собирает пачку кандидатов, оценивает и возвращает лучшие.
-export async function buildBatch(moodId, { exclude = new Set(), recentArtists = [] } = {}) {
+export async function buildBatch(moodId, { exclude = new Set(), recentArtists = [], relaxed = false } = {}) {
   const artistSeed = String(moodId).startsWith('artist:') ? String(moodId).slice(7) : null;
   const mood = MOODS.find((m) => m.id === moodId) || MOODS[0];
-  const ts = taste(), T = tune();
+  const ts = taste(), T = relaxed ? { char: 'balance', pop: 'all', lang: 'all' } : tune();
   const seeds = artistSeed ? [artistSeed] : ts.topNames;
   const isMy = mood.id === 'my' || !!artistSeed;
   const off = () => Math.floor(Math.random() * 30);
@@ -121,8 +121,12 @@ export async function buildBatch(moodId, { exclude = new Set(), recentArtists = 
     const genre = isMy && myGenres.length ? rand(myGenres) : rand(mood.genres.length ? mood.genres : ['Electronic']);
     if (T.pop !== 'under') auJobs.push(tag(guard(audius.trending({ genre, time: rand(['week', 'month', 'allTime']), limit: 20, offset: off() })), 'в тренде: ' + genre));
   }
-  const usePreviews = settings.wavePreviews !== false && T.pop !== 'under' && seeds.length && (isMy || Math.random() < 0.3 || T.pop === 'popular');
+  const usePreviews = (relaxed || settings.wavePreviews !== false) && T.pop !== 'under' && seeds.length && (isMy || relaxed || Math.random() < 0.3 || T.pop === 'popular');
   if (usePreviews) dzJobs.push(deezerRecs(seeds, T.char === 'new').catch(() => []));
+  if (relaxed) {
+    dzJobs.push(guard(deezer.chart(30)).then((l) => l.map((t) => ({ ...t, _why: 'популярное сейчас' }))));
+    auJobs.push(tag(guard(audius.trending({ time: 'week', limit: 30 })), 'в тренде'));
+  }
 
   const [auPool, dzPool] = await Promise.all([Promise.all(auJobs).then((x) => x.flat()), Promise.all(dzJobs).then((x) => x.flat())]);
   const discW = T.char === 'fav' ? 0 : T.char === 'new' ? 1.8 : 0.9;

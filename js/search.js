@@ -4,6 +4,7 @@ import { audius, itunes, deezer, jamendo, trackKey } from './sources.js';
 import { files } from './files.js';
 import { settings } from './store.js';
 import { kidsOK } from './features.js';
+import { yt } from './youtube.js';
 
 const SOURCES = {
   audius: (q, n) => audius.search(q, { limit: n }),
@@ -11,8 +12,9 @@ const SOURCES = {
   deezer: (q, n) => deezer.search(q, { limit: n }),
   local: (q) => files.search(q),
   jamendo: (q, n) => (settings.jamendoKey ? jamendo.search(q, { limit: n }) : Promise.resolve([])),
+  youtube: (q, n) => yt.search(q, Math.min(n, 12)),
 };
-export const SCOPES = [['all', 'Везде'], ['deezer', 'Deezer'], ['itunes', 'Превью iTunes'], ['audius', 'Полные треки'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
+export const SCOPES = [['all', 'Везде'], ['youtube', 'YouTube'], ['deezer', 'Deezer'], ['itunes', 'Apple Music'], ['audius', 'Audius'], ['local', 'Мои файлы'], ['jamendo', 'Jamendo']];
 
 // ---- транслитерация ----
 const C2L = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
@@ -71,12 +73,15 @@ function relevance(t, qws) {
   for (const w of qws) s += Math.max(wordMatch(w, t.title) * 0.9, wordMatch(w, t.artist) * 1.3, wordMatch(w, t.album) * 0.5);
   if (t.src === 'audius' && !qws.some((w) => wordMatch(w, t.artist)) && qws.some((w) => wordMatch(w, t.title))) s -= 0.8;
   if (!t.preview) s += 0.3;
+  if (t.src === 'youtube') s += 0.4; // целиком и почти всё есть
   return s;
 }
 
-async function run(scope, q, n) {
-  const ids = scope === 'all' ? Object.keys(SOURCES).filter((k) => settings.sources[k]) : [scope];
-  const res = await Promise.allSettled(ids.map((k) => SOURCES[k](q, n)));
+async function run(scope, q, n, noYT) {
+  const ids = scope === 'all' ? Object.keys(SOURCES).filter((k) => settings.sources[k] || (k === 'youtube' && yt.hasKey())) : [scope];
+  const use = noYT ? ids.filter((k) => k !== 'youtube') : ids;
+  const res = await Promise.allSettled(use.map((k) => SOURCES[k](q, n)));
+  ids.length = 0; ids.push(...use);
   const items = [], errors = [];
   res.forEach((r, i) => { if (r.status === 'fulfilled') items.push(...r.value); else errors.push(ids[i]); });
   return { items, errors, ids };
@@ -95,7 +100,7 @@ export async function smartSearch(q, scope = 'all') {
     if (hasLat(q) && !hasCyr(q)) variants.add(toCyr(q));
     if (qws.length > 1) for (const w of qws.slice(0, 3)) { variants.add(w); if (hasCyr(w)) variants.add(toLat(w)); else variants.add(toCyr(w)); }
     variants.delete(q.toLowerCase());
-    const more = await Promise.all([...variants].slice(0, 6).map((v) => run(scope, v, 15)));
+    const more = await Promise.all([...variants].slice(0, 6).map((v) => run(scope, v, 15, scope === 'all')));
     for (const m of more) { pool.push(...m.items); m.errors.forEach((e) => errors.add(e)); }
     relaxed = true;
   }
