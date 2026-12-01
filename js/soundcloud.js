@@ -45,7 +45,7 @@ export async function findArtist(name) {
 }
 
 // Песня на SoundCloud: страница артиста + адрес трека по названию, проверяем через oEmbed
-const trackCache = LS.get('sctracks', {});
+const trackCache = LS.get('sctracks2', {});
 const cleanT = (t) => String(t || '').replace(/\((feat|ft|prod)[^)]*\)|\[[^\]]*\]/gi, ' ').replace(/\b(feat|ft)\.?\s.*$/i, ' ').replace(/\s+/g, ' ').trim();
 export async function findTrack(artist, title) {
   const key = nrm(artist) + '|' + nrm(title);
@@ -63,8 +63,18 @@ export async function findTrack(artist, title) {
         if (o && want && (got.includes(want.slice(0, 8)) || want.includes(got.slice(0, 8)))) { found = { url, title: o.title, cover: o.cover }; break; }
       }
     }
+    // адрес не угадали — ищем название в списке треков исполнителя (страница, где их больше всего)
+    if (!found) {
+      const pages = (await findArtists(String(artist).split(/,|&| feat\.?| ft\.?| x /i)[0].trim()).catch(() => [])).slice(0, 2);
+      const lists = await Promise.all(pages.map((pg) => pageTracks(pg.url + '/tracks', 50).catch(() => [])));
+      const want = nrm(lat(cleanT(title).replace(/\(.*?\)/g, '')));
+      const all = lists.flat();
+      const hit = want.length >= 2 && (all.find((x) => nrm(lat(cleanT(x.title).replace(/\(.*?\)|\[.*?\]|#\S+/g, ''))) === want)
+        || all.find((x) => { const xt = nrm(lat(x.title)); return xt.startsWith(want) || (want.length >= 4 && xt.includes(want)); }));
+      if (hit) found = { url: hit.sc, title: hit.title, cover: hit.cover };
+    }
   } catch { /* нет связи — не запоминаем */ return null; }
-  trackCache[key] = found; LS.set('sctracks', Object.fromEntries(Object.entries(trackCache).slice(-600)));
+  trackCache[key] = found; LS.set('sctracks2', Object.fromEntries(Object.entries(trackCache).slice(-600)));
   return found;
 }
 

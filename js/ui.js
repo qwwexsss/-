@@ -1239,6 +1239,7 @@ function seedMigrate() {
 }
 function initPlatforms() {
   seedMigrate();
+  const ny = $('#set-noyt'); ny.checked = !!settings.noYT; ny.addEventListener('change', () => { settings.noYT = ny.checked; saveSettings(); toast(ny.checked ? 'YouTube выключен: без видео и рекламы' : 'YouTube снова помогает играть целиком'); });
   const spid = $('#sp-id'), scid = $('#sc-id'), scs = $('#sc-secret');
   $('#sp-redirect').textContent = location.origin + location.pathname.replace(/index\.html$/, '');
   $('#sc-site').textContent = location.origin + location.pathname.replace(/index\.html$/, '');
