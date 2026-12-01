@@ -8,13 +8,21 @@ import { yt } from './youtube.js';
 import { findTrack as scFind } from './soundcloud.js';
 import { scSearch, spotify } from './platforms.js';
 
+let ytQ = {}; try { ytQ = JSON.parse(localStorage.getItem('mywave:ytq') || '{}'); } catch { /* */ }
 const SOURCES = {
   audius: (q, n) => audius.search(q, { limit: n }),
   itunes: (q, n) => itunes.search(q, { limit: n }),
   deezer: (q, n) => deezer.search(q, { limit: n }),
   local: (q) => files.search(q),
   jamendo: (q, n) => (settings.jamendoKey ? jamendo.search(q, { limit: n }) : Promise.resolve([])),
-  youtube: (q, n) => yt.search(q, Math.min(n, 12)),
+  youtube: async (q, n) => {
+    const k = q.trim().toLowerCase(), c = ytQ[k];
+    if (c && Date.now() - c.at < 24 * 3600e3) return c.items;
+    const items = await yt.search(q, Math.min(n, 12));
+    ytQ[k] = { at: Date.now(), items }; const ks = Object.keys(ytQ); if (ks.length > 120) delete ytQ[ks[0]];
+    try { localStorage.setItem('mywave:ytq', JSON.stringify(ytQ)); } catch { /* */ }
+    return items;
+  },
   spotify: (q, n) => (spotify.connected() ? spotify.search(q, n) : Promise.resolve([])),
   // SoundCloud: берём песни из каталога и проверяем, есть ли они на SoundCloud — такие играют целиком
   soundcloud: async (q, n, deep) => {
@@ -124,9 +132,13 @@ function finalize(pool, qws, relaxed, errors) {
 
 // Быстрые площадки (Deezer, Apple, Audius, файлы) показываются сразу через onPartial,
 // медленные (SoundCloud, YouTube, Spotify) дописываются, когда ответят.
-export async function smartSearch(q, scope = 'all', { onPartial } = {}) {
+// slowDelay: пока человек печатает, медленные площадки (и лимит YouTube) не трогаем — только когда запрос «устоялся»
+export async function smartSearch(q, scope = 'all', { onPartial, slowDelay = 0, isStale = () => false, typing = () => false } = {}) {
   const qws = words(q);
-  const slowP = SLOW.has(scope) || scope === 'all' ? run(scope, q, 20, 'slow') : Promise.resolve({ items: [], errors: [] });
+  const quiet = async () => { await new Promise((r) => setTimeout(r, slowDelay)); while (typing() && !isStale()) await new Promise((r) => setTimeout(r, 250)); };
+  const slowP = SLOW.has(scope) || scope === 'all'
+    ? quiet().then(() => (isStale() ? { items: [], errors: [] } : run(scope, q, 20, 'slow')))
+    : Promise.resolve({ items: [], errors: [] });
   const first = await run(scope, q, 20, 'fast');
   let pool = first.items, errors = new Set(first.errors), relaxed = false;
 

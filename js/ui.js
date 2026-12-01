@@ -163,7 +163,7 @@ function updateWaveState() {
 
 // ───────────────────────── ПОИСК ─────────────────────────
 const QUICK = [['Ремиксы', 'remix'], ['Андеграунд', 'underground'], ['Lo-Fi', 'lofi'], ['Techno', 'techno'], ['Phonk', 'phonk'], ['Русский рэп', 'русский рэп'], ['Ambient', 'ambient'], ['House', 'house'], ['Drum & Bass', 'drum and bass'], ['Hyperpop', 'hyperpop']];
-let trendCache = null, seq = 0;
+let trendCache = null, seq = 0, searchTyped = false, lastKeyAt = 0;
 function initSearch() {
   const q = $('#q');
   $('#quick').hidden = true;
@@ -173,7 +173,8 @@ function initSearch() {
   $('#search-out').insertAdjacentHTML('beforebegin', pasteHTML()); $('#paste-link').onclick = pasteLink;
   const syncPaste = () => { $('#paste-link').hidden = !!q.value.trim(); }; q.addEventListener('input', syncPaste);
   $('#plat-btn').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openPlatSheet(); });
-  q.addEventListener('input', debounce(runSearch, 420));
+  q.addEventListener('input', () => { lastKeyAt = Date.now(); });
+  q.addEventListener('input', debounce(() => { searchTyped = true; runSearch(); }, 420));
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { q.blur(); runSearch(); } });
 }
 // Что искать: всё, треки, ремиксы, исполнители, альбомы
@@ -343,10 +344,16 @@ async function runSearch() {
       out.innerHTML = `<div id="best"></div><h3 class="cap sec-title"><span id="res-h">${relaxed ? 'Похожее' : 'Песни'}${where}</span><small class="res-more" id="res-more">${final ? '' : 'ищу на SoundCloud и YouTube…'}</small></h3><div id="res-list"></div><p class="foot" id="res-fail"></p>${platformsHTML(text)}`;
     }
     if (final) { $('#res-more').textContent = ''; $('#res-fail').textContent = failed ? 'Не ответили: ' + failed : ''; }
-    renderTracks($('#res-list'), items);
-    prefetchFull(items.slice(0, 8), () => my === seq ? $('#res-list') : null);
+    const full = items.filter((t) => !t.preview), prev = items.filter((t) => t.preview);
+    if (full.length && prev.length && sType !== 'remix') {
+      $('#res-list').innerHTML = `<div id="res-full"></div><h3 class="cap sec-title res-sub">Ещё — полная версия ищется при нажатии</h3><div id="res-prev"></div>`;
+      renderTracks($('#res-full'), full); renderTracks($('#res-prev'), prev);
+      $('#res-h').textContent = 'Целиком' + where;
+      prefetchFull(prev.slice(0, 8), () => my === seq ? $('#res-prev') : null);
+    } else { renderTracks($('#res-list'), items); prefetchFull(items.slice(0, 8), () => my === seq ? $('#res-list') : null); }
   };
-  const res = await smartSearch(text, scope, { onPartial: (r) => show(r, false) });
+  const typed = searchTyped; searchTyped = false;
+  const res = await smartSearch(text, scope, { onPartial: (r) => show(r, false), slowDelay: typed ? 600 : 0, isStale: () => my !== seq, typing: () => typed && Date.now() - lastKeyAt < 1500 });
   show(res, true);
 }
 
