@@ -82,39 +82,24 @@ function relevance(t, qws) {
   for (const w of qws) s += Math.max(wordMatch(w, t.title) * 0.9, wordMatch(w, t.artist) * 1.3, wordMatch(w, t.album) * 0.5);
   if (t.src === 'audius' && !qws.some((w) => wordMatch(w, t.artist)) && qws.some((w) => wordMatch(w, t.title))) s -= 0.8;
   if (!t.preview) s += 0.3;
-  if (t.src === 'youtube') s += t.topic ? 0.5 : 0.2; // целиком; официальный звук выше
-  if (t.src === 'soundcloud') s += 0.45; // целиком, официальный плеер
+  // целиком играющие площадки выше — но только если песня действительно совпадает с запросом
+  if (s >= qws.length * 1.8) { if (t.src === 'youtube') s += t.topic ? 0.5 : 0.2; if (t.src === 'soundcloud') s += 0.45; }
   return s;
 }
 
-async function run(scope, q, n, noYT) {
-  const ids = scope === 'all' ? Object.keys(SOURCES).filter((k) => settings.sources[k] || (k === 'youtube' && yt.hasKey()) || (k === 'spotify' && spotify.connected())) : [scope];
-  const use = noYT ? ids.filter((k) => k !== 'youtube' && k !== 'soundcloud' && k !== 'spotify') : ids;
-  const res = await Promise.allSettled(use.map((k) => SOURCES[k](q, n, scope === k)));
-  ids.length = 0; ids.push(...use);
+const SLOW = new Set(['soundcloud', 'youtube', 'spotify']);
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+async function run(scope, q, n, part = 'all') {
+  let ids = scope === 'all' ? Object.keys(SOURCES).filter((k) => settings.sources[k] || (k === 'youtube' && yt.hasKey()) || (k === 'spotify' && spotify.connected())) : [scope];
+  if (part === 'fast') ids = ids.filter((k) => !SLOW.has(k));
+  if (part === 'slow') ids = ids.filter((k) => SLOW.has(k));
+  const res = await Promise.allSettled(ids.map((k) => withTimeout(SOURCES[k](q, n, scope === k), SLOW.has(k) ? 9000 : 8000)));
   const items = [], errors = [];
   res.forEach((r, i) => { if (r.status === 'fulfilled') items.push(...r.value); else errors.push(ids[i]); });
   return { items, errors, ids };
 }
 
-export async function smartSearch(q, scope = 'all') {
-  const qws = words(q);
-  const first = await run(scope, q, 20);
-  let pool = first.items, errors = new Set(first.errors), relaxed = false;
-
-  const strong = pool.filter((t) => relevance(t, qws) >= qws.length * 2).length;
-  if (strong < 3) {
-    // ближайшее: варианты в транслите + каждое слово отдельно
-    const variants = new Set();
-    if (hasCyr(q)) variants.add(toLat(q));
-    if (hasLat(q) && !hasCyr(q)) variants.add(toCyr(q));
-    if (qws.length > 1) for (const w of qws.slice(0, 3)) { variants.add(w); if (hasCyr(w)) variants.add(toLat(w)); else variants.add(toCyr(w)); }
-    variants.delete(q.toLowerCase());
-    const more = await Promise.all([...variants].slice(0, 6).map((v) => run(scope, v, 15, scope === 'all')));
-    for (const m of more) { pool.push(...m.items); m.errors.forEach((e) => errors.add(e)); }
-    relaxed = true;
-  }
-
+function finalize(pool, qws, relaxed, errors) {
   // убрать дубли (один трек с разных площадок) и отсортировать по похожести
   // полные версии вперёд — тогда 30-секундный дубль той же песни отбрасывается
   pool = pool.filter(Boolean).sort((a, b) => (a.preview ? 1 : 0) - (b.preview ? 1 : 0));
@@ -133,6 +118,32 @@ export async function smartSearch(q, scope = 'all') {
   let items = out.map((x) => x.t);
   if (relaxed) items = out.filter((x) => x.s > 0).map((x) => x.t).concat(out.filter((x) => x.s <= 0).map((x) => x.t)).slice(0, 40);
   const exact = out.some((x) => x.s >= qws.length * 2);
-  items = items.filter(kidsOK);
+  items = items.filter(kidsOK).slice(0, 50);
   return { items, errors: [...errors].filter((e) => !out.some((x) => x.t.src === e)), relaxed: relaxed && !exact };
+}
+
+// Быстрые площадки (Deezer, Apple, Audius, файлы) показываются сразу через onPartial,
+// медленные (SoundCloud, YouTube, Spotify) дописываются, когда ответят.
+export async function smartSearch(q, scope = 'all', { onPartial } = {}) {
+  const qws = words(q);
+  const slowP = SLOW.has(scope) || scope === 'all' ? run(scope, q, 20, 'slow') : Promise.resolve({ items: [], errors: [] });
+  const first = await run(scope, q, 20, 'fast');
+  let pool = first.items, errors = new Set(first.errors), relaxed = false;
+
+  const strong = pool.filter((t) => relevance(t, qws) >= qws.length * 2).length;
+  if (strong < 3 && !SLOW.has(scope)) {
+    // ближайшее: варианты в транслите + каждое слово отдельно
+    const variants = new Set();
+    if (hasCyr(q)) variants.add(toLat(q));
+    if (hasLat(q) && !hasCyr(q)) variants.add(toCyr(q));
+    if (qws.length > 1) for (const w of qws.slice(0, 3)) { variants.add(w); if (hasCyr(w)) variants.add(toLat(w)); else variants.add(toCyr(w)); }
+    variants.delete(q.toLowerCase());
+    const more = await Promise.all([...variants].slice(0, 6).map((v) => run(scope, v, 15, 'fast')));
+    for (const m of more) { pool.push(...m.items); m.errors.forEach((e) => errors.add(e)); }
+    relaxed = true;
+  }
+  if (onPartial && pool.length) onPartial(finalize(pool.slice(), qws, relaxed, errors));
+  const slow = await slowP;
+  pool.push(...slow.items); slow.errors.forEach((e) => errors.add(e));
+  return finalize(pool, qws, relaxed, errors);
 }

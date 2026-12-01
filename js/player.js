@@ -175,6 +175,15 @@ async function findAudiusFull(t) {
   LS.set('aufull', fullCache);
   return val;
 }
+// Заранее найти полную версию (кэшируется — при нажатии песня сразу играет целиком)
+export async function resolveFull(t) {
+  if (!t?.preview || settings.fullYT === false) return null;
+  const a = await findAudiusFull(t).catch(() => null);
+  if (a) return { src: 'Audius' };
+  if (settings.scFull === false) return null;
+  const sc = await findSCTrack(t.artist, t.title).catch(() => null);
+  return sc ? { src: 'SoundCloud' } : null;
+}
 // «Не грузится» — переключиться с YouTube на 30-секундное превью этой же песни
 export async function previewInstead() {
   const t = P.current; if (!t || P.full !== 'yt') return;

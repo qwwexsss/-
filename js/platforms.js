@@ -6,6 +6,19 @@ import { deezer, audius, itunes, jsonp } from './sources.js';
 import { yt } from './youtube.js';
 import { searchSC } from './soundcloud.js';
 
+// Логотипы площадок (упрощённые знаки, чтобы сразу было видно, откуда песня)
+export const LOGO = {
+  all: '<svg viewBox="0 0 24 24"><circle cx="7" cy="7" r="4.2" fill="#ff5500"/><circle cx="17" cy="7" r="4.2" fill="#1db954"/><circle cx="7" cy="17" r="4.2" fill="#fa2d48"/><circle cx="17" cy="17" r="4.2" fill="#a238ff"/></svg>',
+  soundcloud: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#ff5500"/><path fill="#fff" d="M4.2 15.6v-3.1M5.7 15.6v-4M7.2 15.6v-4.6" stroke="#fff" stroke-width="1.1" stroke-linecap="round"/><path fill="#fff" d="M8.6 15.8V9.6c.7-.6 1.7-1 2.8-1 2.3 0 4.1 1.7 4.4 3.9.3-.1.7-.2 1-.2 1.5 0 2.8 1.2 2.8 2.7S18.4 16 16.9 16H8.8a.2.2 0 0 1-.2-.2z"/></svg>',
+  youtube: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#ff0033"/><rect x="5" y="7.5" width="14" height="9" rx="2.6" fill="#fff"/><path d="m10.6 9.9 3.6 2.1-3.6 2.1z" fill="#ff0033"/></svg>',
+  spotify: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#1db954"/><path d="M6.4 9.2c3.8-1.1 8-.8 11.3 1M7 12.3c3.1-.9 6.6-.6 9.3.9M7.6 15.2c2.5-.7 5.2-.5 7.4.7" fill="none" stroke="#0b0b0b" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  itunes: '<svg viewBox="0 0 24 24"><defs><linearGradient id="amg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fb5c74"/><stop offset="1" stop-color="#fa233b"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#amg)"/><path d="M15.8 5.6v9.1a2.2 2.2 0 1 1-1.4-2V8.1l-4.6 1v6.9a2.2 2.2 0 1 1-1.4-2V7.6z" fill="#fff"/></svg>',
+  deezer: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#a238ff"/><path d="M5.5 16.5h2.2M8.9 16.5h2.2M12.3 16.5h2.2M15.7 16.5h2.2M12.3 14h2.2M15.7 14h2.2M8.9 14h2.2M15.7 11.5h2.2M12.3 11.5h2.2M15.7 9h2.2" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  audius: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#cc0fe0"/><path d="m12 6.3 5.6 9.9H6.4z" fill="none" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="13" r="1.4" fill="#fff"/></svg>',
+  local: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#6f8ea4"/><path d="M14.5 7v7.4a2 2 0 1 1-1.3-1.9V7h3.2" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  closed: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="currentColor" opacity=".15"/><path d="M8 12h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+};
+export const SRC_LOGO = { soundcloud: 'soundcloud', youtube: 'youtube', deezer: 'deezer', itunes: 'itunes', audius: 'audius', spotify: 'spotify', local: 'local' };
 export const PLATS = [
   { id: 'all', name: 'Все площадки', short: 'Все', color: '#151f28', note: 'ищет везде сразу' },
   { id: 'soundcloud', name: 'SoundCloud', short: 'SC', color: '#ff5500', note: 'целиком' },
