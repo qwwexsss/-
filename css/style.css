@@ -1388,3 +1388,17 @@ body[data-skin="minimal"] .row { -webkit-touch-callout: none; }
 body[data-skin="minimal"] #screen-search .search { padding-left: 14px; }
 
 #src-chips { display: none !important; }
+
+/* ═════════ Дизайн-проход ═════════ */
+/* панели (очередь, текст, звук) в плеере «во весь экран» — на тёмном цвете обложки, белым текстом */
+body[data-layout="full"] #player .panel { background: linear-gradient(180deg, var(--pc, #1c2230), var(--pc2, #0e1118)) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; color: #fff; }
+body[data-layout="full"] #player .panel .row .a, body[data-layout="full"] #player .panel .q-body .group small, body[data-layout="full"] #player .panel .found { color: rgba(255, 255, 255, .62); }
+body[data-layout="full"] #player .panel .row.cur .t { color: #fff; font-weight: 600; }
+body[data-layout="full"] #player .panel :is(.snd-modes, .adv summary, .eq-stage, .chip, .seg) { background: rgba(255, 255, 255, .1) !important; color: #fff; }
+body[data-layout="full"] #player .panel .q-foot { color: #fff; }
+/* стили в настройках: четыре карточки помещаются целиком */
+body[data-skin="minimal"] .presets { overflow: visible; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 4px 0 12px; }
+body[data-skin="minimal"] .preset { width: auto; font-size: 12.5px; white-space: nowrap; }
+body[data-skin="minimal"] .preset .pv { height: auto; aspect-ratio: 3 / 4.2; }
+/* значение у групп настроек — в одну строку */
+body[data-skin="minimal"] #screen-settings .grp > summary em { white-space: nowrap; font-size: 15px; }

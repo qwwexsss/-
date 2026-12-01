@@ -26,7 +26,7 @@ export const ready = (p) => !p.need || (p.need === 'yt' ? yt.hasKey() : p.need =
 
 // ───────── Spotify: вход своим аккаунтом (PKCE, без секрета) ─────────
 const SP_AUTH = 'https://accounts.spotify.com';
-const redirectUri = () => location.origin + location.pathname;
+export const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const spotify = {
   connected: () => !!LS.get('sptok', null)?.refresh || !!LS.get('sptok', null)?.access,
@@ -80,8 +80,9 @@ export const scApi = {
   async token() {
     const t = LS.get('sctok', null);
     if (t && Date.now() < t.exp) return t.access;
-    const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: settings.scId.trim(), client_secret: settings.scSecret.trim() });
-    const r = await fetch('https://secure.soundcloud.com/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json; charset=utf-8' }, body });
+    // официально: client_id и client_secret через HTTP Basic, токен живёт ~1 час (лимит выдачи — бережём, кэшируем)
+    const basic = btoa(`${settings.scId.trim()}:${settings.scSecret.trim()}`);
+    const r = await fetch('https://secure.soundcloud.com/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json; charset=utf-8', Authorization: 'Basic ' + basic }, body: new URLSearchParams({ grant_type: 'client_credentials' }) });
     const j = await r.json(); if (!j.access_token) throw new Error('SoundCloud: ключи не подошли');
     LS.set('sctok', { access: j.access_token, exp: Date.now() + ((j.expires_in || 3600) - 60) * 1000 });
     return j.access_token;
