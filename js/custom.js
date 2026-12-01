@@ -105,7 +105,7 @@ export function applyAppearance() {
   const chosen = PALETTES[settings.pal] || PALETTES.sky;
   b.dataset.mode = settings.mode === 'glass' ? 'glass' : sysDark ? 'dark' : 'light';
   const pal = sysDark && settings.pal !== 'night' ? { ...PALETTES.night, accent: css(mix(hex2rgb(chosen.accent), WHITE, 0.25)), accent2: chosen.accent, accent3: css(mix(hex2rgb(chosen.accent), [15, 23, 38], 0.75)) } : chosen;
-  const theme = MIN ? (curPal() === 'night' ? 'night' : 'cover') : SK ? SK.theme : effectiveTheme();
+  const theme = MIN ? (curPal() === 'night' ? 'night' : settings.mode === 'glass' ? 'sky' : 'cover') : SK ? SK.theme : effectiveTheme();
   api.paintTheme(theme);
   const PK = ['--accent', '--accent-2', '--accent-3', '--bg', '--surface', '--ink', '--ink-2', '--line', '--tint', '--on-accent'];
   PK.forEach((k) => b.style.removeProperty(k));
@@ -115,6 +115,13 @@ export function applyAppearance() {
       '--bg': pal.bg, '--surface': pal.surface, '--ink': pal.ink, '--ink-2': pal.ink2, '--line': pal.line, '--tint': pal.tint, '--on-accent': curPal() === 'night' ? pal.bg : '#ffffff' };
     for (const k in v) b.style.setProperty(k, v[k], 'important');
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', pal.bg);
+    // «Стекло»: мягкие пятна в цвет выбранной палитры, а не случайные цвета обложки
+    if (settings.mode === 'glass') {
+      const ac = hex2rgb(v['--accent'].startsWith('#') ? v['--accent'] : (chosen.accent)), tn = hex2rgb(chosen.tint || '#CAE3FA');
+      const W = api.V.wallpaper;
+      W.target.blobs = sysDark ? [mix(ac, [15, 23, 38], 0.35), mix(ac, [15, 23, 38], 0.6), [40, 52, 80]] : [mix(ac, WHITE, 0.35), mix(tn, WHITE, 0.2), mix(ac, WHITE, 0.7)];
+      W.target.bg = sysDark ? [[15, 23, 38], [24, 34, 56]] : [mix(tn, WHITE, 0.45), mix(tn, WHITE, 0.85)];
+    }
   }
   // свои цвета для «Неба» и «Апельсина»
   const cc = settings.colors?.[theme];

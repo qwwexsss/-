@@ -5,7 +5,8 @@ import { files } from './files.js';
 import { settings } from './store.js';
 import { kidsOK } from './features.js';
 import { yt } from './youtube.js';
-import { findTrack as scFind, searchSC } from './soundcloud.js';
+import { findTrack as scFind } from './soundcloud.js';
+import { scSearch, spotify } from './platforms.js';
 
 const SOURCES = {
   audius: (q, n) => audius.search(q, { limit: n }),
@@ -14,9 +15,10 @@ const SOURCES = {
   local: (q) => files.search(q),
   jamendo: (q, n) => (settings.jamendoKey ? jamendo.search(q, { limit: n }) : Promise.resolve([])),
   youtube: (q, n) => yt.search(q, Math.min(n, 12)),
+  spotify: (q, n) => (spotify.connected() ? spotify.search(q, n) : Promise.resolve([])),
   // SoundCloud: берём песни из каталога и проверяем, есть ли они на SoundCloud — такие играют целиком
   soundcloud: async (q, n, deep) => {
-    const [own, dz] = await Promise.all([searchSC(q, 30).catch(() => []), deep ? deezer.search(q, { limit: 10 }).catch(() => []) : Promise.resolve([])]);
+    const [own, dz] = await Promise.all([scSearch(q, 30).catch(() => []), deep ? deezer.search(q, { limit: 10 }).catch(() => []) : Promise.resolve([])]);
     const res = deep ? await Promise.all(dz.slice(0, 8).map(async (t) => { const sc = await scFind(t.artist, t.title).catch(() => null); return sc ? { ...t, id: 'sc:' + sc.url, src: 'soundcloud', sc: sc.url, preview: false, duration: t.fullDuration || 0, cover: t.cover || sc.cover } : null; })) : [];
     return [...own, ...res.filter(Boolean)];
   },
@@ -86,8 +88,8 @@ function relevance(t, qws) {
 }
 
 async function run(scope, q, n, noYT) {
-  const ids = scope === 'all' ? Object.keys(SOURCES).filter((k) => settings.sources[k] || (k === 'youtube' && yt.hasKey())) : [scope];
-  const use = noYT ? ids.filter((k) => k !== 'youtube' && k !== 'soundcloud') : ids;
+  const ids = scope === 'all' ? Object.keys(SOURCES).filter((k) => settings.sources[k] || (k === 'youtube' && yt.hasKey()) || (k === 'spotify' && spotify.connected())) : [scope];
+  const use = noYT ? ids.filter((k) => k !== 'youtube' && k !== 'soundcloud' && k !== 'spotify') : ids;
   const res = await Promise.allSettled(use.map((k) => SOURCES[k](q, n, scope === k)));
   ids.length = 0; ids.push(...use);
   const items = [], errors = [];
