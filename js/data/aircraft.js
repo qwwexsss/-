@@ -145,17 +145,17 @@ SF.NATIONS = {
     vmax: 2500, thr: 32, ab: 1, turn: 24, roll: 200, hp: 125, radar: 30000, fuel: 640, stall: 230,
     gun: { name: 'ГШ-30-1 30 мм', ammo: 150 }, flares: 48, chaff: 48, load: 6000, slots: 3, rcs: 1.3,
     arm: { r73: 6, r27er: 4, r77: 6, fab250: 8, fab500: 6, s8: 4, kab500: 2 },
-    m: { a: 'flanker', L: 21.9, span: 14.7, col: 0x9fb2c3, col2: 0x7d93a8 } });
+    m: { a: 'flanker', L: 21.9, span: 14.7, col: 0x9fb2c3, col2: 0x7d93a8 , camo: 4 } });
   add({ id: 'su30sm2', name: 'Су-30СМ2', nation: 'ru', cls: 'multirole', tier: 2, unlock: 'r_sup1',
     vmax: 2125, thr: 31, ab: 1, turn: 25, roll: 210, hp: 135, radar: 34000, fuel: 620, stall: 220,
     gun: { name: 'ГШ-30-1 30 мм', ammo: 150 }, flares: 64, chaff: 64, load: 8000, slots: 4, rcs: 1.3,
     arm: { r73: 6, r77: 6, r27er: 4, fab250: 8, fab500: 8, kab500: 4, kh29: 4, kh38: 4, kh31p: 4, kh31a: 4, kh35: 4, kh59: 2, s8: 4 },
-    m: { a: 'flanker', L: 21.9, span: 14.7, col: 0x8aa0b4, col2: 0x5f7489, canard: 1, tandem: 1 } });
+    m: { a: 'flanker', L: 21.9, span: 14.7, col: 0x8aa0b4, col2: 0x5f7489, canard: 1, tandem: 1 , camo: 4 } });
   add({ id: 'su35s', name: 'Су-35С', nation: 'ru', cls: 'multirole', tier: 3, unlock: 'r_sup2',
     vmax: 2500, thr: 35, ab: 1, turn: 27, roll: 230, hp: 140, radar: 40000, fuel: 700, stall: 210,
     gun: { name: 'ГШ-30-1 30 мм', ammo: 150 }, flares: 64, chaff: 64, load: 8000, slots: 4, rcs: 1.2,
     arm: { r73: 6, r77: 8, r37m: 2, r27er: 4, fab500: 8, kab500: 4, kab1500: 2, kh29: 4, kh38: 4, kh31p: 4, kh31a: 4, kh59: 2, ecm: 1 },
-    m: { a: 'flanker', L: 21.9, span: 15.3, col: 0x9aa9b8, col2: 0x66798c, su35: 1 } });
+    m: { a: 'flanker', L: 21.9, span: 15.3, col: 0x9aa9b8, col2: 0x66798c, su35: 1 , camo: 5 } });
   add({ id: 'su57', name: 'Су-57', nation: 'ru', cls: 'multirole', tier: 4, unlock: 'r_esc1',
     vmax: 2600, thr: 38, ab: 1, turn: 28, roll: 240, hp: 130, radar: 42000, fuel: 640, stall: 210,
     gun: { name: '9-А1-4071К 30 мм', ammo: 150 }, flares: 48, chaff: 48, load: 7500, slots: 4, rcs: 0.3, bayInt: 1,
@@ -165,17 +165,17 @@ SF.NATIONS = {
     vmax: 2300, thr: 31, ab: 1, turn: 23, roll: 190, hp: 130, radar: 30000, fuel: 620, stall: 200,
     gun: { name: 'ГШ-30-1 30 мм', ammo: 150 }, flares: 48, chaff: 48, load: 6500, slots: 3, rcs: 1.3,
     arm: { r73: 6, r27er: 6, fab250: 8, fab500: 6, s8: 4, kh35: 2 },
-    m: { a: 'flanker', L: 21.2, span: 14.7, col: 0xa3b3c0, col2: 0x6d8aa1, canard: 1 } });
+    m: { a: 'flanker', L: 21.2, span: 14.7, col: 0xa3b3c0, col2: 0x6d8aa1, canard: 1 , camo: 4 } });
   add({ id: 'mig29smt', name: 'МиГ-29СМТ', nation: 'ru', cls: 'fighter', tier: 1, unlock: 'start',
     vmax: 2400, thr: 34, ab: 1, turn: 26, roll: 230, hp: 105, radar: 24000, fuel: 420, stall: 220,
     gun: { name: 'ГШ-30-1 30 мм', ammo: 150 }, flares: 30, chaff: 30, load: 4500, slots: 3, rcs: 1.1,
     arm: { r73: 4, r77: 4, r27er: 2, fab250: 4, fab500: 4, kab500: 2, kh29: 2, kh31a: 2, s8: 4, tank: 1 },
-    m: { a: 'fulcrum', L: 17.3, span: 11.4, col: 0x98a8b6, col2: 0x6f8093 } });
+    m: { a: 'fulcrum', L: 17.3, span: 11.4, col: 0x98a8b6, col2: 0x6f8093 , camo: 5 } });
   add({ id: 'mig35', name: 'МиГ-35', nation: 'ru', cls: 'multirole', tier: 3, unlock: 'r_def1',
     vmax: 2400, thr: 35, ab: 1, turn: 27, roll: 235, hp: 110, radar: 32000, fuel: 480, stall: 210,
     gun: { name: 'ГШ-30-1 30 мм', ammo: 150 }, flares: 40, chaff: 40, load: 6500, slots: 4, rcs: 1,
     arm: { r73: 4, r77: 6, fab250: 6, fab500: 4, kab500: 4, kh29: 4, kh38: 2, kh31p: 2, kh31a: 2, kh35: 2, s8: 4, tank: 2 },
-    m: { a: 'fulcrum', L: 17.3, span: 12, col: 0x9cabba, col2: 0x5d7286, tandem: 1 } });
+    m: { a: 'fulcrum', L: 17.3, span: 12, col: 0x9cabba, col2: 0x5d7286, tandem: 1 , camo: 5 } });
   add({ id: 'mig31bm', name: 'МиГ-31БМ', nation: 'ru', cls: 'interceptor', tier: 3, unlock: 'r_int1',
     vmax: 3000, thr: 36, ab: 1, turn: 15, roll: 120, hp: 160, radar: 52000, fuel: 700, stall: 270,
     gun: { name: 'ГШ-6-23 23 мм', ammo: 260 }, flares: 24, chaff: 24, load: 3000, slots: 2, rcs: 1.6,

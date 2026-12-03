@@ -77,8 +77,8 @@ var SF = window.SF || (window.SF = {});
   var MAT = {};
   function mats() {
     if (MAT.body) return MAT;
-    MAT.body = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 26, specular: 0x2c2c2c });
-    MAT.glass = new THREE.MeshPhongMaterial({ color: 0x1d3f6e, specular: 0xd6ecff, shininess: 130, side: THREE.DoubleSide });
+    MAT.body = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 38, specular: 0x3a3a3a });
+    MAT.glass = new THREE.MeshPhongMaterial({ color: 0x15263b, emissive: 0x0a1626, specular: 0xe6f2ff, shininess: 150, side: THREE.DoubleSide });
     MAT.dark = new THREE.MeshLambertMaterial({ color: 0x2a2d31, side: THREE.DoubleSide });
     MAT.tire = new THREE.MeshLambertMaterial({ color: 0x18191b });
     MAT.metal = new THREE.MeshLambertMaterial({ color: 0x8a8f94 });
@@ -164,9 +164,20 @@ var SF = window.SF || (window.SF = {});
       return PF.map(function (q) { return le.clone().add(V(0, 0, -c * q[0])).addScaledVector(u, thick * 0.5 * q[1]); });
     }
     var R = sec(o, r, th), T = sec(tipLE, t, th * 0.5), N = PF.length;
-    for (var i = 0; i < N; i++) {
-      var j = (i + 1) % N;
-      acc.quad(R[i], R[j], T[j], T[i], role);
+    var segs = Math.max(2, Math.min(7, Math.round(s.length() / 1.6)));
+    var rows = [];
+    for (var k = 0; k <= segs; k++) {
+      var f = k / segs;
+      rows.push(sec(o.clone().lerp(tipLE, f), r + (t - r) * f, th * (1 - 0.5 * f)));
+    }
+    rows[0] = R; rows[segs] = T;
+    for (var k = 0; k < segs; k++) {
+      var A = rows[k], B = rows[k + 1], f0 = k / segs, cs = role === 'w' && f0 >= 0.12 && f0 < 0.92;
+      for (var i = 0; i < N; i++) {
+        var j = (i + 1) % N;
+        // задняя треть хорды — закрылки/элероны, чуть темнее (читается как отдельная панель)
+        acc.quad(A[i], A[j], B[j], B[i], cs && (PF[i][0] >= 0.62 && PF[j][0] >= 0.62) ? 'f' : role);
+      }
     }
     // торцы: корень и законцовка
     for (var k = 1; k < N - 1; k++) { acc.tri(R[0], R[k + 1], R[k], role); acc.tri(T[0], T[k], T[k + 1], role); }
@@ -1002,8 +1013,13 @@ var SF = window.SF || (window.SF = {});
     { id: 'ghost', name: 'Серый призрак', price: 1200, cols: [0x9aa3ab, 0x6f7881], pat: 'split' },
     { id: 'splinter', name: 'Осколочный', price: 2200, cols: [0x7c8a6a, 0x9da38a, 0x55604b], pat: 'digital' },
     { id: 'redstar', name: 'Пилотажная группа', price: 3000, cols: [0xb52a2a, 0xeeeeee, 0x2a4aa6], pat: 'split' },
-    { id: 'tiger', name: 'Тигр (учения)', price: 3500, cols: [0xe39a2b, 0x1c1c1c], pat: 'stripes' }
+    { id: 'tiger', name: 'Тигр (учения)', price: 3500, cols: [0xe39a2b, 0x1c1c1c], pat: 'stripes' },
+    { id: 'crimson', name: 'Багровый камуфляж', price: 2800, cols: [0xb0302c, 0x7e1d1d, 0xd2554a], pat: 'camo' },
+    { id: 'snow', name: 'Белый', price: 1800, cols: [0xf1f3f5, 0xc9d1d8], pat: 'split' },
+    { id: 'sand', name: 'Песчаный', price: 2000, cols: [0xd8bf8e, 0xb3935f, 0x8f7a55], pat: 'camo' },
+    { id: 'flankerblue', name: 'Голубая волна', price: 2400, cols: [0xb3c6d8, 0x7f9cbb, 0xe2e9f0], pat: 'camo' }
   ];
+  SF.SKINS.forEach(function (s) { if (s.cols) s.swatch = '#' + ('00000' + s.cols[0].toString(16)).slice(-6); });
   SF.paint = function (g, skinId, spec) {
     var ud = g.userData; var body = ud.body; if (!body) return;
     spec = spec || ud.spec;
@@ -1013,13 +1029,18 @@ var SF = window.SF || (window.SF = {});
     var roles = geo.userData.roles;
     var m = spec.m;
     var c1 = new THREE.Color(m.col), c2 = new THREE.Color(m.col2 != null ? m.col2 : m.col).multiplyScalar(m.col2 != null ? 1 : 0.88);
-    var cN = new THREE.Color(m.col).multiplyScalar(0.3), cD = new THREE.Color(0x2a2d31);
+    var cN = new THREE.Color(m.col).multiplyScalar(0.4).lerp(new THREE.Color(0x3b4046), 0.55), cD = new THREE.Color(0x2a2d31);
+    var P = ud.P || {}, L = P.L || 15, cv = P.canopy, jet = L < 30 && !P.noFlame && P.noz && P.noz.length;
+    var cGlare = new THREE.Color(0x30343a), cSoot = new THREE.Color(0x4a4d52), zSoot = L / 2 - L * 0.86;
+    var camoF = 3.2 / Math.pow(L, 0.75);
     var tmp = new THREE.Color();
     var factoryCamo = !skin && m.camo;
     var camoCols = factoryCamo ? [c1, c2, new THREE.Color(m.col).multiplyScalar(0.7)] : null;
     if (factoryCamo === 1) camoCols = [new THREE.Color(0x7d8b6e), new THREE.Color(0x5d6b51), new THREE.Color(0xa39a74)];
     if (factoryCamo === 2) camoCols = [new THREE.Color(0x3f6f9e), new THREE.Color(0x2c4f78), new THREE.Color(0x5e88b4)];
     if (factoryCamo === 3) camoCols = [new THREE.Color(0xb8a684), new THREE.Color(0x8e7a57), new THREE.Color(0x6f6648)];
+    if (factoryCamo === 4) camoCols = [new THREE.Color(0xaabdd0), new THREE.Color(0x6c8aad), new THREE.Color(0xe0e8ef)]; // «голубой» камуфляж Су-27
+    if (factoryCamo === 5) camoCols = [new THREE.Color(0xa9b3bc), new THREE.Color(0x6c7986), new THREE.Color(0x8b96a1)]; // двухтонный серый МиГ-29
     var sc = skin ? skin.cols.map(function (c) { return new THREE.Color(c); }) : null;
     for (var t = 0; t < roles.length; t++) {
       var i = t * 9;
@@ -1029,12 +1050,17 @@ var SF = window.SF || (window.SF = {});
       if (role === 'd') tmp.copy(cD);
       else if (role === 'n' && !skin) tmp.copy(cN);
       else if (sc) {
-        if (skin.pat === 'camo') { var v = vnoise(cx * 0.18 + 3, cz * 0.18 + cy * 0.1); tmp.copy(sc[v < 0.38 ? 0 : v < 0.66 ? 1 : 2]); }
+        if (skin.pat === 'camo') { var v = vnoise(cx * camoF + 3, cz * camoF + cy * camoF * 0.5); tmp.copy(sc[v < 0.4 ? 0 : v < 0.66 ? 1 : 2 % sc.length]); }
         else if (skin.pat === 'digital') { var v2 = hash3(Math.floor(cx * 0.8), Math.floor(cy * 0.8), Math.floor(cz * 0.8)); tmp.copy(sc[Math.floor(v2 * sc.length) % sc.length]); }
         else if (skin.pat === 'stripes') { tmp.copy(sc[(Math.floor(cz * 0.6 + Math.abs(cx) * 0.3) % 2 + 2) % 2]); }
         else { tmp.copy(ny < -0.2 ? sc[1] : sc[0]); if (skin.id === 'redstar' && role === 'w' && ny > 0) tmp.copy(Math.abs(cx) > 3 ? sc[1] : sc[0]); }
-      } else if (camoCols) { var v3 = vnoise(cx * 0.2 + 7, cz * 0.2); tmp.copy(camoCols[v3 < 0.4 ? 0 : v3 < 0.68 ? 1 : 2]); }
-      else { tmp.copy(role === 'w' ? c2 : c1); if (ny < -0.5) tmp.multiplyScalar(0.92); }
+      } else if (camoCols) { var v3 = vnoise(cx * camoF + 7, cz * camoF); tmp.copy(camoCols[v3 < 0.4 ? 0 : v3 < 0.68 ? 1 : 2]); if (ny < -0.45 && factoryCamo >= 4) tmp.copy(camoCols[2]).lerp(c1, 0.3); }
+      else { tmp.copy(role === 'w' || role === 'f' ? c2 : c1); if (ny < -0.5) tmp.multiplyScalar(0.92); }
+      if (role === 'f') tmp.multiplyScalar(0.8);
+      // антибликовая панель перед фонарём
+      if (cv && role === 'b' && ny > 0.45 && cz > cv.z + cv.l * 0.45 && cz < cv.z + cv.l * 0.5 + L * 0.075 && Math.abs(cx) < (cv.w || 1) * 0.42) tmp.copy(cGlare);
+      // копоть и металл у сопел
+      if (jet && role === 'b' && cz < zSoot) tmp.lerp(cSoot, Math.min(0.75, (zSoot - cz) / (L * 0.1) * 0.75));
       for (var k = 0; k < 3; k++) {
         // мягкая светотень окраски: низ светлее, верх чуть темнее — форма читается лучше
         var vy = nrm[i + k * 3 + 1], sh = role === 'd' ? 1 : 1 + (vy < 0 ? -vy * 0.16 : -vy * 0.05);
