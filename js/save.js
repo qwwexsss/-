@@ -28,8 +28,11 @@ SF.upgradeReq = function (spec, upId, level) {
   return null;
 };
 
+// тестовая версия: всё открыто, отдельное сохранение (основной прогресс не трогается)
+SF.TEST = /[?&]test\b/.test(location.search) || /\/test\//.test(location.pathname);
+
 SF.Save = {
-  key: 'skyfront_save_v1',
+  key: SF.TEST ? 'skyfront_save_test' : 'skyfront_save_v1',
   data: null,
   defaults: function () {
     var unl = SF.AIRCRAFT.filter(function (a) { return a.unlock === 'start'; }).map(function (a) { return a.id; });
@@ -50,12 +53,13 @@ SF.Save = {
     Object.keys(def.settings).forEach(function (k) { if (d.settings[k] == null) d.settings[k] = def.settings[k]; });
     Object.keys(def.stats).forEach(function (k) { if (d.stats[k] == null) d.stats[k] = def.stats[k]; });
     def.unlocked.forEach(function (id) { if (d.unlocked.indexOf(id) < 0) d.unlocked.push(id); });
+    if (SF.TEST) { SF.AIRCRAFT.forEach(function (a) { if (d.unlocked.indexOf(a.id) < 0) d.unlocked.push(a.id); }); d.newUnlocks = []; if (d.credits < 500000) d.credits = 999999; if (d.xp < 55000) d.xp = 55000; }
     this.data = d;
     return d;
   },
   save: function () { try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch (e) { } },
   reset: function () { this.data = this.defaults(); this.save(); },
-  isUnlocked: function (id) { return this.data.unlocked.indexOf(id) >= 0; },
+  isUnlocked: function (id) { return SF.TEST || this.data.unlocked.indexOf(id) >= 0; },
   missionDone: function (mid) { return !!this.data.done[mid]; },
   rank: function () {
     var xp = this.data.xp, r = 0;

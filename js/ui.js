@@ -120,7 +120,7 @@ var SF = window.SF || (window.SF = {});
       var nu = S.newUnlocks.length ? '<button class="mm-new" data-go="hangar">★ Новые самолёты: ' + S.newUnlocks.map(function (id) { return SF.AC[id] ? SF.AC[id].name : id; }).join(', ') + '</button>' : '';
       return '<div class="mm">' +
         '<div class="mm-top">' +
-          '<div class="logo">SKY<span>FRONT</span></div>' +
+          '<div class="logo">SKY<span>FRONT</span>' + (SF.TEST ? '<small class="testbadge">ТЕСТОВАЯ ВЕРСИЯ · всё открыто</small>' : '') + '</div>' +
           '<div class="mm-wallet">' +
             '<div class="mm-rank"><b>' + SF.RANKS[r].name + '</b><div class="mm-xp"><i style="width:' + Math.round(prog * 100) + '%"></i></div><small>' + fmt(S.xp) + (R[r + 1] ? ' / ' + fmt(nxt) : '') + ' XP</small></div>' +
             '<div class="mm-cr">' + fmt(S.credits) + ' ₡</div>' +
