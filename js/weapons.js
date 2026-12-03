@@ -452,6 +452,9 @@ SF.Game = SF.Game || {};
         if (d > det) continue;
         var alt = e.pos.y - this.world.ground(e.pos.x, e.pos.z);
         if (alt < 60 && d > 3500) continue; // ниже радиогоризонта
+        if (alt < 120 && d > 6000) continue; // отражения от земли: на бреющем РЛС не держит цель
+        if (alt < 300 && d > det * 0.6) continue;
+        if (!this.los(tv.copy(unit.pos).setY(unit.pos.y + 10), e.pos)) continue; // рельеф закрывает цель
         if (this.missilesOn(e) >= 2) continue;
         var score = d * (e.isPlayer ? 0.8 : 1);
         if (score < bd) { bd = score; best = e; }

@@ -341,14 +341,14 @@ var SF = window.SF || (window.SF = {});
         g.mission.playerStart = { x: st.x, z: st.z, alt: alt, hdg: K.hdg(st, A) };
         g.groups.pbomb = [g.player]; g.player.group = 'pbomb';
         var h = K.hdg(st, A);
-        K.air(g, o.esc, 'blue', { at: K.off(st, Math.cos(h) * 160 - Math.sin(h) * 120, -Math.sin(h) * 160 - Math.cos(h) * 120), alt: alt + 200, n: 2, each: true, ai: { mode: 'escort', escort: g.player }, group: 'esc', label: o.escName, skill: 0.85, hpMul: 2.6 }).forEach(function (e, i) { if (e.ai) e.ai.offset = new THREE.Vector3(i ? 115 : -95, i ? 35 : 20, i ? -15 : 35); });
+        K.air(g, o.esc, 'blue', { at: K.off(st, Math.cos(h) * 160 - Math.sin(h) * 120, -Math.sin(h) * 160 - Math.cos(h) * 120), alt: alt + 200, n: 2, each: true, ai: { mode: 'escort', escort: g.player }, group: 'esc', label: o.escName, skill: 0.9, hpMul: 3.2 }).forEach(function (e, i) { if (e.ai) e.ai.offset = new THREE.Vector3(i ? 115 : -95, i ? 35 : 20, i ? -15 : 35); });
         var near = function (d, side) { var p = g.player, hh = p.heading(); return { x: p.pos.x + Math.sin(hh) * d + Math.cos(hh) * side, z: p.pos.z + Math.cos(hh) * d - Math.sin(hh) * side }; };
         K.later(g, 30, function () { K.swarm(g, o.red[0], 3, near(12000, 5000), { alt: alt + 800, target: 'pbomb', group: 'sw1', text: 'Стая на перехват бомбардировщика, три борта! ' + o.escName + ', работайте!' }); });
         K.later(g, 34, function () { g.radioText('lead', 'Вижу их! Атакуем, держите курс!'); });
         K.later(g, 95, function () { K.swarm(g, o.red[1], 3, near(-8000, -6000), { alt: alt - 1500, target: 'pbomb', group: 'sw2', text: 'Стая снизу с хвоста, три борта! Идут прямо на вас, ловушки наготове!' }); });
         K.later(g, 160, function () {
           var p = g.player, hh = p.heading();
-          K.air(g, o.esc, 'blue', { at: near(-3500, 900), alt: alt + 400, n: 2, each: true, ai: { mode: 'escort', escort: p }, group: 'esc', label: o.escName + '-2', skill: 0.85, hpMul: 2.6 }).forEach(function (e, i) { if (e.ai) e.ai.offset = new THREE.Vector3(i ? -220 : 230, i ? 90 : 120, i ? 40 : -20); });
+          K.air(g, o.esc, 'blue', { at: near(-3500, 900), alt: alt + 400, n: 2, each: true, ai: { mode: 'escort', escort: p }, group: 'esc', label: o.escName + '-2', skill: 0.9, hpMul: 3.2 }).forEach(function (e, i) { if (e.ai) e.ai.offset = new THREE.Vector3(i ? -220 : 230, i ? 90 : 120, i ? 40 : -20); });
           g.radioText('lead', 'Вторая пара ' + o.escName + ' догоняет вас с хвоста, мы рядом!');
         });
         K.later(g, 175, function () { K.swarm(g, o.red[0], 2, near(10000, -9000), { alt: alt + 2000, target: 'pbomb', group: 'sw3' }); });

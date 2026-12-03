@@ -454,6 +454,8 @@ var SF = window.SF || (window.SF = {});
       if (p.spec.gun) lines.push([(p.spec.gun.name || 'Пушка') + ': ' + p.gunAmmo, p.gunAmmo > 0 ? COL.hud : COL.red]);
       p.slots.forEach(function (id, i) { var d = SF.WEAPONS[id]; lines.push([(i === p.sel ? '▶ ' : '   ') + (i + 1) + '. ' + d.name + ' — ' + p.ammo[id] + (i === p.sel ? '  [' + (SF.WKIND[d.kind] || '') + ']' : ''), i === p.sel ? COL.yel : (p.ammo[id] ? COL.dim : 'rgba(255,80,80,0.6)')]); });
       lines.push(['Ловушки ' + p.flares + ' (Z) · Диполи ' + p.chaff + ' (X)' + (p.ecm ? ' · РЭБ ' + (p.ecmOn ? 'ВКЛ ' + Math.round(p.ecm * 100) + '%' : 'выкл') + ' (U)' : ''), COL.dim]);
+      if (SF.TAILGUN[p.spec.id]) lines.push(['Кормовой стрелок: ' + (p.tailAmmo != null ? p.tailAmmo : SF.TAILGUN[p.spec.id]) + ' патр. (авто)', COL.dim]);
+      if (!p.grounded && p.altitude() < 120) lines.push(['Бреющий: РЛС ЗРК вас не держат, зенитки — да', '#7dffa0']);
       this.plate(ctx, x - 10, y - lines.length * 17 - 12, 340, lines.length * 17 + 18);
       lines.forEach(function (l, i) { ctx.fillStyle = l[1]; ctx.fillText(l[0], x, y - (lines.length - i) * 17 + 4); });
       // правая панель: тяга, топливо, повреждения

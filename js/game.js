@@ -6,6 +6,7 @@ SF.Game = SF.Game || {};
   var DEG = Math.PI / 180;
   var tv = new THREE.Vector3(), tv2 = new THREE.Vector3(), tq = new THREE.Quaternion();
   SF.ecmOf = function (ac) { return !ac ? 0 : ac.isPlayer ? (ac.ecmOn ? ac.ecm || 0 : 0) : (ac.ecm || 0); };
+  SF.TAILGUN = { b52h: 1200, tu95ms: 1000, tu22m3: 900, b47: 800, b36: 1400, m50: 800 };
   SF.real = function () { var s = SF.Save && SF.Save.data && SF.Save.data.settings; return !s || s.realism !== 'arcade'; };
   var UP = new THREE.Vector3(0, 1, 0);
 
@@ -459,6 +460,37 @@ SF.Game = SF.Game || {};
       }
     },
     linked: function (e) { return this.known(e) || (e.linkT != null && this.time - e.linkT < 2); },
+    // кормовые стрелки бомбардировщиков (игрок и ИИ): очередь по истребителю в заднюю полусферу
+    tailGuns: function (dt) {
+      for (var i = 0; i < this.entities.length; i++) {
+        var ac = this.entities[i];
+        if (!ac.alive || ac.kind !== 'air' || !SF.TAILGUN[ac.spec.id]) continue;
+        if (ac.tailAmmo == null) ac.tailAmmo = SF.TAILGUN[ac.spec.id];
+        ac.tgCd = (ac.tgCd || 0) - dt;
+        if (ac.tgCd > 0 || ac.tailAmmo <= 0) continue;
+        ac.tgCd = 0.3;
+        var best = null, bd = 1500;
+        for (var j = 0; j < this.entities.length; j++) {
+          var e = this.entities[j];
+          if (!e.alive || e.kind !== 'air' || e.side === ac.side || e.side === 'neutral' || e.isMissileTarget) continue;
+          var d = e.pos.distanceTo(ac.pos); if (d > bd) continue;
+          tv.copy(e.pos).sub(ac.pos).normalize();
+          if (tv.dot(ac.fwd) > -0.45) continue; // только задняя полусфера ±60°
+          best = e; bd = d;
+        }
+        if (!best) { ac.tgBurst = 0; continue; }
+        if (!ac.tgBurst) { ac.tgBurst = 1; if (ac.isPlayer && this.time - (this._tgT || -99) > 12) { this._tgT = this.time; this.radioText('self', 'Стрелок: истребитель на шести, ' + Math.round(bd) + ' метров — открываю огонь!'); } }
+        // очередь 8 выстрелов, упреждение с ошибкой
+        var from = ac.pos.clone().addScaledVector(ac.fwd, -ac.radius * 0.95), tt = bd / 900;
+        var aim = best.pos.clone().addScaledVector(best.vel, tt).sub(from).normalize();
+        for (var k = 0; k < 8 && ac.tailAmmo > 0; k++, ac.tailAmmo--) {
+          var dir = aim.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.035, (Math.random() - 0.5) * 0.035, (Math.random() - 0.5) * 0.035)).normalize();
+          this.spawnBullet(from, dir.multiplyScalar(900).add(ac.vel).normalize(), 900 + ac.speed, ac.side, 7, ac, 1.8);
+        }
+        ac.tgCd = 0.55 + Math.random() * 0.5;
+        if (ac.isPlayer || ac.pos.distanceTo(this.camera.position) < 1500) SF.Audio.gun(false);
+      }
+    },
     known: function (e) { return !SF.real() || e.side === 'blue' || (e.spotT != null && this.time - e.spotT < (e.kind === 'air' ? 4 : 25)); },
     los: function (a, b) {
       for (var k = 1; k < 8; k++) {
@@ -694,6 +726,7 @@ SF.Game = SF.Game || {};
         }
         this.updateLock(dt);
         this.spot(dt);
+        this.tailGuns(dt);
         if (p.ai && !this.gs) p.ai = null;
         this.checkRefuel(dt);
       } else p.update(dt);
