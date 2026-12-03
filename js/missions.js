@@ -314,6 +314,90 @@ var SF = window.SF || (window.SF = {});
       K.obj(g, { type: 'kills', n: 8, text: 'Сбить 8 перехватчиков', secondary: true });
     } });
 
+  // ---------- «Молот»: вы сами на бомбардировщике, истребители прикрывают вас ----------
+  function hammer(o) {
+    return { id: o.id, camp: o.camp, order: o.order, bonus: 1, name: o.name, type: 'strike', era: 'mod', label: 'fic', side: o.side,
+      desc: o.desc, ac: o.ac, rec: o.rec, map: o.map, time: o.time || 'day', weather: o.weather || 'clear', start: 'air', reward: 3600,
+      win: 'Поражены обе цели, бомбардировщик вернулся', fail: 'Бомбардировщик сбит',
+      intro: [['lead', o.escName + ' на связи. Двое прикрывают вас, держите курс и не маневрируйте резко — мы отгоним стаи.'], ['awacs', 'Цель «А» — аэродром, затем «Б» — завод. Откройте отсек заранее (B), сброс сериями (N).']],
+      playerStart: null,
+      build: function (g) {
+        var home = K.B(g, 'blue'), A = K.land(g, K.P(g, 'A')), B = K.land(g, K.P(g, 'B'));
+        K.airbase(g, 'red', A, { group: 'tA', ad: false, radar: false, parked: 5 });
+        K.factory(g, 'red', B, { group: 'tB', ad: false });
+        K.sams(g, 'red', K.off(A, 1600, -1400), { group: 'ad', n: 1, aaa: 3 });
+        K.scatter(g, 'aaa', 'red', B, 800, 4, { group: 'ad' });
+        var st = K.toward(A, home, 30000), alt = o.alt || 3200;
+        g.mission.playerStart = { x: st.x, z: st.z, alt: alt, hdg: K.hdg(st, A) };
+        g.groups.pbomb = [g.player]; g.player.group = 'pbomb';
+        var h = K.hdg(st, A);
+        K.air(g, o.esc, 'blue', { at: K.off(st, Math.cos(h) * 160 - Math.sin(h) * 120, -Math.sin(h) * 160 - Math.cos(h) * 120), alt: alt + 200, n: 2, each: true, ai: { mode: 'escort', escort: g.player }, group: 'esc', label: o.escName, skill: 0.85, hpMul: 2.6 }).forEach(function (e, i) { if (e.ai) e.ai.offset = new THREE.Vector3(i ? 115 : -95, i ? 35 : 20, i ? -15 : 35); });
+        var near = function (d, side) { var p = g.player, hh = p.heading(); return { x: p.pos.x + Math.sin(hh) * d + Math.cos(hh) * side, z: p.pos.z + Math.cos(hh) * d - Math.sin(hh) * side }; };
+        K.later(g, 30, function () { K.swarm(g, o.red[0], 3, near(12000, 5000), { alt: alt + 800, target: 'pbomb', group: 'sw1', text: 'Стая на перехват бомбардировщика, три борта! ' + o.escName + ', работайте!' }); });
+        K.later(g, 34, function () { g.radioText('lead', 'Вижу их! Атакуем, держите курс!'); });
+        K.later(g, 95, function () { K.swarm(g, o.red[1], 3, near(-8000, -6000), { alt: alt - 1500, target: 'pbomb', group: 'sw2', text: 'Стая снизу с хвоста, три борта! Идут прямо на вас, ловушки наготове!' }); });
+        K.later(g, 160, function () {
+          var p = g.player, hh = p.heading();
+          K.air(g, o.esc, 'blue', { at: near(-3500, 900), alt: alt + 400, n: 2, each: true, ai: { mode: 'escort', escort: p }, group: 'esc', label: o.escName + '-2', skill: 0.85, hpMul: 2.6 }).forEach(function (e, i) { if (e.ai) e.ai.offset = new THREE.Vector3(i ? -220 : 230, i ? 90 : 120, i ? 40 : -20); });
+          g.radioText('lead', 'Вторая пара ' + o.escName + ' догоняет вас с хвоста, мы рядом!');
+        });
+        K.later(g, 175, function () { K.swarm(g, o.red[0], 2, near(10000, -9000), { alt: alt + 2000, target: 'pbomb', group: 'sw3' }); });
+        K.later(g, 250, function () { K.swarm(g, o.red[1], 4, near(9000, 7000), { alt: alt, target: 'pbomb', group: 'sw4', text: 'Последняя стая, четыре борта! Держитесь, прикрытие рядом!' }); });
+        K.obj(g, { type: 'destroy', group: 'tA', n: 5, text: 'Цель «А»: разбомбить аэродром (5 объектов)' });
+        K.obj(g, { type: 'destroy', group: 'tB', n: 3, text: 'Цель «Б»: разбомбить завод (3 объекта)' });
+        K.obj(g, { type: 'protect', group: 'esc', min: 1, text: 'Сохранить хотя бы одного истребителя прикрытия', secondary: true });
+        K.landObj(g, true);
+      } };
+  }
+  add(hammer({ id: 'hammer_us', camp: 'us', order: 2.5, name: 'Молот', side: 'США (вымышленная операция)', map: 'desert',
+    desc: 'Теперь вы за штурвалом бомбардировщика. Два F-15C прикрывают вас, а противник бросает стаи именно на вас. Держите курс, открывайте отсек и кладите серии на аэродром и завод — камера бомбы покажет каждое попадание.',
+    ac: ['b52h', 'b1b', 'b2', 'f15e', 'f111'], rec: 'b1b', esc: 'f15c', escName: '«Сокол»', red: ['mig29smt', 'su27sm'] }));
+  add(hammer({ id: 'hammer_ru', camp: 'ru', order: 2.5, name: 'Гроза', side: 'Россия (вымышленная операция)', map: 'med', time: 'sunset',
+    desc: 'Вы на Ту-22М3 или Ту-160. Пара Су-35С идёт рядом и отгоняет перехватчики, которые охотятся за вами. Разбомбите аэродром и завод и вернитесь домой.',
+    ac: ['tu22m3', 'tu160m', 'su34', 'su24m'], rec: 'tu22m3', esc: 'su35s', escName: '«Стриж»', red: ['f16c', 'f15c'] }));
+
+  // ---------- «Штурмовка»: малая высота, свои на земле просят помощи ----------
+  function assault(o) {
+    return { id: o.id, camp: o.camp, order: o.order, bonus: 1, name: o.name, type: 'cas', era: 'mod', label: 'fic', side: o.side,
+      desc: o.desc, ac: o.ac, rec: o.rec, map: o.map, time: 'day', weather: 'clear', start: 'air', reward: 3000,
+      win: 'Атаки противника отбиты, свои удержали позицию', fail: 'Позиция союзников потеряна',
+      intro: [['ground', 'Небо, здесь «Рубеж»! Нас давят танками с севера, нужна поддержка, срочно!'], ['awacs', 'Работайте на малой высоте: пушка, НАР и бомбы. ПЗРК и зенитки у противника есть — ловушки (Z) не жалейте.']],
+      playerStart: null,
+      build: function (g) {
+        var home = K.B(g, 'blue'), c = K.land(g, K.P(g, 'D')), dir = K.hdg(home, c);
+        K.battle(g, c, { dir: dir, blueGroup: 'friends', redGroup: 'wave1', blueHp: 6, red: ['tank', 'tank', 'apc', 'tank', 'aaa', 'infantry', 'apc', 'artillery'] });
+        K.scatter(g, 'aaa', 'red', K.off(c, Math.sin(dir) * 1800, Math.cos(dir) * 1800), 600, 3, { group: 'ad' });
+        var st = K.toward(c, home, 9000);
+        g.mission.playerStart = { x: st.x, z: st.z, alt: 900, hdg: dir };
+        K.wing(g, o.wing, 1, { role: 'strike' });
+        var far = function (d, side) { return { x: c.x + Math.sin(dir) * d + Math.cos(dir) * side, z: c.z + Math.cos(dir) * d - Math.sin(dir) * side }; };
+        K.later(g, 70, function () {
+          g.radioText('ground', 'Вторая колонна! Идут по дороге с северо-востока, остановите их до моста!');
+          SF.HUD.flash('КОЛОННА ПРОТИВНИКА!', '#ffd23a');
+          K.convoy(g, 'red', far(5000, 2500), c, ['tank', 'tank', 'apc', 'truck', 'tank', 'aaa', 'truck'], { group: 'wave2', speed: 7, fight: 0.8, fightRange: 1300 });
+        });
+        K.later(g, 150, function () { K.swarm(g, o.red, 2, far(14000, -4000), { alt: 1500, ai: { mode: 'cap' }, group: 'cap', text: 'Два истребителя противника идут на район! Отбейтесь или уходите к своим ЗРК!' }); });
+        K.later(g, 210, function () {
+          g.radioText('ground', 'Третья волна, бронетехника с запада! Последний рывок, небо!');
+          K.convoy(g, 'red', far(2500, -5000), c, ['tank', 'apc', 'tank', 'tank', 'artillery'], { group: 'wave3', speed: 8, fight: 0.8, fightRange: 1300 });
+        });
+        var thanks = 0;
+        g.mission.onDestroyed = function (g2, e, killer) { if (killer && killer.isPlayer && e.side === 'red' && e.kind === 'ground' && g2.time - thanks > 20) { thanks = g2.time; g2.radio('ground', 'ground_thanks'); } };
+        K.obj(g, { type: 'destroy', group: 'wave1', n: 6, text: 'Отбить первую атаку (6 машин)' });
+        K.obj(g, { type: 'destroy', group: 'wave2', n: 5, text: 'Остановить вторую колонну' });
+        K.obj(g, { type: 'destroy', group: 'wave3', n: 4, text: 'Разбить третью волну' });
+        K.obj(g, { type: 'protect', group: 'friends', min: 3, text: 'Свои должны удержать позицию (не менее 3 подразделений)' });
+        K.obj(g, { type: 'destroy', group: 'ad', n: 3, text: 'Подавить зенитки', secondary: true });
+        K.obj(g, { type: 'nofriendly', text: 'Не открывать огонь по своим', secondary: true });
+      } };
+  }
+  add(assault({ id: 'assault_us', camp: 'us', order: 10.5, name: 'Штурмовка', side: 'США (вымышленная операция)', map: 'desert',
+    desc: 'Малая высота, пушка и НАР. Свои держат рубеж, а на них идут три волны бронетехники. Заходите на колонны, гасите зенитки и слушайте эфир — пехота подскажет, где жарче всего.',
+    ac: ['a10c', 'av8b', 'f16c', 'f15e', 'fa18e'], rec: 'a10c', wing: 'a10c', red: 'mig29smt' }));
+  add(assault({ id: 'assault_ru', camp: 'ru', order: 5.5, name: 'Грачи над рубежом', side: 'Россия (вымышленная операция)', map: 'north',
+    desc: 'Су-25 на бреющем. Колонны противника рвутся к нашей позиции — три волны, зенитки и пара истребителей. Удержите рубеж.',
+    ac: ['su25sm3', 'su34', 'mig27', 'su24m', 'su30sm2'], rec: 'su25sm3', wing: 'su25sm3', red: 'f16c' }));
+
   add({ id: 'sup1', camp: 'us', order: 2, name: 'Чистое небо', type: 'air', era: 'mod', label: 'fic', side: 'США (вымышленная операция)',
     desc: 'Завоевание превосходства в воздухе над островной группой. Противник держит патрули истребителей и вызывает подкрепление.',
     ac: ['f15c', 'f16c', 'fa18e', 'f22', 'f15ex', 'f14d'], rec: 'f15c', map: 'ocean', time: 'sunset', weather: 'clear', start: 'air', reward: 2400,
