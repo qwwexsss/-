@@ -295,6 +295,7 @@ SF.Game = SF.Game || {};
     // ---------- события ----------
     onDestroyed: function (e, killer, cause) {
       var byPlayer = killer && killer.isPlayer;
+      if (e.kind === 'air' && !e.isPlayer && this.player && (byPlayer || cause === 'Столкновение в воздухе') && e.pos.distanceTo(this.camera.position) < 2500 && SF.Save.data.settings.slowmo !== false) this.slowT = 1.3;
       var S = this.stats;
       if (e.isPlayer) {
         this.playerDown(cause);
@@ -679,6 +680,8 @@ SF.Game = SF.Game || {};
       var dt = Math.min(0.05, (now - this.lastT) / 1000);
       this.lastT = now;
       if (!this.running) return;
+      // замедление на эффектных моментах (сбитие вблизи, столкновение)
+      if (this.slowT > 0 && !this.paused) { this.slowT -= dt; dt *= 0.3; }
       if (!this.paused) {
         var steps = this.timeScale > 1 && this.canCompress() ? this.timeScale : 1;
         if (steps !== this.timeScale) this.timeScale = 1;
@@ -692,6 +695,27 @@ SF.Game = SF.Game || {};
       SF.HUD.draw(this, dt);
       if (SF.UI.touchFrame) SF.UI.touchFrame(this);
       this.mouse.dx = 0; this.mouse.dy = 0; this.mouse.wheel = 0;
+    },
+    // столкновения в воздухе: оба самолёта теряют крылья и падают
+    airCollisions: function () {
+      var A = this.entities, n = A.length;
+      for (var i = 0; i < n; i++) {
+        var a = A[i]; if (!a.alive || a.kind !== 'air' || a.grounded || a.isMissileTarget || (a.ai && (a.ai.waitTakeoff || a.ai.delayT > 0))) continue;
+        for (var j = i + 1; j < n; j++) {
+          var b = A[j]; if (!b.alive || b.kind !== 'air' || b.grounded || b.isMissileTarget || (b.ai && (b.ai.waitTakeoff || b.ai.delayT > 0))) continue;
+          if ((a.ai && a.ai.mode === 'tanker') || (b.ai && b.ai.mode === 'tanker')) continue;
+          var rr = (a.radius + b.radius) * 0.42, dx = a.pos.x - b.pos.x; if (dx > rr || dx < -rr) continue;
+          if (a.pos.distanceToSquared(b.pos) > rr * rr) continue;
+          this.fx.explosion(a.pos.clone().lerp(b.pos, 0.5), 18 + (a.radius + b.radius) * 0.4, { debris: 16 });
+          [a, b].forEach(function (e, k) {
+            var o = k ? a : b;
+            e.loseWing(Math.random() < 0.5 ? 1 : -1, 0.5 + Math.random() * 0.5);
+            e.lastAttacker = o;
+            e.damage(9999, o, 'Столкновение в воздухе');
+          });
+          if (a.isPlayer || b.isPlayer) this.fx.shake = Math.max(this.fx.shake || 0, 2);
+        }
+      }
     },
     canCompress: function () {
       var p = this.player; if (!p.alive || p.grounded) return false;
@@ -732,6 +756,7 @@ SF.Game = SF.Game || {};
       var p = this.player;
       // таймеры
       for (var i = this.timers.length - 1; i >= 0; i--) { var tm = this.timers[i]; tm.t -= dt; if (tm.t <= 0) { this.timers.splice(i, 1); tm.fn(); } }
+      this.airCollisions();
       // игрок
       if (p.alive) {
         if (this.gs && !p.grounded) {

@@ -275,6 +275,12 @@ var SF = window.SF || (window.SF = {});
     for (var u = 0; u < N1 * N1; u++) { uv[u * 2] = pos[u * 3] / TILE; uv[u * 2 + 1] = pos[u * 3 + 2] / TILE; var lu = (col[u * 3] + col[u * 3 + 1] + col[u * 3 + 2]) / 3; for (var cc = 0; cc < 3; cc++) col[u * 3 + cc] = (col[u * 3 + cc] * 0.8 + lu * 0.2) * 1.22; }
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     var mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: SF.groundDetailTex(m.pal, quality) });
+    // вторая, мелкая шкала той же текстуры (~80 м): вблизи земля чёткая, нет «мыла» и повторов
+    mat.onBeforeCompile = function (sh) {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>',
+        'vec4 tA = texture2D(map, vMapUv); vec4 tB = texture2D(map, vMapUv * 17.37 + vec2(0.31, 0.17)); vec4 tC = texture2D(map, vMapUv * 0.173);' +
+        ' diffuseColor.rgb *= tA.rgb * (0.35 + 0.85 * tB.rgb) * (0.6 + 0.55 * tC.rgb);');
+    };
     this.terrain = new THREE.Mesh(geo, mat);
     this.terrain.receiveShadow = quality !== 'low';
     scene.add(this.terrain);
@@ -402,6 +408,15 @@ var SF = window.SF || (window.SF = {});
   };
 
   // ---------- небо, свет, облака, погода ----------
+  // небо: градиент + ореол солнца (рассеяние) + светлая дымка у горизонта
+  var SKY_VS = '#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec3 vP; void main(){ vP = normalize(position); vec4 p = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*p;\n#include <logdepthbuf_vertex>\n}';
+  var SKY_FS = '#include <logdepthbuf_pars_fragment>\nuniform vec3 top; uniform vec3 hor; uniform vec3 bot; uniform vec3 sunDir; uniform vec3 sunCol; varying vec3 vP;\n' +
+    'void main(){\n#include <logdepthbuf_fragment>\n vec3 d = normalize(vP); float h = d.y;' +
+    ' vec3 c = h>0.0 ? mix(hor, top, smoothstep(0.0,1.0,pow(clamp(h*1.4,0.0,1.0),0.55))) : mix(hor, bot, smoothstep(0.0,1.0,clamp(-h*8.0,0.0,1.0)));' +
+    ' float s = max(dot(d, sunDir), 0.0);' +
+    ' c += sunCol * (pow(s, 5.0) * 0.22 + pow(s, 48.0) * 0.45 + pow(s, 900.0) * 2.0);' +
+    ' c = mix(c, hor * 1.08, exp(-abs(h) * 22.0) * 0.5);' +
+    ' gl_FragColor = vec4(c,1.0); }';
   World.prototype.setupSky = function (scene, timeId, weatherId, quality) {
     var T = SF.TIMES[timeId] || SF.TIMES.day, Wt = SF.WEATHER[weatherId] || SF.WEATHER.clear;
     this.time = T; this.weather = Wt;
@@ -412,9 +427,9 @@ var SF = window.SF || (window.SF = {});
     this.skyTop = top; this.skyHor = hor;
     var skyGeo = new THREE.SphereGeometry(180000, 24, 12);
     var skyMat = new THREE.ShaderMaterial({
-      uniforms: { top: { value: top }, hor: { value: hor }, bot: { value: fogC.clone() } },
-      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); vec4 p = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*p; }',
-      fragmentShader: 'uniform vec3 top; uniform vec3 hor; uniform vec3 bot; varying vec3 vP; void main(){ float h = vP.y; vec3 c = h>0.0 ? mix(hor, top, smoothstep(0.0,1.0,pow(clamp(h*1.4,0.0,1.0),0.6))) : mix(hor, bot, smoothstep(0.0,1.0,clamp(-h*8.0,0.0,1.0))); gl_FragColor = vec4(c,1.0); }',
+      uniforms: { top: { value: top }, hor: { value: hor }, bot: { value: fogC.clone() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(T.moon ? 0x6070a0 : T.sunCol).multiplyScalar(gray > 0.5 ? 0.25 : 1) } },
+      vertexShader: SKY_VS,
+      fragmentShader: SKY_FS,
       side: THREE.BackSide, depthWrite: false, fog: false
     });
     this.sky = new THREE.Mesh(skyGeo, skyMat);
@@ -428,6 +443,21 @@ var SF = window.SF || (window.SF = {});
     // солнце / луна
     var el = T.sunEl * Math.PI / 180, az = T.sunAz * Math.PI / 180;
     this.sunDir = new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize();
+    skyMat.uniforms.sunDir.value.copy(this.sunDir);
+    // окружение для отражений (металл, фонарь кабины): то же небо + земля снизу
+    if (SF.renderer && quality !== 'low') {
+      try {
+        var envScene = new THREE.Scene(), em = skyMat.clone();
+        em.uniforms.bot.value = new THREE.Color((this.pal.grass && this.pal.grass[0]) || 0x556b3a).multiplyScalar(0.45 * Math.min(1, T.light));
+        em.uniforms.sunDir.value.copy(this.sunDir);
+        envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), em));
+        var pm = new THREE.PMREMGenerator(SF.renderer);
+        if (SF._envRT) SF._envRT.dispose();
+        this.envRT = SF._envRT = pm.fromScene(envScene, 0.02, 0.1, 200);
+        scene.environment = this.envRT.texture;
+        pm.dispose(); em.dispose();
+      } catch (e) { console.warn(e); }
+    }
     var sunTex = (function () {
       var cv = document.createElement('canvas'); cv.width = cv.height = 128; var c = cv.getContext('2d');
       var gr = c.createRadialGradient(64, 64, 4, 64, 64, 64);
@@ -469,36 +499,76 @@ var SF = window.SF || (window.SF = {});
     this.lightning = 0;
   };
 
+  // мягкая «клякса» облака: шумная радиальная маска
+  var PUFF = null;
+  function puffTex() {
+    if (PUFF) return PUFF;
+    var S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S; var c = cv.getContext('2d');
+    var r = mulberry(77);
+    for (var i = 0; i < 26; i++) {
+      var x = S / 2 + (r() - 0.5) * S * 0.42, y = S / 2 + (r() - 0.5) * S * 0.36, rr = S * (0.14 + r() * 0.2);
+      var g = c.createRadialGradient(x, y, 0, x, y, rr); g.addColorStop(0, 'rgba(255,255,255,0.33)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.fillRect(0, 0, S, S);
+    }
+    var im = c.getImageData(0, 0, S, S), d = im.data;
+    for (var p = 0; p < d.length; p += 4) { var px = (p / 4) % S, py = Math.floor(p / 4 / S), q = Math.hypot(px - S / 2, py - S / 2) / (S / 2); d[p + 3] = Math.min(255, d[p + 3] * 1.6) * Math.max(0, 1 - Math.pow(q, 3)); }
+    c.putImageData(im, 0, 0);
+    PUFF = new THREE.CanvasTexture(cv); PUFF.colorSpace = THREE.NoColorSpace;
+    return PUFF;
+  }
+  var CLOUD_VS = '#include <common>\n#include <logdepthbuf_pars_vertex>\n' +
+    'attribute vec3 iPos; attribute vec2 iSz; attribute float iSh; uniform float fogNear; uniform float fogFar; uniform vec3 sunDir;\n' +
+    'varying vec2 vUv; varying float vSh; varying float vFog; varying float vFade; varying float vSun;\n' +
+    'void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(iPos, 1.0);' +
+    ' float a = iSh * 37.0; mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a)); mv.xy += R * (position.xy * iSz);' +
+    ' gl_Position = projectionMatrix * mv;\n#include <logdepthbuf_vertex>\n' +
+    ' float d = -mv.z; vFog = smoothstep(fogNear, fogFar * 1.15, d); vFade = smoothstep(iSz.x * 0.25, iSz.x * 1.3, d);' +
+    ' vSh = fract(iSh); vec3 vd = normalize((modelMatrix * vec4(iPos, 1.0)).xyz - cameraPosition); vSun = max(dot(vd, sunDir), 0.0); }';
+  var CLOUD_FS = '#include <logdepthbuf_pars_fragment>\n' +
+    'uniform sampler2D map; uniform vec3 lit; uniform vec3 shade; uniform vec3 fogColor; uniform float opac; uniform vec3 sunCol;\n' +
+    'varying vec2 vUv; varying float vSh; varying float vFog; varying float vFade; varying float vSun;\n' +
+    'void main(){\n#include <logdepthbuf_fragment>\n float m = texture2D(map, vUv).a; if (m < 0.01) discard;' +
+    ' float k = clamp(vSh + (0.5 - vUv.y) * 0.35, 0.0, 1.0); vec3 c = mix(shade, lit, k);' +
+    ' c += sunCol * pow(vSun, 12.0) * (1.0 - m) * 0.9;' +
+    ' c = mix(c, fogColor, vFog * 0.85); gl_FragColor = vec4(c, m * opac * vFade); }';
+
   World.prototype.buildClouds = function (scene, Wt, T, quality) {
     var k = Wt.clouds * (quality === 'low' ? 0.5 : quality === 'high' ? 1.2 : 0.85);
-    var clusters = Math.floor(90 * k);
-    var per = 7;
-    var geo = new THREE.IcosahedronGeometry(1, quality === 'high' && !SF.isMobile ? 3 : SF.isMobile || quality === 'low' ? 1 : 2);
+    var clusters = Math.floor(90 * k), per = quality === 'low' ? 10 : SF.isMobile ? 14 : 18;
     var night = !!T.moon;
-    var col = new THREE.Color(night ? 0x2a3348 : 0xffffff);
-    if (Wt.gray) col.lerp(new THREE.Color(night ? 0x1a2030 : 0x8d949b), Wt.gray * 0.8);
-    var mat = new THREE.MeshLambertMaterial({ color: col, emissive: col.clone().multiplyScalar(night ? 0.12 : 0.55) });
-    var im = new THREE.InstancedMesh(geo, mat, clusters * per);
-    var r = mulberry(this.map.seed + 11);
-    var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    var size = this.map.size * 1.2, n = 0;
+    var lit = new THREE.Color(night ? 0x3a4560 : 0xffffff), sh = new THREE.Color(night ? 0x1a2030 : 0xa9b4c2);
+    if (Wt.gray) { lit.lerp(new THREE.Color(night ? 0x1a2030 : 0xa4abb2), Wt.gray * 0.8); sh.lerp(new THREE.Color(night ? 0x10141c : 0x5d646c), Wt.gray * 0.8); }
+    lit.multiplyScalar(Math.min(1.05, 0.35 + T.light * 0.75));
+    var r = mulberry(this.map.seed + 11), size = this.map.size * 1.2;
+    var P = [], SZ = [], SH = [];
     this.cloudList = [];
     for (var c = 0; c < clusters; c++) {
       var cx = (r() - 0.5) * size, cz = (r() - 0.5) * size;
-      var cy = (Wt.gray > 0.4 ? 900 : 1500) + r() * 2200;
-      var big = 1 + r() * 1.5;
+      var cy = (Wt.gray > 0.4 ? 900 : 1500) + r() * 2200, big = 1 + r() * 1.5;
       for (var i = 0; i < per; i++) {
-        var sc = (180 + r() * 260) * big;
-        p.set(cx + (r() - 0.5) * 900 * big, cy + (r() - 0.3) * 160 * big, cz + (r() - 0.5) * 500 * big);
-        s.set(sc * (1.2 + r() * 0.6), sc * (0.55 + r() * 0.25), sc * (1 + r() * 0.5));
-        q.setFromEuler(new THREE.Euler(r() * 0.4, r() * 6, r() * 0.4));
-        m4.compose(p, q, s); im.setMatrixAt(n++, m4);
+        var u = r(), ox = (r() - 0.5) * 1100 * big, oz = (r() - 0.5) * 650 * big;
+        var dome = 1 - Math.min(1, Math.hypot(ox / (550 * big), oz / (325 * big)));
+        var oy = (r() * 0.9 + dome * 1.2) * 170 * big - 60 * big;
+        var sz = (260 + r() * 360) * big * (0.6 + dome * 0.6);
+        P.push(cx + ox, cy + oy, cz + oz); SZ.push(sz, sz * (0.62 + r() * 0.2));
+        SH.push(Math.floor(r() * 50) + Math.min(0.99, Math.max(0, 0.25 + (oy + 60 * big) / (380 * big) * 0.75)));
       }
       this.cloudList.push({ x: cx, y: cy, z: cz, r: 700 * big });
     }
-    im.count = n;
-    scene.add(im);
-    this.clouds = im;
+    var n = P.length / 3, base = new THREE.PlaneGeometry(1, 1);
+    var geo = new THREE.InstancedBufferGeometry(); geo.index = base.index; geo.attributes.position = base.attributes.position; geo.attributes.uv = base.attributes.uv;
+    geo.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(P), 3));
+    geo.setAttribute('iSz', new THREE.InstancedBufferAttribute(new Float32Array(SZ), 2));
+    geo.setAttribute('iSh', new THREE.InstancedBufferAttribute(new Float32Array(SH), 1));
+    geo.instanceCount = n;
+    var fog = scene.fog;
+    var mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: puffTex() }, lit: { value: lit }, shade: { value: sh }, fogColor: { value: fog ? fog.color.clone() : new THREE.Color(0xffffff) }, fogNear: { value: fog ? fog.near : 1000 }, fogFar: { value: fog ? fog.far : 60000 }, opac: { value: 1.0 }, sunDir: { value: this.sunDir.clone() }, sunCol: { value: new THREE.Color(night ? 0x000000 : T.sunCol).multiplyScalar(Wt.gray > 0.5 ? 0.2 : 1) } },
+      vertexShader: CLOUD_VS, fragmentShader: CLOUD_FS, transparent: true, depthWrite: false, fog: false
+    });
+    var mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 2;
+    scene.add(mesh);
+    this.clouds = mesh;
   };
   World.prototype.inCloud = function (p) {
     if (!this.cloudList) return false;

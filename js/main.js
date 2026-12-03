@@ -23,7 +23,7 @@ var SF = window.SF || (window.SF = {});
       // телефон: раньше картинка рисовалась в 1–1.5 раза при экране в 3 раза — отсюда «мыло»
       var dpr = window.devicePixelRatio || 1;
       SF.dprMax = Math.min(dpr, mob ? (q === 'high' ? 3 : q === 'medium' ? 2 : 1.4) : (q === 'high' ? 2 : q === 'medium' ? 1.5 : 1));
-      SF.dprMin = Math.min(SF.dprMax, mob ? 1.25 : 0.85);
+      SF.dprMin = Math.min(SF.dprMax, mob ? 1.6 : 0.85);
       SF.dprCur = SF.dprMax;
       renderer.setPixelRatio(SF.dprCur);
       renderer.setSize(innerWidth, innerHeight);
