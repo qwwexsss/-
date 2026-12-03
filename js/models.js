@@ -115,9 +115,13 @@ var SF = window.SF || (window.SF = {});
     MAT.glass = new THREE.MeshPhysicalMaterial({ color: 0x34495e, metalness: 0.0, roughness: 0.04, transparent: true, opacity: 0.55, envMapIntensity: 2.2, clearcoat: 1, clearcoatRoughness: 0.03,
       iridescence: 0.8, iridescenceIOR: 1.6, iridescenceThicknessRange: [180, 520], side: THREE.DoubleSide, depthWrite: false });
     MAT.glassDark = new THREE.MeshPhysicalMaterial({ color: 0x0c141c, metalness: 0.3, roughness: 0.05, envMapIntensity: 2, clearcoat: 1, iridescence: 0.7, iridescenceIOR: 1.5, side: THREE.DoubleSide });
+    MAT.glassGold = new THREE.MeshPhysicalMaterial({ color: 0x8a7440, metalness: 0.35, roughness: 0.05, transparent: true, opacity: 0.62, envMapIntensity: 2.2, clearcoat: 1, iridescence: 0.9, iridescenceIOR: 1.8, iridescenceThicknessRange: [250, 600], side: THREE.DoubleSide, depthWrite: false });
+    MAT.gearW = new THREE.MeshStandardMaterial({ color: 0xd8dcdf, metalness: 0.3, roughness: 0.5 });
+    MAT.chrome = new THREE.MeshStandardMaterial({ color: 0xe8ecef, metalness: 1, roughness: 0.15 });
+    MAT.hub = new THREE.MeshStandardMaterial({ color: 0xb9bec2, metalness: 0.6, roughness: 0.35 });
     MAT.pilot = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 });
     MAT.dark = new THREE.MeshStandardMaterial({ color: 0x2a2d31, metalness: 0.2, roughness: 0.7, side: THREE.DoubleSide });
-    MAT.tire = new THREE.MeshLambertMaterial({ color: 0x18191b });
+    MAT.tire = new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.9 });
     MAT.metal = new THREE.MeshLambertMaterial({ color: 0x8a8f94 });
     MAT.noz = new THREE.MeshStandardMaterial({ color: 0x5a5d62, metalness: 0.8, roughness: 0.42, side: THREE.DoubleSide });
     MAT.nozC = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.85, roughness: 0.38, envMapIntensity: 1.1, side: THREE.DoubleSide });
@@ -284,6 +288,116 @@ var SF = window.SF || (window.SF = {});
     acc.geo(g, mtx(V(x, y, z), [Math.PI / 2, 0, 0]), role);
   }
 
+  // ---------- «скульптурные» модели по реальным чертежам ----------
+  // Корпус задаётся набором тел; у каждого — ключевые сечения [t (0 нос … 1 хвост), полуширина, центр по высоте, верх над центром, низ под центром]
+  // в метрах для эталонной длины Lref (масштабируются под длину конкретной модификации).
+  // Крылья и оперение — реальные размах, хорды, стреловидность по передней кромке.
+  function sculpt(m, P, zf) {
+    var a = m.a, L = P.L, S = m.span / 2, D = DEG;
+    var refs = { su25: 15.5, a10: 16.3, eagle: 19.4, flanker: 21.9, raptor: 18.9, f16: 15 };
+    if (!refs[a] || m.su34 || m.kf21 || m.kaan) return false;
+    var k = L / refs[a];
+    var comp = function (x, p, q, K) { return { x: x * k, p: p, q: q, K: K.map(function (r) { return [r[0], r[1] * k, r[2] * k, r[3] * k, r[4] * k]; }) }; };
+    var wing = function (x, y, t, rc, tc, sweep, d, thk) { var s = S - x * k; return { o: V(x * k, y * k, zf(t)), s: s, sw: s * Math.tan(sweep * D), r: rc * k, t: tc * k, th: (thk || 0.045) * rc * k, d: d }; };
+    var tail = function (x, y, t, s, rc, tc, sweep, d) { return { o: V(x * k, y * k, zf(t)), s: s * k, sw: s * k * Math.tan(sweep * D), r: rc * k, t: tc * k, d: d || 0 }; };
+    var fin = function (x, y, t, h, rc, tc, sweep, cant, pair) { return { o: V(x * k, y * k, zf(t)), h: h * k, sw: h * k * Math.tan(sweep * D), r: rc * k, t: tc * k, cant: cant || 0, pair: pair ? 1 : 0 }; };
+    var canopy = function (t0, t1, w, h, gold) { var len = (t1 - t0) * L, l = len / 1.25; return { z: zf(t0) - l / 2, l: l, w: w * k, h: h * k, y: 0, dome: 1, gold: gold }; };
+    var C = P.comps = [], W = 1, H = 1;
+    P.kk = 0.32 * k; P.noseT = 0.1;
+    switch (a) {
+      case 'su25':
+        C.push(comp(0, 2.3, 0, [[0, 0.05, -0.02, 0.05, 0.05], [0.03, 0.2, 0, 0.2, 0.22], [0.08, 0.36, 0.05, 0.37, 0.4], [0.15, 0.5, 0.12, 0.55, 0.55], [0.22, 0.6, 0.18, 0.68, 0.64], [0.32, 0.62, 0.2, 0.7, 0.64],
+          [0.5, 0.6, 0.22, 0.64, 0.6], [0.7, 0.48, 0.3, 0.5, 0.45], [0.85, 0.36, 0.4, 0.38, 0.35], [0.97, 0.3, 0.42, 0.3, 0.3], [1, 0.12, 0.42, 0.12, 0.12]]));
+        C.push(comp(0.95, 2.4, 0, [[0.27, 0.44, 0.15, 0.54, 0.54], [0.285, 0.5, 0.15, 0.6, 0.6], [0.45, 0.55, 0.1, 0.62, 0.62], [0.65, 0.52, 0.05, 0.55, 0.55], [0.8, 0.45, 0.05, 0.45, 0.45], [0.84, 0.4, 0.05, 0.4, 0.4]]));
+        C.push(comp(0, 3, 0.6, [[0.36, 0.6, 0.42, 0.12, 0.1], [0.42, 1.55, 0.44, 0.24, 0.14], [0.62, 1.55, 0.44, 0.22, 0.14], [0.7, 0.6, 0.42, 0.12, 0.1]]));
+        P.wing = wing(1.35, 0.45, 0.40, 3.4, 1.35, 20, -2.5, 0.13);
+        P.ht = tail(0.3, 0.45, 0.85, 2.45, 1.9, 0.95, 30, 5);
+        P.vt.push(fin(0, 0.6, 0.68, 2.5, 3.0, 1.2, 35));
+        P.noz.push({ x: 0.95 * k, y: 0.05 * k, z: zf(0.84), r: 0.38 * k }, { x: -0.95 * k, y: 0.05 * k, z: zf(0.84), r: 0.38 * k });
+        P.intakes.push({ x: 0.95 * k, y: 0.15 * k, z: zf(0.27) - 0.1, l: 0.2, w: 0.85 * k, h: 1.0 * k, pair: 1, round: 1 });
+        P.canopy = canopy(0.11, 0.25, 0.85, 0.85);
+        P.tipPods = { l: L * 0.17, r: 0.24 * k };
+        P.gearX = 1.25 * k; W = 1.3 * k; H = 1.4 * k; P.noseT = 0.03; P.laser = 1; P.nHard = 5; P.hardF0 = 0.1; P.hardSpan = 0.78;
+        break;
+      case 'a10':
+        C.push(comp(0, 3, 0, [[0, 0.16, -0.12, 0.22, 0.24], [0.03, 0.45, 0, 0.5, 0.55], [0.08, 0.6, 0.1, 0.65, 0.75], [0.15, 0.66, 0.15, 0.75, 0.85], [0.3, 0.7, 0.1, 0.8, 0.85],
+          [0.5, 0.64, 0.1, 0.75, 0.75], [0.7, 0.5, 0.15, 0.55, 0.55], [0.85, 0.35, 0.2, 0.38, 0.38], [0.98, 0.2, 0.25, 0.22, 0.22], [1, 0.08, 0.25, 0.08, 0.08]]));
+        P.fairings = [{ x: 1.95 * k, y: -0.8 * k, z: zf(0.27), len: 0.24 * L, r: 0.36 * k }]; // обтекатели основных стоек под крылом
+        P.wing = wing(0.65, -0.55, 0.33, 3.0, 1.75, 2, 3, 0.15);
+        P.ht = tail(0.25, 0.25, 0.86, 2.6, 2.0, 1.7, 3, 0);
+        P.a10fin = { h: 2.4 * k, r: 2.1 * k, t: 1.5 * k };
+        P.pods.push({ x: 1.37 * k, y: 0.95 * k, z: zf(0.66), r: 0.66 * k, len: 3.3 * k, n: 1, fan: 1, pylonUp: 1 });
+        P.canopy = canopy(0.055, 0.2, 0.95, 0.95);
+        P.gunBarrel = { y: -0.4 * k, r: 0.18 * k };
+        P.gearX = 1.95 * k; W = 1.4 * k; H = 1.7 * k; P.noseT = 0.02; P.nHard = 5; P.hardF0 = 0.1; P.hardSpan = 0.8;
+        break;
+      case 'eagle':
+        C.push(comp(0, 2.2, 0, [[0, 0.02, 0.25, 0.02, 0.02], [0.04, 0.24, 0.25, 0.24, 0.24], [0.1, 0.45, 0.25, 0.45, 0.45], [0.17, 0.58, 0.27, 0.58, 0.55], [0.25, 0.66, 0.3, 0.68, 0.58],
+          [0.35, 0.7, 0.3, 0.7, 0.6], [0.45, 0.68, 0.28, 0.62, 0.55], [0.6, 0.6, 0.2, 0.5, 0.4], [0.7, 0.4, 0.15, 0.35, 0.3], [0.78, 0.1, 0.15, 0.1, 0.1]]));
+        C.push(comp(1.15, 4, 0, [[0.25, 0.42, 0.05, 0.62, 0.62], [0.27, 0.48, 0.05, 0.68, 0.68], [0.4, 0.5, 0, 0.64, 0.6], [0.55, 0.5, -0.05, 0.55, 0.5], [0.65, 0.4, -0.05, 0.45, 0.45], [0.72, 0.1, -0.05, 0.1, 0.1]]));
+        C.push(comp(0.62, 2.2, 0, [[0.45, 0.4, 0, 0.45, 0.45], [0.6, 0.62, 0, 0.62, 0.62], [0.85, 0.62, 0, 0.6, 0.6], [0.97, 0.56, 0, 0.55, 0.55], [1, 0.53, 0, 0.52, 0.52]]));
+        C.push(comp(0, 3, 0.6, [[0.35, 0.5, 0.05, 0.25, 0.2], [0.42, 1.6, 0.05, 0.35, 0.3], [0.62, 1.7, 0.05, 0.35, 0.3], [0.75, 1.4, 0.05, 0.3, 0.25], [0.85, 0.6, 0.05, 0.2, 0.15]]));
+        C.push(comp(1.52, 2.4, 0, [[0.62, 0.08, 0.1, 0.08, 0.08], [0.7, 0.2, 0.1, 0.28, 0.25], [0.95, 0.2, 0.1, 0.25, 0.22], [1.03, 0.06, 0.1, 0.08, 0.08]]));
+        if (m.cft) C.push(comp(1.55, 2.6, 0, [[0.36, 0.05, -0.2, 0.05, 0.05], [0.42, 0.36, -0.2, 0.42, 0.42], [0.66, 0.36, -0.2, 0.42, 0.42], [0.74, 0.05, -0.15, 0.05, 0.05]]));
+        P.wing = wing(1.9, 0.05, 0.40, 5.2, 1.5, 45, -1, 0.05);
+        P.ht = tail(1.6, 0.1, 0.86, 2.7, 2.9, 0.9, 50, 0);
+        P.vt.push(fin(1.5, 0.35, 0.72, 3.0, 3.0, 1.1, 36, 0, 1));
+        P.noz.push({ x: 0.62 * k, y: 0, z: zf(1), r: 0.5 * k }, { x: -0.62 * k, y: 0, z: zf(1), r: 0.5 * k });
+        P.intakes.push({ x: 1.15 * k, y: 0.05 * k, z: zf(0.25) - 0.1, l: 0.2, w: 0.85 * k, h: 1.25 * k, pair: 1, rect: 1 });
+        P.canopy = canopy(0.14, m.tandem ? 0.38 : 0.33, 1.0, 1.1);
+        P.gearX = 1.4 * k; W = 2.4 * k; H = 1.3 * k; P.noseT = 0.13;
+        break;
+      case 'flanker':
+        C.push(comp(0, 2.2, 0, [[0, 0.02, -0.05, 0.02, 0.02], [0.04, 0.28, 0, 0.28, 0.28], [0.1, 0.5, 0.08, 0.5, 0.5], [0.17, 0.62, 0.15, 0.62, 0.6], [0.24, 0.7, 0.2, 0.74, 0.62],
+          [0.32, 0.74, 0.2, 0.78, 0.6], [0.42, 0.72, 0.2, 0.68, 0.5], [0.55, 0.6, 0.2, 0.5, 0.4], [0.7, 0.5, 0.15, 0.36, 0.35], [0.85, 0.42, 0.1, 0.3, 0.3], [0.98, 0.34, 0.1, 0.25, 0.25], [1.06, 0.12, 0.1, 0.12, 0.12]]));
+        C.push(comp(0, 3, 0.55, [[0.19, 0.55, 0.15, 0.1, 0.1], [0.27, 1.0, 0.12, 0.15, 0.12], [0.35, 1.6, 0.1, 0.2, 0.15], [0.44, 2.25, 0.08, 0.26, 0.2], [0.6, 2.3, 0.05, 0.3, 0.25], [0.78, 2.0, 0.05, 0.28, 0.25], [0.9, 1.5, 0.05, 0.2, 0.2], [0.97, 0.8, 0.05, 0.15, 0.15]]));
+        C.push(comp(1.1, 2.8, 0, [[0.38, 0.46, -0.6, 0.52, 0.52], [0.395, 0.55, -0.6, 0.6, 0.6], [0.55, 0.58, -0.55, 0.62, 0.58], [0.75, 0.58, -0.45, 0.58, 0.55], [0.92, 0.55, -0.35, 0.52, 0.52], [0.97, 0.5, -0.33, 0.48, 0.48]]));
+        C.push(comp(1.95, 2.4, 0, [[0.6, 0.06, 0.05, 0.06, 0.06], [0.68, 0.22, 0.05, 0.22, 0.25], [0.95, 0.2, 0.05, 0.2, 0.2], [1.02, 0.05, 0.05, 0.06, 0.06]]));
+        P.wing = wing(2.3, 0.05, 0.42, 4.6, 1.3, 42, -2.5, 0.05);
+        P.ht = tail(2.05, 0, 0.84, 3.0, 3.0, 1.0, 45, -2);
+        P.vt.push(fin(1.65, 0.3, 0.70, 3.1, 2.8, 1.2, 40, 0, 1));
+        P.ventral = [{ x: 1.4 * k, y: -0.95 * k, t: 0.72, h: 0.9 * k, r: 1.6 * k, tc: 0.7 * k, sw: 0.7 * k, cant: 15 }];
+        P.noz.push({ x: 1.1 * k, y: -0.35 * k, z: zf(0.98), r: 0.48 * k }, { x: -1.1 * k, y: -0.35 * k, z: zf(0.98), r: 0.48 * k });
+        P.intakes.push({ x: 1.1 * k, y: -0.6 * k, z: zf(0.38) - 0.1, l: 0.2, w: 0.95 * k, h: 1.0 * k, pair: 1, rect: 1 });
+        P.canopy = canopy(0.17, m.tandem ? 0.38 : 0.33, 0.95, 1.15);
+        if (m.canard) P.cn = { o: V(0.75 * k, 0.15 * k, zf(0.3)), s: 1.65 * k, sw: 1.3 * k, r: 1.7 * k, t: 0.6 * k };
+        P.irst = { x: 0.18 * k, z: zf(0.165), r: 0.17 * k };
+        P.gearX = 2.0 * k; W = 1.5 * k; H = 1.4 * k; P.noseT = 0.12; P.nac = { x: 1.1 * k, w: 1.1 * k, h: 1.1 * k, y: -0.6 * k };
+        break;
+      case 'raptor':
+        C.push(comp(0, 1.5, 0, [[0, 0.02, 0, 0.02, 0.02], [0.05, 0.3, 0, 0.2, 0.2], [0.12, 0.55, 0.02, 0.38, 0.32], [0.2, 0.72, 0.05, 0.55, 0.4], [0.3, 0.8, 0.08, 0.66, 0.45],
+          [0.42, 0.75, 0.08, 0.6, 0.45], [0.6, 0.6, 0.05, 0.45, 0.4], [0.8, 0.5, 0, 0.35, 0.35]]));
+        C.push(comp(1.05, 4, 0, [[0.28, 0.4, -0.1, 0.58, 0.58], [0.3, 0.45, -0.1, 0.62, 0.62], [0.45, 0.5, -0.05, 0.58, 0.55], [0.6, 0.5, 0, 0.5, 0.45], [0.72, 0.3, 0, 0.3, 0.3]]));
+        C.push(comp(0, 1.6, 0.7, [[0.3, 0.9, 0, 0.3, 0.25], [0.4, 1.9, 0, 0.5, 0.35], [0.6, 2.1, 0, 0.55, 0.4], [0.85, 1.9, 0, 0.5, 0.4], [0.95, 1.6, 0, 0.4, 0.35], [1, 1.3, 0, 0.3, 0.3]]));
+        C.push(comp(0.6, 3, 0, [[0.7, 0.5, 0, 0.45, 0.45], [0.95, 0.5, 0, 0.42, 0.42], [1, 0.48, 0, 0.38, 0.38]]));
+        P.wing = wing(1.9, 0, 0.40, 6.2, 1.2, 42, -3, 0.04);
+        P.ht = tail(1.6, 0, 0.86, 2.9, 3.0, 0.9, 42, 0);
+        P.vt.push(fin(1.35, 0.4, 0.67, 2.5, 2.9, 1.1, 23, 28, 1));
+        P.noz.push({ x: 0.6 * k, y: 0, z: zf(1), r: 0.42 * k, sq: 1 }, { x: -0.6 * k, y: 0, z: zf(1), r: 0.42 * k, sq: 1 });
+        P.intakes.push({ x: 1.05 * k, y: -0.1 * k, z: zf(0.28) - 0.1, l: 0.2, w: 0.8 * k, h: 1.1 * k, pair: 1, rect: 1 });
+        P.canopy = canopy(0.12, 0.32, 1.0, 1.15, 1);
+        P.gearX = 1.5 * k; W = 2.2 * k; H = 1.1 * k; P.noseT = 0.0;
+        break;
+      case 'f16':
+        C.push(comp(0, 2.0, 0, [[0, 0.02, 0, 0.02, 0.02], [0.03, 0.17, 0, 0.17, 0.17], [0.08, 0.32, 0, 0.32, 0.32], [0.14, 0.44, 0.02, 0.44, 0.42], [0.2, 0.52, 0.05, 0.55, 0.48], [0.28, 0.58, 0.05, 0.62, 0.55],
+          [0.4, 0.62, 0.05, 0.62, 0.6], [0.6, 0.62, 0.05, 0.6, 0.6], [0.8, 0.58, 0.05, 0.56, 0.56], [0.92, 0.52, 0.03, 0.5, 0.5], [1, 0.48, 0, 0.46, 0.46]]));
+        C.push(comp(0, 2.5, 0, [[0.26, 0.05, 0.45, 0.05, 0.1], [0.32, 0.38, 0.45, 0.32, 0.2], [0.55, 0.36, 0.45, 0.25, 0.2], [0.75, 0.2, 0.4, 0.15, 0.2], [0.8, 0.05, 0.4, 0.03, 0.05]]));
+        C.push(comp(0, 3, 0.6, [[0.18, 0.55, -0.05, 0.12, 0.1], [0.3, 0.9, -0.05, 0.18, 0.13], [0.42, 1.35, -0.05, 0.22, 0.15], [0.55, 1.45, -0.05, 0.22, 0.15], [0.7, 1.3, -0.05, 0.2, 0.15], [0.78, 0.9, -0.05, 0.16, 0.12], [0.85, 0.6, -0.05, 0.12, 0.1]]));
+        C.push(comp(0, 2.6, 0, [[0.27, 0.48, -0.78, 0.34, 0.34], [0.29, 0.52, -0.74, 0.4, 0.4], [0.45, 0.48, -0.55, 0.45, 0.42], [0.58, 0.35, -0.3, 0.4, 0.35], [0.66, 0.05, -0.1, 0.1, 0.1]]));
+        P.wing = wing(1.1, -0.05, 0.42, 4.4, 1.05, 40, 0, 0.045);
+        P.ht = tail(0.5, -0.05, 0.83, 2.3 * (m.span / 9.4), 2.5, 0.85, 40, -10);
+        P.vt.push(fin(0, 0.55, 0.62, 2.6, 3.3, 1.15, 47));
+        P.ventral = [{ x: 0.45 * k, y: -0.4 * k, t: 0.78, h: 0.55 * k, r: 1.2 * k, tc: 0.6 * k, sw: 0.5 * k, cant: 15 }];
+        P.noz.push({ x: 0, y: 0, z: zf(1), r: 0.46 * k });
+        P.intakes.push({ x: 0, y: -0.78 * k, z: zf(0.27) - 0.1, l: 0.2, w: 0.92 * k, h: 0.62 * k, round: 1 });
+        P.canopy = canopy(0.12, 0.35, 0.92, 1.15);
+        P.gearX = 1.2 * k; W = 1.25 * k; H = 1.25 * k; P.noseT = 0.11;
+        break;
+    }
+    P.W = W; P.H = H; P.st = [{ y: C[0].K[0][2], t: 0 }];
+    return true;
+  }
+
   // ---------- архетипы ----------
   // Возвращают описание: stations, панели, гондолы и т.д. Всё в метрах.
   function arche(m) {
@@ -291,6 +405,7 @@ var SF = window.SF || (window.SF = {});
     var P = { L: L, parts: [], noz: [], intakes: [], pods: [], props: [], canopy: null, windows: null, gear: null, vt: [], hard: [], vg: null, bay: null, flame: [] };
     var zf = function (f) { return L / 2 - f * L; }; // позиция по доле длины от носа
     P.zf = zf;
+    if (sculpt(m, P, zf)) return P;
     var W, H;
     switch (a) {
       case 'f16':
@@ -585,6 +700,22 @@ var SF = window.SF || (window.SF = {});
     for (var i = 1; i < K.length; i++) if (t <= K[i][0]) { var a = K[i - 1], b = K[i], q = (t - a[0]) / Math.max(1e-6, b[0] - a[0]); return a[1] + (b[1] - a[1]) * q; }
     return K[K.length - 1][1];
   }
+  // гладкая интерполяция ключевых сечений (кубическая, без выбросов за соседние значения)
+  function compAt(c, t) {
+    var K = c.K, n = K.length;
+    if (t < K[0][0] || t > K[n - 1][0]) return null;
+    var i = 1; while (i < n - 1 && t > K[i][0]) i++;
+    var a = K[i - 1], b = K[i], q = (t - a[0]) / Math.max(1e-6, b[0] - a[0]), pa = K[Math.max(0, i - 2)], pb = K[Math.min(n - 1, i + 1)];
+    var h00 = 2 * q * q * q - 3 * q * q + 1, h10 = q * q * q - 2 * q * q + q, h01 = -2 * q * q * q + 3 * q * q, h11 = q * q * q - q * q, dt = b[0] - a[0];
+    var v = [];
+    for (var j = 1; j <= 4; j++) {
+      var m0 = (b[j] - pa[j]) / Math.max(1e-6, b[0] - pa[0]) * dt, m1 = (pb[j] - a[j]) / Math.max(1e-6, pb[0] - a[0]) * dt;
+      if (i - 2 < 0) m0 = b[j] - a[j]; if (i + 1 > n - 1) m1 = b[j] - a[j];
+      var x = h00 * a[j] + h10 * m0 + h01 * b[j] + h11 * m1, lo = Math.min(a[j], b[j]), hi = Math.max(a[j], b[j]);
+      v.push(Math.max(lo, Math.min(hi, x)));
+    }
+    return { w: v[0], yc: v[1], top: v[1] + v[2], bot: v[1] - v[3], p: c.p, q: c.q || 0 };
+  }
   var LOD = 0; // упрощённая модель для чужих самолётов
   var GEO_CACHE = {};
   function blendBody(acc, P, m) {
@@ -599,8 +730,19 @@ var SF = window.SF || (window.SF = {});
       }
       return st[st.length - 1];
     };
-    var C = [], keyT = [];
+    var C = [], keyT = [], tEnd = 1;
+    if (P.comps) { // скульптурная модель: только заданные тела
+      M = LOD ? 12 : 26;
+      P.comps.forEach(function (c) {
+        keyT.push(c.K[0][0], c.K[0][0] + 0.004);
+        tEnd = Math.max(tEnd, c.K[c.K.length - 1][0]);
+        (c.x ? [c.x, -c.x] : [0]).forEach(function (x) { C.push({ x: x, at: function (t) { return compAt(c, t); } }); });
+      });
+      var c0 = P.comps[0];
+      stAt = function (t) { var s = compAt(c0, Math.max(c0.K[0][0], Math.min(c0.K[c0.K.length - 1][0], t))); return { w: s.w * 2, h: s.top - s.bot, y: s.yc }; };
+    }
     var pe = P.sides ? 1.5 : 2.3; // стелс — гранёное сечение с острой кромкой
+    if (!P.comps) {
     // 1) фюзеляж
     C.push({ x: 0, at: function (t) { var s = stAt(t); return { w: s.w / 2, yc: s.y, top: s.y + s.h / 2, bot: s.y - s.h / 2 * (s.fb || 0.85), p: pe }; } });
     // 2) широкий центральный корпус (F-15, МиГ-25, Су-57)
@@ -690,7 +832,8 @@ var SF = window.SF || (window.SF = {});
       } });
     }
 
-    var kk = Math.max(0.25, L * 0.028); // радиус «зализов» между фюзеляжем, гондолами и центропланом
+    } // !P.comps
+    var kk = P.kk || Math.max(0.25, L * 0.028); // радиус «зализов» между фюзеляжем, гондолами и центропланом
     function section(t) {
       var S = [], hw = 0;
       C.forEach(function (c) { var s = c.at(t); if (s && s.w > 0.005) { s.x = c.x; S.push(s); hw = Math.max(hw, Math.abs(c.x) + s.w); } });
@@ -712,9 +855,9 @@ var SF = window.SF || (window.SF = {});
     }
     // сечения: равномерно + ключевые точки (кромки воздухозаборников и т.п.)
     var T = [];
-    var NS = LOD ? 26 : 46;
-    for (var i2 = 0; i2 <= NS; i2++) { var u2 = i2 / NS; T.push(0.004 + (1 - 0.004) * (u2 * u2 * 0.25 + u2 * 0.75)); }
-    keyT.forEach(function (k) { if (k > 0.004 && k < 1) T.push(k); });
+    var NS = P.comps ? (LOD ? 34 : 96) : (LOD ? 26 : 46);
+    for (var i2 = 0; i2 <= NS; i2++) { var u2 = i2 / NS; T.push(0.004 + (tEnd - 0.004) * (u2 * u2 * 0.25 + u2 * 0.75)); }
+    keyT.forEach(function (k) { if (k > 0.004 && k < tEnd) T.push(k); });
     T.sort(function (a, b) { return a - b; });
     T = T.filter(function (t, i) { return i === 0 || t - T[i - 1] > 0.0015; });
     var rings = T.map(function (t) {
@@ -725,9 +868,9 @@ var SF = window.SF || (window.SF = {});
       for (var i = 0; i < M; i++) r.push(V(sc.bot[i][0], sc.bot[i][1], z));
       return r;
     });
-    var nose = st[0].noseRole || 'b', N = rings[0].length;
+    var nose = P.comps ? 'n' : (st[0].noseRole || 'b'), N = rings[0].length;
     for (var k = 0; k < rings.length - 1; k++) {
-      var A = rings[k], B = rings[k + 1], role = T[k + 1] <= 0.065 ? nose : 'b';
+      var A = rings[k], B = rings[k + 1], role = T[k + 1] <= (P.noseT != null ? P.noseT : 0.065) ? nose : 'b';
       for (var i = 0; i < N; i++) { var j = (i + 1) % N; acc.quad(A[i], A[j], B[j], B[i], role); }
     }
     var tip = V(0, stAt(0).y, L / 2);
@@ -744,7 +887,7 @@ var SF = window.SF || (window.SF = {});
 
   // каплевидный фонарь: лобовое стекло, купол и обтекатель за ним
   function canopyMesh(g, c, body) {
-    var DOME = c.noPilot ? 1 : 1.3; // каплевидный фонарь истребителя — заметно выше гаргрота
+    var DOME = c.noPilot ? 1 : (c.dome || 1.3); // каплевидный фонарь истребителя — заметно выше гаргрота
     var gl = new Acc(), fr = new Acc(), n = 16;
     var U = [0, 0.06, 0.14, 0.24, 0.3, 0.33, 0.42, 0.55, 0.68, 0.8, 0.9, 1];
     var len = c.l * 1.25, z0 = c.z + c.l / 2;
@@ -761,7 +904,7 @@ var SF = window.SF || (window.SF = {});
       var A = rings[k], B = rings[k + 1], dst = (U[k] >= 0.3 && U[k] < 0.33) ? fr : gl;
       for (var i = 0; i < n; i++) dst.quad(A[i], B[i], B[i + 1], A[i + 1]);
     }
-    var gm = new THREE.Mesh(gl.build(), c.gold ? new THREE.MeshPhongMaterial({ color: 0x8a7a3a, specular: 0xffeeaa, shininess: 90, side: THREE.DoubleSide }) : MAT.glass);
+    var gm = new THREE.Mesh(gl.build(), c.gold ? MAT.glassGold : MAT.glass);
     gm.userData.canopy = 1; g.add(gm);
     var fm = new THREE.Mesh(fr.build(), MAT.dark); fm.scale.set(1.02, 1.01, 1); fm.userData.canopy = 1; g.add(fm);
     c.y = body.topAt(c.z) - c.h * 0.18;
@@ -877,12 +1020,23 @@ var SF = window.SF || (window.SF = {});
       if (v.pair) panel2(acc, v.o, spanV, v.sw, v.r, v.t, v.r * 0.06, upV, 'b');
       else panel(acc, v.o, spanV, v.sw, v.r, v.t, v.r * 0.065, V(1, 0, 0), 'b', false);
     });
+    if (P.a10fin) { // A-10: кили на концах стабилизатора, выше и ниже него
+      var af = P.a10fin, fx = P.ht.o.x + P.ht.s, fz = P.ht.o.z + af.r * 0.08;
+      [1, -1].forEach(function (s) { panel(acc, V(s * fx, P.ht.o.y - af.h * 0.42, fz), V(0, af.h, 0), af.r - af.t, af.r, af.t, af.r * 0.07, V(1, 0, 0), 'b', false); });
+    }
+    (P.ventral || []).forEach(function (vf) { // подфюзеляжные гребни
+      [1, -1].forEach(function (s) { var c = vf.cant * DEG; panel(acc, V(s * vf.x, vf.y, P.zf(vf.t)), V(s * Math.sin(c) * vf.h, -Math.cos(c) * vf.h, 0), vf.sw, vf.r, vf.tc, vf.r * 0.06, V(Math.cos(c), s * Math.sin(c), 0), 'b', false); });
+    });
     if (P.a10tail) {
       var hx = P.ht.o.x + P.ht.s, hz = P.ht.o.z - 0.1;
       [1, -1].forEach(function (s) {
         panel(acc, V(s * hx, -L * 0.04, hz + 0.3), V(0, L * 0.18, 0), 0.4, L * 0.12, L * 0.09, L * 0.12 * 0.08, V(1, 0, 0), 'b', false);
       });
     }
+    (P.fairings || []).forEach(function (fa) {
+      var pr = []; for (var q = 0; q <= 12; q++) { var u = q / 12, rr = u < 0.3 ? Math.sin(u / 0.3 * Math.PI / 2) : Math.cos((u - 0.3) / 0.7 * Math.PI / 2) * 0.8 + 0.2 * (1 - u); pr.push(new THREE.Vector2(Math.max(0.001, rr * fa.r), -u * fa.len)); }
+      [1, -1].forEach(function (sd) { acc.geo(new THREE.LatheGeometry(pr, LOD ? 8 : 16), mtx(V(sd * fa.x, fa.y, fa.z), [Math.PI / 2, 0, 0], V(1, 1.15, 1)), 'b'); });
+    });
     // гондолы на законцовках крыла (Су-25: тормозные щитки «крокодил»)
     if (P.tipPods && P.wing) {
       var tw = P.wing, tdd = (tw.d || 0) * DEG, tx = tw.o.x + tw.s * Math.cos(tdd), ty = tw.o.y + tw.s * Math.sin(tdd), tz = tw.o.z - tw.sw - tw.t * 0.45;
@@ -896,8 +1050,8 @@ var SF = window.SF || (window.SF = {});
       var xs = it.pair ? [it.x, -it.x] : [it.x];
       xs.forEach(function (x) {
         if (!BB) rbox(acc, x, it.y, it.z, it.w, it.h, it.l, 'b', it.rake ? 1 : 0.95);
-        var q = new THREE.Mesh(it.round || BB ? new THREE.CircleGeometry(0.5, 20) : new THREE.PlaneGeometry(1, 1), MAT.dark);
-        if (BB) q.scale.set(it.w * 0.8 * (P.nac ? 1.1 : 0.86), it.h * 0.8 * (P.nac ? 1.1 : 0.86), 1); else q.scale.set(it.w * 0.8, it.h * 0.8, 1);
+        var q = new THREE.Mesh(it.rect ? new THREE.PlaneGeometry(1, 1) : it.round || BB ? new THREE.CircleGeometry(0.5, 24) : new THREE.PlaneGeometry(1, 1), MAT.dark);
+        if (P.comps) q.scale.set(it.w, it.h, 1); else if (BB) q.scale.set(it.w * 0.8 * (P.nac ? 1.1 : 0.86), it.h * 0.8 * (P.nac ? 1.1 : 0.86), 1); else q.scale.set(it.w * 0.8, it.h * 0.8, 1);
         q.position.set(x, it.y, it.z + it.l / 2 + (BB ? -0.05 : 0.02)); g.add(q);
       });
     });
@@ -915,6 +1069,7 @@ var SF = window.SF || (window.SF = {});
             P.noz.push({ x: x, y: pd.y, z: pd.z - pd.len / 2, r: pd.r * 0.7, pod: 1, small: !pd.fan });
           }
         }
+        if (pd.pylonUp) box(acc, s * pd.x * 0.8, pd.y - pd.r * 0.9, pd.z + pd.len * 0.05, 0.22 * (L / 16), pd.r * 1.1, pd.len * 0.55, 'b', 1);
         if (pd.pylon) box(acc, s * pd.x, pd.y + pd.r + 0.5, pd.z + 0.2, 0.25, 1.2, pd.len * 0.6, 'b', 1);
       });
     });
@@ -992,7 +1147,18 @@ var SF = window.SF || (window.SF = {});
       var pv = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.045, pl, 8), MAT.noz); pv.rotation.x = Math.PI / 2; pv.position.set(0, ny, L / 2 + pl / 2 - 0.05); g.add(pv);
       var pv2 = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, pl * 0.25, 8), MAT.noz); pv2.rotation.x = Math.PI / 2; pv2.position.set(0, ny, L / 2 + pl * 0.9); g.add(pv2);
     }
-    if (P.gunBarrel) { var gb = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2, 6), MAT.dark); gb.rotation.x = Math.PI / 2; gb.position.set(0, -H * 0.15, L / 2 + 0.6); g.add(gb); }
+    if (P.gunBarrel && P.gunBarrel.y != null) { // GAU-8: блок из семи стволов под носом
+      var gbr = P.gunBarrel, gg = new THREE.Group();
+      for (var bi = 0; bi < 7; bi++) { var ba = bi / 7 * Math.PI * 2, bb = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.3, 8), MAT.noz); bb.rotation.x = Math.PI / 2; bb.position.set(Math.cos(ba) * gbr.r * 0.62, Math.sin(ba) * gbr.r * 0.62, 0); gg.add(bb); }
+      var gm2 = new THREE.Mesh(new THREE.CylinderGeometry(gbr.r, gbr.r, 0.25, 16), MAT.dark); gm2.rotation.x = Math.PI / 2; gm2.position.z = -0.3; gg.add(gm2);
+      gg.position.set(0, gbr.y, L / 2 + 0.35); g.add(gg);
+    } else if (P.gunBarrel) { var gb = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2, 6), MAT.dark); gb.rotation.x = Math.PI / 2; gb.position.set(0, -H * 0.15, L / 2 + 0.6); g.add(gb); }
+    if (P.irst && BB) { // оптико-локационная станция перед фонарём
+      var ir = new THREE.Mesh(new THREE.SphereGeometry(P.irst.r, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), MAT.glassDark); ir.position.set(P.irst.x, BB.topAt(P.irst.z) - P.irst.r * 0.3, P.irst.z); g.add(ir);
+    }
+    if (P.laser && BB) { // окно лазерного дальномера «Клён» в носу
+      var lz = new THREE.Mesh(new THREE.CircleGeometry(0.16 * (L / 15.5), 16), MAT.glassDark); lz.position.set(0, P.st[0].y, L / 2 + 0.01); g.add(lz);
+    }
     if (P.gunship) {
       [[0.3, 0.35], [0.45, 0.25]].forEach(function (gp) {
         var br = new THREE.Mesh(new THREE.CylinderGeometry(gp[1], gp[1], 3, 6), MAT.dark);
@@ -1043,36 +1209,56 @@ var SF = window.SF || (window.SF = {});
     if (L > 30) gearH = Math.max(gearH, 3.2);
     var mainX = P.flying ? m.span * 0.1 : (L > 30 ? (W || 3) * 1.4 : (P.nac ? P.nac.x : (W || 2) * 0.9));
     if (P.herc) mainX = W * 0.55;
+    if (P.gearX) mainX = P.gearX;
     var mainZ = P.wing ? P.wing.o.z - P.wing.r * 0.6 : -L * 0.1;
     var noseZ = L / 2 - L * 0.15;
-    function leg(x, z, h, big) {
-      var st = new THREE.Mesh(new THREE.BoxGeometry(0.18 * (big ? 2 : 1), h, 0.18 * (big ? 2 : 1)), MAT.metal);
-      st.position.set(x, -h / 2, z); gear.add(st);
-      var wr = big ? 0.75 : 0.42;
-      var wh = new THREE.Mesh(new THREE.CylinderGeometry(wr, wr, big ? 0.6 : 0.3, 16), MAT.tire);
-      wh.rotation.z = Math.PI / 2; wh.position.set(x, -h + wr * 0.6, z); gear.add(wh);
+    // стойка шасси: шток-амортизатор с блестящим плунжером, шлиц-шарнир, колесо с шиной и ступицей, створка ниши
+    var tireProf = null;
+    function wheel(x, y, z, wr, ww) {
+      if (!tireProf) { tireProf = []; for (var q = 0; q <= 10; q++) { var a = -Math.PI / 2 + q / 10 * Math.PI; tireProf.push(new THREE.Vector2(0.62 + 0.38 * Math.cos(a), 0.5 * Math.sin(a))); } }
+      var tg = new THREE.LatheGeometry(tireProf, 20); var t = new THREE.Mesh(tg, MAT.tire); t.scale.set(wr, ww, wr); t.rotation.z = Math.PI / 2; t.position.set(x, y, z); gear.add(t);
+      var hub = new THREE.Mesh(new THREE.CylinderGeometry(wr * 0.6, wr * 0.6, ww * 0.82, 16), MAT.hub); hub.rotation.z = Math.PI / 2; hub.position.set(x, y, z); gear.add(hub);
+      var cap = new THREE.Mesh(new THREE.CylinderGeometry(wr * 0.22, wr * 0.22, ww * 0.95, 10), MAT.noz); cap.rotation.z = Math.PI / 2; cap.position.set(x, y, z); gear.add(cap);
     }
-    leg(0, noseZ, gearH, L > 30);
+    function leg(x, z, h, big, nose) {
+      var sr = big ? 0.13 : 0.075, wr = big ? 0.6 : (nose ? 0.3 : 0.4), ww = big ? 0.45 : (nose ? 0.18 : 0.26);
+      var up = new THREE.Mesh(new THREE.CylinderGeometry(sr, sr, h * 0.62, 12), MAT.gearW); up.position.set(x, -h * 0.31, z); gear.add(up);
+      var pl = new THREE.Mesh(new THREE.CylinderGeometry(sr * 0.72, sr * 0.72, h * 0.35, 12), MAT.chrome); pl.position.set(x, -h * 0.75, z); gear.add(pl);
+      var tl = new THREE.Mesh(new THREE.BoxGeometry(sr * 0.5, h * 0.2, sr * 1.6), MAT.gearW); tl.position.set(x, -h * 0.68, z + (nose ? -1 : 1) * sr * 1.3); tl.rotation.x = 0.35; gear.add(tl);
+      // подкос
+      var br = new THREE.Mesh(new THREE.CylinderGeometry(sr * 0.45, sr * 0.45, h * 0.6, 8), MAT.gearW); br.position.set(x, -h * 0.3, z + (nose ? 1 : -1) * h * 0.16); br.rotation.x = (nose ? -1 : 1) * 0.55; gear.add(br);
+      var wy = -h + wr * 0.75;
+      if (big || nose && L > 18) { wheel(x - ww * 0.6, wy, z, wr, ww); wheel(x + ww * 0.6, wy, z, wr, ww); var ax = new THREE.Mesh(new THREE.CylinderGeometry(sr * 0.5, sr * 0.5, ww * 2, 8), MAT.chrome); ax.rotation.z = Math.PI / 2; ax.position.set(x, wy, z); gear.add(ax); }
+      else { var off = nose ? 0 : (x > 0 ? 1 : -1) * (ww * 0.5 + sr); wheel(x + off, wy, z, wr, ww); }
+      // створка ниши
+      if (L < 30) { var dr = new THREE.Mesh(new THREE.BoxGeometry(0.025, h * 0.4, Math.min(1.1, h * (nose ? 0.3 : 0.4))), MAT.gearW); dr.position.set(x + (nose ? 0.22 : (x > 0 ? -1 : 1) * 0.26), -h * 0.22, z); gear.add(dr); if (nose) { var dr2 = dr.clone(); dr2.position.x = x - 0.22; gear.add(dr2); } }
+    }
+    leg(0, noseZ, gearH, L > 30, true);
     leg(mainX, mainZ, gearH, L > 25); leg(-mainX, mainZ, gearH, L > 25);
     if (L > 40 && !P.flying) { leg(mainX, mainZ - 4, gearH, true); leg(-mainX, mainZ - 4, gearH, true); }
     gear.visible = !opts.noGear; g.add(gear);
 
     // навигационные огни
     if (P.wing) {
-      var tipX = P.tipX || P.wing.o.x + P.wing.s, tipZ = P.tipZ || P.wing.o.z - P.wing.sw;
-      var nr = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), MAT.navR); nr.position.set(tipX, P.wing.o.y, tipZ); g.add(nr);
-      var ngn = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), MAT.navG); ngn.position.set(-tipX, P.wing.o.y, tipZ); g.add(ngn);
+      var tipX = P.tipX || P.wing.o.x + P.wing.s, tipZ = P.tipZ || P.wing.o.z - P.wing.sw, tipY = P.wing.o.y + P.wing.s * Math.sin((P.wing.d || 0) * DEG);
+      var nr = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), MAT.navR); nr.position.set(tipX, tipY, tipZ); g.add(nr);
+      var ngn = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), MAT.navG); ngn.position.set(-tipX, tipY, tipZ); g.add(ngn);
     }
 
     // точки подвески
     var hard = [];
     if (P.wing && !P.flying) {
-      var w2 = P.wing, nH = L > 30 ? 3 : 4;
+      var w2 = P.wing, nH = P.nHard || (L > 30 ? 3 : 4), tcw = Math.max(0.035, Math.min(0.16, w2.th / Math.max(0.3, w2.r)));
       for (var i = 0; i < nH; i++) {
-        var f = 0.18 + i * (0.6 / nH);
-        var x = w2.o.x + w2.s * f, z = w2.o.z - w2.sw * f - (w2.r - (w2.r - w2.t) * f) * 0.35;
-        var y = w2.o.y + w2.s * f * Math.tan((w2.d || 0) * DEG) - w2.th * 0.5 - 0.35;
+        var f = (P.hardF0 || 0.18) + i * ((P.hardSpan || 0.6) / nH), ch = w2.r - (w2.r - w2.t) * f;
+        var x = w2.o.x + w2.s * f, z = w2.o.z - w2.sw * f - ch * 0.35;
+        var yw = w2.o.y + w2.s * f * Math.tan((w2.d || 0) * DEG) - ch * tcw * 0.5 * 0.9, y = yw - 0.38;
         hard.push(V(x, y, z), V(-x, y, z));
+        // пилон: вертикальная профилированная пластина между крылом и подвеской
+        if (L < 30 && !LOD) {
+          var pc = Math.min(ch * 0.75, 1.9 * (L / 16));
+          [x, -x].forEach(function (px) { panel(acc, V(px, yw + 0.08, z + pc * 0.55), V(0, -0.42, 0), 0, pc, pc * 0.92, pc * 0.09, V(1, 0, 0), 'b', false); });
+        }
       }
       hard.push(V(0, -(H || 1.5) * 0.55 - 0.35, P.zf(0.5)));
     } else if (P.vg) {
@@ -1192,14 +1378,14 @@ var SF = window.SF || (window.SF = {});
     var roles = geo.userData.roles;
     var m = spec.m;
     var c1 = new THREE.Color(m.col), c2 = new THREE.Color(m.col2 != null ? m.col2 : m.col).multiplyScalar(m.col2 != null ? 1 : 0.88);
-    var cN = new THREE.Color(m.col).multiplyScalar(0.4).lerp(new THREE.Color(0x3b4046), 0.55), cD = new THREE.Color(0x2a2d31);
+    var cN = new THREE.Color(m.col).lerp(new THREE.Color(0x9a9fa4), 0.35).multiplyScalar(0.86), cD = new THREE.Color(0x2a2d31);
     var P = ud.P || {}, L = P.L || 15, cv = P.canopy, jet = L < 30 && !P.noFlame && P.noz && P.noz.length;
     var cGlare = new THREE.Color(0x30343a), cSoot = new THREE.Color(0x4a4d52), zSoot = L / 2 - L * 0.86;
     var camoF = 3.2 / Math.pow(L, 0.75);
     var tmp = new THREE.Color();
     var factoryCamo = !skin && m.camo;
     var camoCols = factoryCamo ? [c1, c2, new THREE.Color(m.col).multiplyScalar(0.7)] : null;
-    if (factoryCamo === 1) camoCols = [new THREE.Color(0x7d8b6e), new THREE.Color(0x5d6b51), new THREE.Color(0xa39a74)];
+    if (factoryCamo === 1) camoCols = [new THREE.Color(0x66744a), new THREE.Color(0x7a5c3e), new THREE.Color(0xa69a6e)]; // зелёный, коричневый, песочный — схема штурмовиков
     if (factoryCamo === 2) camoCols = [new THREE.Color(0x3f6f9e), new THREE.Color(0x2c4f78), new THREE.Color(0x5e88b4)];
     if (factoryCamo === 3) camoCols = [new THREE.Color(0xb8a684), new THREE.Color(0x8e7a57), new THREE.Color(0x6f6648)];
     if (factoryCamo === 4) camoCols = [new THREE.Color(0xaabdd0), new THREE.Color(0x6c8aad), new THREE.Color(0xe0e8ef)]; // «голубой» камуфляж Су-27

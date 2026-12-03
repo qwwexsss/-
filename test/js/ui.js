@@ -57,9 +57,28 @@ var SF = window.SF || (window.SF = {});
       var s = this.pscene = new THREE.Scene();
       s.background = new THREE.Color(0x8fc6e8);
       s.fog = new THREE.Fog(0x8fc6e8, 400, 1600);
-      s.add(new THREE.HemisphereLight(0xdff2ff, 0x5a7a5a, 0.9));
-      var sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(120, 200, 80); s.add(sun);
-      var geo = new THREE.CylinderGeometry(60, 64, 2, 40); var pad = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x6f757a, flatShading: true })); pad.position.y = -1; s.add(pad);
+      // студийный свет: мягкое небо, ключевой «солнечный» свет и контровой сзади — металл и лак переливаются
+      s.add(new THREE.HemisphereLight(0xe4f1ff, 0x4a5560, 0.45));
+      var sun = new THREE.DirectionalLight(0xfff4e6, 1.5); sun.position.set(120, 200, 80); s.add(sun);
+      var rim = new THREE.DirectionalLight(0xcfe2ff, 1.1); rim.position.set(-150, 90, -160); s.add(rim);
+      var fill = new THREE.DirectionalLight(0xffffff, 0.35); fill.position.set(-100, -20, 120); s.add(fill);
+      try { // окружение для отражений: небо с горизонтом и яркими «софтбоксами»
+        var es = new THREE.Scene();
+        var skyM = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
+          vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: 'varying vec3 vP; void main(){ float y = vP.y; vec3 top = vec3(0.32, 0.52, 0.78), hor = vec3(0.86, 0.9, 0.95), gnd = vec3(0.22, 0.24, 0.26);' +
+            ' vec3 c = y > 0.0 ? mix(hor, top, pow(y, 0.6)) : mix(hor * 0.7, gnd, pow(-y, 0.5)); gl_FragColor = vec4(c, 1.0); }' });
+        es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyM));
+        var boxM = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+        [[20, 30, 15, 18, 6], [-25, 22, -20, 14, 5], [0, 40, -5, 30, 4]].forEach(function (b) { var p = new THREE.Mesh(new THREE.PlaneGeometry(b[3], b[4]), boxM); p.position.set(b[0], b[1], b[2]); p.lookAt(0, 0, 0); es.add(p); });
+        var pm = new THREE.PMREMGenerator(renderer); s.environment = pm.fromScene(es, 0.03).texture; pm.dispose();
+      } catch (e) { console.warn(e); }
+      var geo = new THREE.CylinderGeometry(60, 64, 2, 64); var pad = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x6a7076, roughness: 0.85, metalness: 0 })); pad.position.y = -1; s.add(pad);
+      // мягкая тень под самолётом
+      var shCv = document.createElement('canvas'); shCv.width = shCv.height = 128; var shC = shCv.getContext('2d'), shG = shC.createRadialGradient(64, 64, 4, 64, 64, 64);
+      shG.addColorStop(0, 'rgba(0,0,0,0.55)'); shG.addColorStop(0.5, 'rgba(0,0,0,0.25)'); shG.addColorStop(1, 'rgba(0,0,0,0)'); shC.fillStyle = shG; shC.fillRect(0, 0, 128, 128);
+      this.pshadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shCv), transparent: true, depthWrite: false }));
+      this.pshadow.rotation.x = -Math.PI / 2; this.pshadow.position.y = 0.03; s.add(this.pshadow);
       var ring = new THREE.Mesh(new THREE.RingGeometry(40, 41.5, 64), new THREE.MeshBasicMaterial({ color: 0xffd04a })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; s.add(ring);
       var sea = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshLambertMaterial({ color: 0x2f8fb8 })); sea.rotation.x = -Math.PI / 2; sea.position.y = -6; s.add(sea);
       // острова-декорации
@@ -99,6 +118,7 @@ var SF = window.SF || (window.SF = {});
       SF.setGear(g, 1);
       g.position.y = g.userData.gearH;
       this.pscene.add(g); this.pmesh = g; this.pspec = spec;
+      if (this.pshadow) this.pshadow.scale.set(spec.m.span * 1.1, spec.m.L * 1.15, 1);
     },
     renderPreview: function (dt) {
       var o = this.orbit, R = (this.pspec ? Math.max(this.pspec.m.L, this.pspec.m.span) : 20) * 1.6 * o.dist + 8;
