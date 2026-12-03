@@ -68,6 +68,9 @@ var SF = window.SF || (window.SF = {});
       c.position.set(Math.sin(o.yaw) * Math.cos(o.pitch) * R, Math.sin(o.pitch) * R + 2, Math.cos(o.yaw) * Math.cos(o.pitch) * R);
       c.lookAt(0, (this.pspec ? this.pspec.m.L * 0.08 : 2), 0);
       if (off) { c.translateX(off); }
+      // в главном меню самолёт чуть выше центра, на низком экране телефона — заметно выше
+      if (this.screen === 'menu') { var W = innerWidth, H = innerHeight, oy = H < 500 ? 0.2 : 0.07; c.setViewOffset(W, H, 0, H * oy, W, H); }
+      else if (c.view && c.view.enabled) c.clearViewOffset();
       if (this.pmesh) { var t = performance.now() / 1000; SF.setFlame(this.pmesh, 0.2, 0, t); (this.pmesh.userData.props || []).forEach(function (p) { p.rotation.z += dt * 20; }); }
       this.renderer.render(this.pscene, c);
     },
@@ -87,22 +90,55 @@ var SF = window.SF || (window.SF = {});
       return '<div class="topbar"><button class="btn ghost" data-go="menu">← Меню</button><h2>' + title + '</h2><div class="wallet"><span class="rank">' + SF.RANKS[r].name + '</span><span class="xp">' + fmt(S.xp) + ' XP</span><span class="cr">' + fmt(S.credits) + ' ₡</span></div></div>';
     },
 
+    // следующая миссия: первая доступная и не пройденная в текущей кампании
+    nextMission: function () {
+      var order = [this.lastCamp || 'us', 'us', 'ru', 'eu', 'cn', 'other'];
+      for (var i = 0; i < order.length; i++) {
+        var list = SF.MISSIONS.filter(function (m) { return m.camp === order[i]; }).sort(function (x, y) { return x.order - y.order; });
+        for (var j = 0; j < list.length; j++) if (!SF.Save.missionDone(list[j].id) && SF.Missions.available(list[j])) return list[j];
+      }
+      return SF.MISSION.free || SF.MISSIONS[0];
+    },
     scr_menu: function () {
-      var S = SF.Save.data, r = SF.Save.rank();
-      var nu = S.newUnlocks.length ? '<div class="newbadge">Новые самолёты в ангаре: ' + S.newUnlocks.map(function (id) { return SF.AC[id] ? SF.AC[id].name : id; }).join(', ') + '</div>' : '';
-      return '<div class="menu-left"><div class="logo">SKY<span>FRONT</span></div><div class="sub">воздушная война · бомбардировщики · перехват</div>' +
-        '<div class="menu-btns">' +
-        '<button class="btn big" data-go="camp">Кампания</button>' +
-        '<button class="btn" data-go="camp" data-arg="hist">Исторические миссии</button>' +
-        '<button class="btn" data-go="modes">Режимы игры</button>' +
-        '<button class="btn" data-go="free">Свободный полёт</button>' +
-        '<button class="btn" data-go="hangar">Ангар</button>' +
-        '<button class="btn" data-go="tree">Дерево техники</button>' +
-        '<button class="btn" data-go="stats">Статистика</button>' +
-        '<button class="btn" data-go="settings">Настройки</button>' +
-        '<button class="btn ghost" data-go="help">Управление</button>' +
-        '</div>' + nu + '<div class="pilot">' + SF.RANKS[r].name + ' · ' + fmt(S.xp) + ' XP · ' + fmt(S.credits) + ' ₡ · открыто самолётов: ' + S.unlocked.length + '/' + SF.AIRCRAFT.length + '</div></div>' +
-        '<div class="menu-foot">Оригинальная игра в низкополигональном стиле. Все операции, кроме отмеченных как исторические, вымышлены.</div>';
+      var S = SF.Save.data, r = SF.Save.rank(), R = SF.RANKS;
+      var cur = R[r].xp, nxt = R[r + 1] ? R[r + 1].xp : cur + 1, prog = R[r + 1] ? Math.min(1, (S.xp - cur) / (nxt - cur)) : 1;
+      var ac = SF.AC[S.selected] || SF.AC.f16c;
+      var nm = this.nextMission(), campList = SF.MISSIONS.filter(function (m) { return m.camp === nm.camp; });
+      var campDone = campList.filter(function (m) { return SF.Save.missionDone(m.id); }).length;
+      var NAT = { us: 'США', ru: 'Россия', eu: 'Европа', cn: 'Китай', tr: 'Турция', jp: 'Япония', kr: 'Южная Корея', il: 'Израиль', xx: 'Экспериментальные' };
+      var I = {
+        camp: '<svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 4v14M15 6v14" stroke="currentColor" stroke-width="2"/></svg>',
+        modes: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="currentColor" stroke-width="2"/></svg>',
+        free: '<svg viewBox="0 0 24 24"><path d="M21 15.5v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0v5l-8 5v2l8-2.5v5.5l-2 1.5v1.5l3.5-1 3.5 1V19l-2-1.5V13z" fill="currentColor"/></svg>',
+        hangar: '<svg viewBox="0 0 24 24"><path d="M2 20V10a10 7 0 0 1 20 0v10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 20v-6h12v6M2 20h20" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+        tree: '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1" fill="currentColor"/><rect x="2" y="17" width="6" height="5" rx="1" fill="currentColor"/><rect x="16" y="17" width="6" height="5" rx="1" fill="currentColor"/><path d="M12 7v5M5 17v-5h14v5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+        settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+        stats: '<svg viewBox="0 0 24 24"><path d="M4 20V11M10 20V5M16 20v-7M22 20H2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+        help: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 10h2M11 10h2M16 10h2M7 15h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+      };
+      var tile = function (go, icon, label, arg) { return '<button class="mm-tile" data-go="' + go + '"' + (arg ? ' data-arg="' + arg + '"' : '') + '><i>' + I[icon] + '</i><span>' + label + '</span></button>'; };
+      var nu = S.newUnlocks.length ? '<button class="mm-new" data-go="hangar">★ Новые самолёты: ' + S.newUnlocks.map(function (id) { return SF.AC[id] ? SF.AC[id].name : id; }).join(', ') + '</button>' : '';
+      return '<div class="mm">' +
+        '<div class="mm-top">' +
+          '<div class="logo">SKY<span>FRONT</span></div>' +
+          '<div class="mm-wallet">' +
+            '<div class="mm-rank"><b>' + SF.RANKS[r].name + '</b><div class="mm-xp"><i style="width:' + Math.round(prog * 100) + '%"></i></div><small>' + fmt(S.xp) + (R[r + 1] ? ' / ' + fmt(nxt) : '') + ' XP</small></div>' +
+            '<div class="mm-cr">' + fmt(S.credits) + ' ₡</div>' +
+            '<button class="mm-ico" data-go="stats" title="Статистика">' + I.stats + '</button>' +
+            '<button class="mm-ico" data-go="help" title="Управление">' + I.help + '</button>' +
+          '</div>' +
+        '</div>' + nu +
+        '<div class="mm-bottom">' +
+          '<div class="mm-ac"><button class="mm-arrow" data-acstep="-1" aria-label="Предыдущий самолёт">‹</button>' +
+            '<div class="mm-acname"><b>' + ac.name + '</b><small>' + (NAT[ac.nation] || '') + ' · открыто ' + S.unlocked.length + ' из ' + SF.AIRCRAFT.length + '</small></div>' +
+            '<button class="mm-arrow" data-acstep="1" aria-label="Следующий самолёт">›</button></div>' +
+          '<button class="mm-play" data-mission="' + nm.id + '"><b>ИГРАТЬ</b><small>' + nm.name + ' · ' + (SF.CAMPS[nm.camp] || '') + (campList.length > 1 ? ' ' + campDone + '/' + campList.length : '') + '</small></button>' +
+          '<div class="mm-tiles">' +
+            tile('camp', 'camp', 'Кампании') + tile('modes', 'modes', 'Режимы') + tile('free', 'free', 'Свободный полёт') +
+            tile('hangar', 'hangar', 'Ангар') + tile('tree', 'tree', 'Дерево') + tile('settings', 'settings', 'Настройки') +
+          '</div>' +
+        '</div>' +
+      '</div>';
     },
 
     // ---------- список миссий ----------
@@ -524,11 +560,16 @@ var SF = window.SF || (window.SF = {});
 
     // ---------- события ----------
     onClick: function (e) {
-      var t = e.target.closest('[data-go],[data-mission],[data-brief-ac],[data-preset],[data-wadd],[data-savepreset],[data-skin],[data-fly],[data-hnat],[data-hac],[data-select],[data-buy],[data-inst],[data-rebind],[data-resetkeys],[data-reset],[data-retry]');
+      var t = e.target.closest('[data-go],[data-mission],[data-acstep],[data-brief-ac],[data-preset],[data-wadd],[data-savepreset],[data-skin],[data-fly],[data-hnat],[data-hac],[data-select],[data-buy],[data-inst],[data-rebind],[data-resetkeys],[data-reset],[data-retry]');
       if (!t) return;
       SF.Audio.ui && SF.Audio.ui();
       var S = SF.Save.data, d = t.dataset;
       if (d.go) { this.show(d.go, d.arg); return; }
+      if (d.acstep) {
+        var U = S.unlocked.filter(function (id) { return SF.AC[id]; }), ci = U.indexOf(S.selected);
+        S.selected = U[(ci + (+d.acstep) + U.length) % U.length]; SF.Save.save();
+        this.setPreview(S.selected); this.show('menu'); return;
+      }
       if (d.mission) { var m = SF.MISSION[d.mission]; if (!SF.Missions.available(m)) { this.toast('Миссия ещё закрыта'); return; } this.briefAc = null; this.show('brief', d.mission); return; }
       if (d.briefAc) { if (!SF.Save.isUnlocked(d.briefAc)) { var um = SF.MISSION[SF.AC[d.briefAc].unlock]; this.toast('Откроется после миссии «' + (um ? um.name : '') + '»'); return; } this.briefAc = d.briefAc; this.show('brief', this.brief.id); return; }
       var acId = this.screen === 'brief' ? this.briefAc : this.hangarAc;
