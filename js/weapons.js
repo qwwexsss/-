@@ -57,6 +57,7 @@ SF.Game = SF.Game || {};
       return m;
     },
     launchSam: function (unit, target, mdef) {
+      unit.lastFireT = this.time;
       var def = { name: 'ЗУР', kind: 'radar', speed: mdef.speed, turn: mdef.turn, dmg: mdef.dmg, life: mdef.life, range: 30000 };
       var m = this.fireMissile(unit, def, target);
       m.sam = true; m.active = true;
@@ -459,6 +460,7 @@ SF.Game = SF.Game || {};
       return best;
     },
     flakAt: function (unit, tgt, dmg) {
+      unit.lastFireT = this.time;
       var dist = tgt.pos.distanceTo(unit.pos);
       var tt = dist / 900;
       var lead = tgt.pos.clone().addScaledVector(tgt.vel, tt);

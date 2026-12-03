@@ -844,7 +844,7 @@ var SF = window.SF || (window.SF = {});
         if (en && en.pos.distanceTo(this.pos) < rng) {
           var hitP = gf.acc * (en.speed > 2 ? 0.7 : 1);
           if (Math.random() < hitP) en.damage(gf.dmg * this.fight * (SF.GROUND_DMG || 1) * (0.7 + Math.random() * 0.6), this, 'Наземный бой');
-          g.groundShot(this, en, gf.splash);
+          g.groundShot(this, en, gf.splash); this.lastFireT = g.time;
         }
       }
       // наступление: подойти к противнику на дистанцию огня и встать

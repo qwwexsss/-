@@ -147,10 +147,38 @@ var SF = window.SF || (window.SF = {});
       return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a: a };
     },
 
+    // районы задач (реализм): центр живых целей группы, без точных меток каждой машины
+    objAreas: function (g) {
+      if (this._oaT === g.time) return this._oa;
+      var out = [];
+      g.objectives.forEach(function (o) {
+        if (o.state !== 'active' || !(o.type === 'destroy' || o.type === 'zones' || o.type === 'protect' || o.type === 'waves')) return;
+        (o.group ? [o.group] : o.groups || []).forEach(function (gr) {
+          var al = g.groupAlive(gr).filter(function (e) { return e.kind !== 'air'; }); if (!al.length) return;
+          var x = 0, z = 0; al.forEach(function (e) { x += e.pos.x; z += e.pos.z; }); x /= al.length; z /= al.length;
+          var t = o.text.replace(/\s*\(.*$/, ''); if (t.length > 26) t = t.slice(0, 25) + '…';
+          out.push({ x: x, z: z, col: o.type === 'protect' ? COL.blue : COL.yel, text: o.type === 'protect' ? 'СВОИ' : t, primary: o.primary && o.type !== 'protect' });
+        });
+      });
+      this._oaT = g.time; this._oa = out; return out;
+    },
     markers: function (g, ctx) {
       var p = g.player, self = this;
       var lock = g.lockTarget, ir = g.irCand;
-      var maxD = 30000 * (g.world.weather.vis || 1);
+      var maxD = 30000 * (g.world.weather.vis || 1), real = SF.real();
+      self._lbl = [];
+      if (real) self.objAreas(g).forEach(function (A) {
+        var d = Math.hypot(A.x - p.pos.x, A.z - p.pos.z); if (d < 2200) return;
+        var P3 = new THREE.Vector3(A.x, g.world.ground(A.x, A.z) + 20, A.z), s = self.project(g, P3.clone());
+        ctx.strokeStyle = A.col; ctx.fillStyle = A.col; ctx.textAlign = 'center';
+        if (!s) { if (!A.primary) return; var ed = self.edge(g, P3); ctx.save(); ctx.translate(ed.x, ed.y); ctx.rotate(ed.a); ctx.globalAlpha = 0.7; ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-5, -6); ctx.lineTo(-5, 6); ctx.closePath(); ctx.stroke(); ctx.restore(); return; }
+        var r = Math.max(14, Math.min(60, 900000 / d / 40));
+        ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+        var tx = A.text + ' · ' + (d / 1000).toFixed(1) + ' км', tw = ctx.measureText(tx).width, ty = s.y - r - 8;
+        for (var k = 0; k < 4 && !freeLbl(s.x, ty, tw); k++) ty -= 15;
+        ctx.fillText(tx, s.x, ty);
+      });
+      function freeLbl(x, y, w) { for (var k = 0; k < self._lbl.length; k++) { var r = self._lbl[k]; if (Math.abs(r[0] - x) < (r[2] + w) / 2 && Math.abs(r[1] - y) < 13) return false; } self._lbl.push([x, y, w]); return true; }
       g.entities.forEach(function (e) {
         if (!e.alive || e === p || e.hidden) return;
         if (e.def && e.def.marker) {
@@ -163,10 +191,14 @@ var SF = window.SF || (window.SF = {});
         var important = e.objective || isLock || (e.kind === 'air' && d < 40000) || d < 9000 || (e.group && g.objectives.some(function (o) { return o.state === 'active' && (o.group === e.group || (o.groups && o.groups.indexOf(e.group) >= 0)); }) && d < 60000);
         if (!important || d > (isLock ? 1e9 : Math.max(maxD, e.kind === 'air' ? 25000 : 60000))) return;
         if (e.kind === 'air' && e.rcs < 0.5 && e.side === 'red' && d > p.radar * Math.sqrt(e.rcs) * 1.6 && d > 3000) return;
+        if (real && !isLock) {
+          if (!g.known(e)) return;
+          if (e.side === 'blue' && d > (e.kind === 'air' ? (g.mission.escortGroup && e.group === g.mission.escortGroup ? 30000 : 9000) : 4000)) return;
+        }
         var col = e.side === 'blue' ? COL.blue : e.side === 'neutral' ? COL.neutral : COL.red;
         var s = self.project(g, e.pos);
         if (!s) {
-          if (isLock || e.objective) { var ed = self.edge(g, e.pos); ctx.save(); ctx.translate(ed.x, ed.y); ctx.rotate(ed.a); ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-6, -7); ctx.lineTo(-6, 7); ctx.fill(); ctx.restore(); }
+          if (isLock || (e.objective && !real)) { var ed = self.edge(g, e.pos); ctx.save(); ctx.translate(ed.x, ed.y); ctx.rotate(ed.a); ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-6, -7); ctx.lineTo(-6, 7); ctx.fill(); ctx.restore(); }
           return;
         }
         var sz = Math.max(6, Math.min(30, 2000 / Math.max(1, d) * e.radius));
@@ -178,8 +210,10 @@ var SF = window.SF || (window.SF = {});
         ctx.textAlign = 'center';
         var lbl = e.civilian ? 'ГРАЖДАНСКИЙ' : (e.side === 'blue' ? 'СВОЙ · ' : '') + (e.label || '');
         var quiet = g.camMode === 'sensor' && e.side === 'blue' && !isLock;
-        if ((d < 12000 || isLock) && !quiet) ctx.fillText(lbl, s.x, s.y - sz - 10);
-        if (!quiet) { ctx.fillStyle = COL.dim; ctx.fillText((d / 1000).toFixed(1) + ' км', s.x, s.y + sz + 11); }
+        if (real && e.side === 'blue' && !isLock) lbl = e.kind === 'air' ? lbl : 'СВОЙ';
+        var showL = real ? (d < 2500 || isLock) : (d < 12000 || isLock);
+        if (showL && !quiet && freeLbl(s.x, s.y - sz - 10, ctx.measureText(lbl).width)) ctx.fillText(lbl, s.x, s.y - sz - 10);
+        if (!quiet && (!real || isLock) && freeLbl(s.x, s.y + sz + 11, 44)) { ctx.fillStyle = COL.dim; ctx.fillText((d / 1000).toFixed(1) + ' км', s.x, s.y + sz + 11); }
         if (isLock) {
           ctx.strokeStyle = COL.yel; ctx.lineWidth = 2.5;
           var L = sz + 12; ctx.strokeRect(s.x - L, s.y - L, L * 2, L * 2);
@@ -385,17 +419,20 @@ var SF = window.SF || (window.SF = {});
         ctx.fillStyle = col; ctx.strokeStyle = col;
         if (shape === 'tri') { ctx.beginPath(); ctx.moveTo(cx + x, cy + y - size); ctx.lineTo(cx + x + size, cy + y + size); ctx.lineTo(cx + x - size, cy + y + size); ctx.fill(); }
         else if (shape === 'sq') ctx.fillRect(cx + x - size, cy + y - size, size * 2, size * 2);
+        else if (shape === 'ring') { ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.arc(cx + x, cy + y, size, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
         else { ctx.beginPath(); ctx.arc(cx + x, cy + y, size, 0, 7); ctx.fill(); }
       }
       g.entities.forEach(function (e) {
         if (!e.alive || e === p || e.hidden || (e.def && e.def.marker)) return;
         var d = e.pos.distanceTo(p.pos);
         if (e.kind === 'air' && e.side === 'red' && e.rcs < 0.5 && d > p.radar * Math.sqrt(e.rcs) * 1.6) return;
+        if (!g.linked(e)) return;
         if (d > range * 1.6 && !e.objective) return;
         var col = e.side === 'blue' ? COL.blue : e.side === 'neutral' ? COL.neutral : COL.red;
         plot(e.pos, col, e.kind === 'air' ? 'dot' : e.kind === 'ship' ? 'sq' : 'tri', e.kind === 'air' ? 2.5 : 2.2);
         if (e === g.lockTarget) { ctx.strokeStyle = COL.yel; var dx = e.pos.x - p.pos.x; }
       });
+      if (SF.real()) this.objAreas(g).forEach(function (A) { plot(A, A.col, 'ring', 4); });
       g.missiles.forEach(function (m) { if (m.alive && m.target === p) plot(m.pos, '#ffffff', 'dot', 2); });
       if (g.checkpoints && g.checkpoints[g.cpIdx]) plot(g.checkpoints[g.cpIdx], COL.yel, 'sq', 3);
       // база
@@ -533,12 +570,14 @@ var SF = window.SF || (window.SF = {});
       g.entities.forEach(function (e) {
         if (!e.alive || e.hidden || e.isPlayer) return;
         if (e.kind === 'air' && e.side === 'red' && e.rcs < 0.5) return;
+        if (!g.linked(e)) return;
         var m = M(e.pos.x, e.pos.z);
         ctx.fillStyle = e.def && e.def.marker ? '#4dff6a' : e.side === 'blue' ? '#4fa3ff' : e.side === 'neutral' ? '#ddd' : '#ff4a4a';
         if (e.kind === 'air') { ctx.beginPath(); ctx.arc(m[0], m[1], 3, 0, 7); ctx.fill(); }
         else if (e.kind === 'ship') ctx.fillRect(m[0] - 4, m[1] - 2, 8, 4);
         else ctx.fillRect(m[0] - 2, m[1] - 2, 4, 4);
       });
+      if (SF.real()) this.objAreas(g).forEach(function (A) { var m = M(A.x, A.z); ctx.strokeStyle = A.col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(m[0], m[1], 9, 0, 7); ctx.stroke(); ctx.fillStyle = A.col; ctx.fillText(A.text, m[0], m[1] + 20); ctx.lineWidth = 1; });
       if (g.checkpoints) g.checkpoints.forEach(function (cp, i) { if (i < g.cpIdx) return; var m = M(cp.x, cp.z); ctx.strokeStyle = '#ffd04a'; ctx.strokeRect(m[0] - 5, m[1] - 5, 10, 10); ctx.fillStyle = '#ffd04a'; ctx.fillText(i + 1, m[0], m[1] - 12); });
       var p = g.player, pm = M(p.pos.x, p.pos.z), hd = p.heading();
       ctx.save(); ctx.translate(pm[0], pm[1]); ctx.rotate(-hd + Math.PI);

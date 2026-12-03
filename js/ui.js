@@ -415,6 +415,7 @@ var SF = window.SF || (window.SF = {});
       h += '<label><input type="checkbox" data-set="invert"' + (s.invert ? ' checked' : '') + '> Инвертировать тангаж</label>';
       h += '<label><input type="checkbox" data-set="mouse"' + (s.mouse ? ' checked' : '') + '> Управление мышью (захват указателя кликом в полёте)</label>';
       h += '<label><input type="checkbox" data-set="bombCam"' + (s.bombCam !== false ? ' checked' : '') + '> Камера бомбы (окно с падающей бомбой, как в War Thunder)</label>';
+      h += '<label>Метки целей ' + opt('realism', [['real', 'Реализм: только обнаруженные, район задачи'], ['arcade', 'Аркада: все цели с дальностью']]) + '</label>';
       h += '<label>HUD ' + opt('hud', [[1, 'Включён'], [0, 'Минимальный']]) + '</label>';
       h += '<label>Сенсорное управление ' + opt('touch', [['auto', 'Авто'], ['on', 'Вкл'], ['off', 'Выкл']]) + '</label>';
       h += '<button class="btn danger" data-reset="1">Сбросить прогресс</button></div><div class="setcol"><h3>Клавиши</h3><div class="keys">';

@@ -5,6 +5,7 @@ SF.Game = SF.Game || {};
 (function () {
   var DEG = Math.PI / 180;
   var tv = new THREE.Vector3(), tv2 = new THREE.Vector3(), tq = new THREE.Quaternion();
+  SF.real = function () { var s = SF.Save && SF.Save.data && SF.Save.data.settings; return !s || s.realism !== 'arcade'; };
   var UP = new THREE.Vector3(0, 1, 0);
 
   SF.DEFAULT_KEYS = {
@@ -423,10 +424,46 @@ SF.Game = SF.Game || {};
         var ang = p.fwd.angleTo(tv);
         if (ang > cone) continue;
         if (mode === 'air' && e.rcs < 0.5 && d > p.radar * Math.sqrt(e.rcs) * 1.6) continue;
+        if (!this.known(e)) continue;
         list.push({ e: e, ang: ang + (e.objective ? -0.05 : 0), d: d });
       }
       list.sort(function (a, b) { return a.ang - b.ang; });
       return list;
+    },
+    // ================= ОБНАРУЖЕНИЕ (реализм): что игрок реально видит =================
+    spot: function (dt) {
+      this._spotT = (this._spotT || 0) - dt;
+      if (this._spotT > 0) return; this._spotT = 0.25;
+      var p = this.player, w = this.world, t = this.time, real = SF.real();
+      var vis = (w.weather.vis || 1) * (this.mission.time === 'night' ? 0.45 : this.mission.time === 'dawn' || this.mission.time === 'sunset' ? 0.8 : 1);
+      for (var i = 0; i < this.entities.length; i++) {
+        var e = this.entities[i];
+        if (!e.alive || e === p) continue;
+        if (!real || e.side === 'blue') { e.spotT = t; continue; }
+        var d = e.pos.distanceTo(p.pos), seen = false;
+        if (e.kind === 'air') {
+          var ang = p.fwd.angleTo(tv.copy(e.pos).sub(p.pos));
+          if (p.radar && ang < 62 * DEG && d < p.radar * Math.sqrt(Math.min(1, e.rcs || 1)) * 1.15) seen = true;
+          else if (d < 5500 * vis * (e.radius > 20 ? 1.6 : 1)) seen = true;
+          else if (!this.mission.noAwacs && d < 70000 && (e.rcs || 1) >= 0.5) e.linkT = t;
+        } else {
+          var base = e.def.building ? 7500 : e.kind === 'ship' ? 15000 : 3400;
+          if (e.speed > 1) base *= 1.3;
+          if (t - (e.lastFireT || -99) < 5) base *= e.def.sam ? 4 : 2.2;
+          if (e.emitter && e.active && p.spec.cls === 'special') base = Math.max(base, 40000);
+          if (d < base * vis && this.los(p.pos, e.pos)) seen = true;
+        }
+        if (seen) { if (!e.spotT || t - e.spotT > 25) e.firstSpot = t; e.spotT = t; }
+      }
+    },
+    linked: function (e) { return this.known(e) || (e.linkT != null && this.time - e.linkT < 2); },
+    known: function (e) { return !SF.real() || e.side === 'blue' || (e.spotT != null && this.time - e.spotT < (e.kind === 'air' ? 4 : 25)); },
+    los: function (a, b) {
+      for (var k = 1; k < 8; k++) {
+        var f = k / 8, x = a.x + (b.x - a.x) * f, z = a.z + (b.z - a.z) * f, y = a.y + (b.y + 3 - a.y) * f;
+        if (this.world.height(x, z) > y + 5) return false;
+      }
+      return true;
     },
     cycleLock: function () {
       var c = this.lockCandidates();
@@ -654,6 +691,7 @@ SF.Game = SF.Game || {};
           } else p.gunCd = 0;
         }
         this.updateLock(dt);
+        this.spot(dt);
         if (p.ai && !this.gs) p.ai = null;
         this.checkRefuel(dt);
       } else p.update(dt);
