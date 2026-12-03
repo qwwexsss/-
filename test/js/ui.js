@@ -7,6 +7,47 @@ var SF = window.SF || (window.SF = {});
   function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
   var STAT_MAX = { vmax: 3400, turn: 30, roll: 280, hp: 700, radar: 60000, fuel: 9000, load: 40000 };
 
+  // ---------- управление наклоном телефона ----------
+  var Tilt = SF.Tilt = {
+    on: false, base: null, raw: null, listening: false, granted: false,
+    request: function (cb) {
+      var D = window.DeviceMotionEvent;
+      if (D && typeof D.requestPermission === 'function') {
+        D.requestPermission().then(function (r) { Tilt.granted = r === 'granted'; if (Tilt.granted) Tilt.listen(); cb && cb(Tilt.granted); }).catch(function () { cb && cb(false); });
+      } else { Tilt.granted = !!D; Tilt.listen(); cb && cb(Tilt.granted); }
+    },
+    listen: function () {
+      if (this.listening) return; this.listening = true;
+      window.addEventListener('devicemotion', function (e) {
+        var a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+        var ang = ((screen.orientation && screen.orientation.angle) != null ? screen.orientation.angle : (window.orientation || 0)) * Math.PI / 180;
+        var c = Math.cos(ang), s = Math.sin(ang);
+        Tilt.raw = { x: a.x * c - a.y * s, y: a.x * s + a.y * c, z: a.z };
+        if (!Tilt.base) Tilt.calibrate();
+      });
+    },
+    calibrate: function () {
+      var r = this.raw; if (!r) return;
+      var sg = (r.y + r.z) >= 0 ? 1 : -1; // iOS и Android дают противоположные знаки
+      this.base = { sg: sg, phi: Math.atan2(r.z * sg, r.y * sg) };
+    },
+    setMode: function () {
+      var S = SF.Save.data.settings, t = document.getElementById('touch');
+      this.on = S.tctl === 'tilt';
+      if (t) t.classList.toggle('tiltmode', this.on);
+      if (this.on && !this.listening && !(window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function')) this.request();
+    },
+    // вызывается каждый кадр: наклон → ручка
+    frame: function (G) {
+      if (!this.on || !this.raw || !this.base) return;
+      var r = this.raw, sg = this.base.sg, x = r.x * sg, y = r.y * sg, z = r.z * sg, m = Math.hypot(x, y, z) || 9.8;
+      var roll = -Math.asin(Math.max(-1, Math.min(1, x / m))) / (32 * Math.PI / 180);
+      var pitch = (Math.atan2(z, y) - this.base.phi) / (24 * Math.PI / 180);
+      function shape(v) { v = Math.max(-1, Math.min(1, v)); var a = Math.abs(v); a = a < 0.06 ? 0 : (a - 0.06) / 0.94; return Math.sign(v) * (a * a * 0.6 + a * 0.4); }
+      G.touch.roll = shape(roll); G.touch.pitch = shape(pitch);
+    }
+  };
+
   var UI = SF.UI = {
     screen: 'menu',
     init: function (renderer) {
@@ -421,6 +462,8 @@ var SF = window.SF || (window.SF = {});
       h += '<label>Метки целей ' + opt('realism', [['real', 'Реализм: только обнаруженные, район задачи'], ['arcade', 'Аркада: все цели с дальностью']]) + '</label>';
       h += '<label>HUD ' + opt('hud', [[1, 'Включён'], [0, 'Минимальный']]) + '</label>';
       h += '<label>Сенсорное управление ' + opt('touch', [['auto', 'Авто'], ['on', 'Вкл'], ['off', 'Выкл']]) + '</label>';
+      h += '<label>Управление на телефоне ' + opt('tctl', [['stick', 'Ручка (касание в любом месте слева)'], ['tilt', 'Наклон телефона (гироскоп)']]) + '</label>';
+      h += '<label>Лётная модель ' + opt('fm', [['real', 'Реалистичная: угол атаки, срыв, скольжение, инерция'], ['arcade', 'Аркадная (упрощённая)']]) + '</label>';
       h += '<button class="btn danger" data-reset="1">Сбросить прогресс</button></div><div class="setcol"><h3>Клавиши</h3><div class="keys">';
       var custom = s.keys || {};
       Object.keys(SF.DEFAULT_KEYS).forEach(function (a) {
@@ -500,6 +543,7 @@ var SF = window.SF || (window.SF = {});
         }
         el('loading').style.display = 'none';
         self.buildTouch();
+        if (SF.Tilt.on && !SF.Tilt.raw && self.touchEnabled()) self.toast('Управление наклоном: нажмите «⟲ Наклон», держа телефон в удобном положении');
       }, 30);
     },
     buildTouch: function () {
@@ -510,7 +554,10 @@ var SF = window.SF || (window.SF = {});
       t.dataset.built = 1;
       t.innerHTML =
         '<div class="tthr" id="tthr"><div class="tthr-ab">ФОРС</div><i id="tthrfill"></i><b id="tthrknob"></b><span id="tthrval">0%</span></div>' +
+        '<div class="tzone" id="tzone"></div>' +
         '<div class="stick" id="tstick"><i></i></div>' +
+        '<div class="tped" id="tped"><em>◄</em><span>ПЕДАЛИ</span><em>►</em><b></b></div>' +
+        '<button class="tcal" id="tcal">⟲ Наклон<br><small>калибровка</small></button>' +
         '<div class="ttop">' + [['cam', '◉', 'Камера'], ['map', '▦', 'Карта'], ['gear', '⊥', 'Шасси'], ['flaps', '≋', 'Закр.'], ['bay', '▭', 'Отсек'], ['salvo', '⋮', 'Серия'], ['ecm', '≈', 'РЭБ'], ['pause', 'II', 'Пауза']].map(function (b) { return '<button class="tsm" data-t="' + b[0] + '"><span>' + b[1] + '</span><small>' + b[2] + '</small></button>'; }).join('') + '</div>' +
         '<div class="tact">' +
         '<button class="tb tfire" data-t="fire"><span>ПУСК</span></button>' +
@@ -519,15 +566,47 @@ var SF = window.SF || (window.SF = {});
         '<button class="tb tnext" data-t="next"><span>ОРУЖИЕ</span></button>' +
         '<button class="tb tflare" data-t="flare"><span>ЛОВУШКИ</span></button>' +
         '</div>';
-      var G = SF.Game, stick = el('tstick'), knob = stick.firstChild, sid = null, c0 = null;
-      stick.addEventListener('touchstart', function (e) { var tt = e.changedTouches[0]; sid = tt.identifier; var r = stick.getBoundingClientRect(); c0 = { x: r.left + r.width / 2, y: r.top + r.height / 2, R: r.width / 2 }; e.preventDefault(); }, { passive: false });
-      stick.addEventListener('touchmove', function (e) {
-        for (var i = 0; i < e.changedTouches.length; i++) { var tt = e.changedTouches[i]; if (tt.identifier !== sid) continue; var dx = (tt.clientX - c0.x) / c0.R, dy = (tt.clientY - c0.y) / c0.R; var l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+      var G = SF.Game, stick = el('tstick'), knob = stick.firstChild, zone = el('tzone'), sid = null, c0 = null;
+      // плавающая ручка: касание в любом месте левой половины экрана ставит ручку под палец
+      function stickStart(e) {
+        if (SF.Tilt.on) return;
+        var tt = e.changedTouches[0]; sid = tt.identifier;
+        var R = stick.offsetWidth / 2, pr = t.getBoundingClientRect();
+        c0 = { x: tt.clientX, y: tt.clientY, R: R };
+        stick.style.left = (tt.clientX - pr.left - R) + 'px'; stick.style.top = (tt.clientY - pr.top - R) + 'px'; stick.style.bottom = 'auto';
+        stick.classList.add('act'); e.preventDefault();
+      }
+      function stickMove(e) {
+        for (var i = 0; i < e.changedTouches.length; i++) { var tt = e.changedTouches[i]; if (tt.identifier !== sid || !c0) continue; var dx = (tt.clientX - c0.x) / c0.R, dy = (tt.clientY - c0.y) / c0.R; var l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
           // мягкая кривая: точнее в центре
-          G.touch.roll = dx * Math.abs(dx) * 0.75 + dx * 0.25; G.touch.pitch = dy * Math.abs(dy) * 0.75 + dy * 0.25; knob.style.transform = 'translate(' + dx * c0.R * 0.6 + 'px,' + dy * c0.R * 0.6 + 'px)'; }
+          G.touch.roll = dx * Math.abs(dx) * 0.7 + dx * 0.3; G.touch.pitch = dy * Math.abs(dy) * 0.7 + dy * 0.3; knob.style.transform = 'translate(' + dx * c0.R * 0.62 + 'px,' + dy * c0.R * 0.62 + 'px)'; }
         e.preventDefault();
-      }, { passive: false });
-      stick.addEventListener('touchend', function () { G.touch.roll = 0; G.touch.pitch = 0; knob.style.transform = ''; });
+      }
+      function stickEnd(e) {
+        for (var i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === sid) {
+          sid = null; G.touch.roll = 0; G.touch.pitch = 0; knob.style.transform = ''; stick.classList.remove('act');
+          stick.style.left = ''; stick.style.top = ''; stick.style.bottom = '';
+        }
+      }
+      [zone, stick].forEach(function (z) {
+        z.addEventListener('touchstart', stickStart, { passive: false });
+        z.addEventListener('touchmove', stickMove, { passive: false });
+        z.addEventListener('touchend', stickEnd); z.addEventListener('touchcancel', stickEnd);
+      });
+      // педали: горизонтальная полоса, пружинит в центр
+      var ped = el('tped'), pedK = ped.querySelector('b'), pid = null;
+      function pedSet(e) {
+        for (var i = 0; i < e.changedTouches.length; i++) { var tt = e.changedTouches[i]; if (e.type === 'touchstart') pid = tt.identifier; if (tt.identifier !== pid) continue;
+          var r = ped.getBoundingClientRect(), v = Math.max(-1, Math.min(1, ((tt.clientX - r.left) / r.width - 0.5) * 2.3));
+          G.touch.yaw = v; pedK.style.left = (50 + v * 43) + '%'; }
+        e.preventDefault();
+      }
+      ped.addEventListener('touchstart', pedSet, { passive: false });
+      ped.addEventListener('touchmove', pedSet, { passive: false });
+      function pedEnd() { pid = null; G.touch.yaw = 0; pedK.style.left = '50%'; }
+      ped.addEventListener('touchend', pedEnd); ped.addEventListener('touchcancel', pedEnd);
+      el('tcal').addEventListener('click', function () { SF.Tilt.request(function () { SF.Tilt.calibrate(); SF.UI.toast('Наклон откалиброван: держите телефон так — это нейтраль'); }); });
+      SF.Tilt.setMode();
       // РУД: вертикальный ползунок, верхняя зона — форсаж
       var thr = el('tthr');
       function setThr(e) {
@@ -551,6 +630,7 @@ var SF = window.SF || (window.SF = {});
     touchFrame: function (g) {
       var t = el('touch'); if (!t || t.style.display !== 'block') return;
       var p = g.player; if (!p) return;
+      Tilt.frame(g);
       if (g.touch.thr == null) g.touch.thr = p.throttle;
       var v = g.touch.thr;
       el('tthrfill').style.height = (v * 100) + '%';
@@ -622,6 +702,7 @@ var SF = window.SF || (window.SF = {});
         S.settings[k] = v; SF.Save.save();
         if (k === 'volume') SF.Audio.setVolume(v);
         if (k === 'quality') SF.applyQuality && SF.applyQuality();
+        if (k === 'tctl') { if (v === 'tilt') SF.Tilt.request(function (ok) { if (!ok) SF.UI.toast('Нет доступа к датчику движения'); }); SF.Tilt.setMode(); }
       }
       if (t.dataset.free) { var m = SF.MISSION.free; m[t.dataset.free] = t.type === 'checkbox' ? t.checked : t.value; if (t.dataset.free === 'start') m.freeCarrier = t.value === 'carrier'; this.refresh(); }
       if (t.dataset.compare !== undefined) { this.compareAc = t.value || null; this.refresh(); }
