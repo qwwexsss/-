@@ -263,7 +263,7 @@ var SF = window.SF || (window.SF = {});
       var p = g.player, cx = this.W / 2, y = this.touch ? 70 : 30;
       ctx.textAlign = 'center'; ctx.fillStyle = COL.hud; ctx.font = '700 15px Rubik, Arial';
       ctx.fillText(Math.round(SF.kmh(p.speed)) + ' км/ч   ' + Math.round(p.pos.y) + ' м   G ' + p.g.toFixed(1), cx, y);
-      ctx.font = '700 15px Rubik';
+      ctx.font = '700 15px Rubik, Arial, sans-serif';
       if (!p.grounded && p.speed < (p.stallEff || p.stallU) * 1.05) { ctx.fillStyle = COL.red; ctx.fillText('СВАЛИВАНИЕ', cx, y + 22); }
       else if (!p.grounded && p.altitude() < 150 && p.vel.y < -15 && !p.gearDown) { ctx.fillStyle = COL.red; ctx.fillText('ЗЕМЛЯ! ВЫВОД!', cx, y + 22); }
     },
@@ -382,21 +382,51 @@ var SF = window.SF || (window.SF = {});
       if (!o.chase) ctx.fillText(ru ? 'ГОТОВ' : 'ARM', lx, R.y + fs * (ru ? 2.8 : 1.4));
       ctx.restore();
     },
+    // внешние камеры: не закрываем обзор — маленький прицел у носа, вектор скорости и компактная строка данных сверху
+    chaseHud: function (g, ctx) {
+      var p = g.player, W = this.W, tch = this.touch;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 2; ctx.shadowOffsetY = 1;
+      var vd = hv1.copy(p.speed > 5 ? p.vel : p.fwd).normalize();
+      var bs = this.project(g, hv2.copy(p.pos).addScaledVector(p.fwd, 2500)); bs = bs && { x: bs.x, y: bs.y };
+      var fpm = this.project(g, hv2.copy(p.pos).addScaledVector(vd, 2500)); fpm = fpm && { x: fpm.x, y: fpm.y };
+      ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(240,255,245,0.8)';
+      if (bs) { ctx.beginPath(); ctx.moveTo(bs.x - 7, bs.y); ctx.lineTo(bs.x - 2, bs.y); ctx.moveTo(bs.x + 2, bs.y); ctx.lineTo(bs.x + 7, bs.y); ctx.moveTo(bs.x, bs.y - 7); ctx.lineTo(bs.x, bs.y - 2); ctx.moveTo(bs.x, bs.y + 2); ctx.lineTo(bs.x, bs.y + 7); ctx.stroke(); }
+      if (fpm) { ctx.strokeStyle = 'rgba(125,255,154,0.75)'; ctx.beginPath(); ctx.arc(fpm.x, fpm.y, 4.5, 0, 7); ctx.moveTo(fpm.x - 11, fpm.y); ctx.lineTo(fpm.x - 4.5, fpm.y); ctx.moveTo(fpm.x + 4.5, fpm.y); ctx.lineTo(fpm.x + 11, fpm.y); ctx.moveTo(fpm.x, fpm.y - 4.5); ctx.lineTo(fpm.x, fpm.y - 9); ctx.stroke(); }
+      // строка данных
+      var fs = tch ? 12 : 13, y = tch ? 16 : 20;
+      ctx.font = '700 ' + fs + 'px "Courier New", Consolas, monospace'; ctx.textBaseline = 'middle';
+      var hd = ((p.heading() / DEG) % 360 + 360) % 360;
+      var items = [[Math.round(SF.kmh(p.speed)) + '', 'км/ч'], [Math.round(p.pos.y) + '', 'м'], ['M' + (p.speed / 170).toFixed(2), ''], ['n ' + p.g.toFixed(1), ''], [('00' + Math.round(hd) % 360).slice(-3) + '°', '']];
+      var ralt = p.altitude(); if (ralt < 1500 && !p.grounded) items.splice(2, 0, ['R ' + Math.round(ralt), 'м']);
+      var txt = items.map(function (a) { return a[0] + (a[1] ? ' ' + a[1] : ''); }).join('   ');
+      var tw = ctx.measureText(txt).width + 22, x0 = W / 2 - tw / 2;
+      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      ctx.fillStyle = 'rgba(8,16,22,0.38)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, y - fs * 0.95, tw, fs * 1.9, 8); else ctx.rect(x0, y - fs * 0.95, tw, fs * 1.9); ctx.fill();
+      ctx.fillStyle = 'rgba(240,255,245,0.92)'; ctx.textAlign = 'center'; ctx.fillText(txt, W / 2, y + 1);
+      // маленький авиагоризонт под строкой: крен и тангаж
+      var bank = Math.atan2(p.up.x * Math.cos(p.heading()) - p.up.z * Math.sin(p.heading()), p.up.y), pit = Math.asin(Math.max(-1, Math.min(1, p.fwd.y)));
+      var ax = W / 2, ay = y + fs * 2.4, ar = fs * 0.9;
+      ctx.save(); ctx.translate(ax, ay); ctx.rotate(bank);
+      ctx.strokeStyle = 'rgba(240,255,245,0.7)'; ctx.lineWidth = 1.3;
+      var py = Math.max(-ar, Math.min(ar, pit / DEG * 0.35));
+      ctx.beginPath(); ctx.moveTo(-ar * 2.6, py); ctx.lineTo(-ar * 0.8, py); ctx.moveTo(ar * 0.8, py); ctx.lineTo(ar * 2.6, py); ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(255,208,74,0.85)'; ctx.beginPath(); ctx.moveTo(ax - 6, ay); ctx.lineTo(ax, ay + 4); ctx.lineTo(ax + 6, ay); ctx.stroke();
+      ctx.restore();
+    },
     flightHud: function (g, ctx) {
       var p = g.player, W = this.W, Hh = this.H, cx = W / 2, cy = Hh / 2;
       var cockpit = g.camMode === 'cockpit';
       if (cockpit) this.cockpitHud(g, ctx);
-      else {
-        var tch = this.touch, rw = tch ? Math.min(W * 0.46, 440) : Math.min(W * 0.5, 640), rh = tch ? Hh * 0.52 : Hh * 0.6;
-        this.hudSymbols(g, ctx, { x: cx - rw / 2, y: tch ? Hh * 0.1 : Hh * 0.16, w: rw, h: rh }, { col: COL.hud, ru: true, clip: false, chase: true });
-      }
+      else this.chaseHud(g, ctx);
       ctx.strokeStyle = COL.hud; ctx.fillStyle = COL.hud; ctx.lineWidth = 1.5; ctx.textAlign = 'center';
       var ralt = Math.round(p.altitude());
       // предупреждение срыва/земли
-      if (!p.grounded && p.speed < (p.stallEff || p.stallU) * 1.05) { ctx.fillStyle = COL.red; ctx.font = '700 16px Rubik'; ctx.fillText('СВАЛИВАНИЕ', cx, cy + 90); }
-      else if (!p.grounded && p.aoaWarn) { ctx.fillStyle = COL.yel; ctx.font = '700 15px Rubik'; ctx.fillText('БОЛЬШОЙ УГОЛ АТАКИ', cx, cy + 90); }
-      else if (!p.grounded && p.gLimited && p.g > 2) { ctx.fillStyle = COL.yel; ctx.font = '700 14px Rubik'; ctx.fillText('ОГРАНИЧЕНИЕ ПЕРЕГРУЗКИ', cx, cy + 90); }
-      if (!p.grounded && ralt < 150 && p.vel.y < -15 && !p.gearDown) { ctx.fillStyle = COL.red; ctx.font = '700 16px Rubik'; ctx.fillText('ЗЕМЛЯ! ВЫВОД!', cx, cy + 110); }
+      if (!p.grounded && p.speed < (p.stallEff || p.stallU) * 1.05) { ctx.fillStyle = COL.red; ctx.font = '700 16px Rubik, Arial, sans-serif'; ctx.fillText('СВАЛИВАНИЕ', cx, cy + 90); }
+      else if (!p.grounded && p.aoaWarn) { ctx.fillStyle = COL.yel; ctx.font = '700 15px Rubik, Arial, sans-serif'; ctx.fillText('БОЛЬШОЙ УГОЛ АТАКИ', cx, cy + 90); }
+      else if (!p.grounded && p.gLimited && p.g > 2) { ctx.fillStyle = COL.yel; ctx.font = '700 14px Rubik, Arial, sans-serif'; ctx.fillText('ОГРАНИЧЕНИЕ ПЕРЕГРУЗКИ', cx, cy + 90); }
+      if (!p.grounded && ralt < 150 && p.vel.y < -15 && !p.gearDown) { ctx.fillStyle = COL.red; ctx.font = '700 16px Rubik, Arial, sans-serif'; ctx.fillText('ЗЕМЛЯ! ВЫВОД!', cx, cy + 110); }
       // посадочная подсказка
       if (p.gearDown && !p.grounded) this.landingAid(g, ctx);
       // CCIP
@@ -489,7 +519,7 @@ var SF = window.SF || (window.SF = {});
       ctx.fillText('Мышь/стрелки — наведение · колесо — зум · пробел — огонь · C — внешняя камера', cx, Hh - 120);
       // свои рядом с точкой прицеливания
       var near = g.entities.some(function (e) { return e.alive && e.side === 'blue' && e.kind === 'ground' && Math.hypot(e.pos.x - gs.aim.x, e.pos.z - gs.aim.z) < (SF.WEAPONS[p.slots[p.sel]].radius || 10) + 25; });
-      if (near) { ctx.fillStyle = COL.blue; ctx.font = '700 18px Rubik'; ctx.fillText('СВОИ В ЗОНЕ ПОРАЖЕНИЯ!', cx, cy + 90); }
+      if (near) { ctx.fillStyle = COL.blue; ctx.font = '700 18px Rubik, Arial, sans-serif'; ctx.fillText('СВОИ В ЗОНЕ ПОРАЖЕНИЯ!', cx, cy + 90); }
       ctx.shadowBlur = 3;
     },
 

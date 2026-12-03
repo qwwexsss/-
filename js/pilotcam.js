@@ -51,11 +51,17 @@ var SF = window.SF || (window.SF = {});
       m.box(0x2a2a26, 0.1, 0.045, 0.01, -0.11, -0.28, 0.2);
       m.box(0x3a3a30, 0.07, 0.1, 0.03, 0.12, -0.56, 0.16);
       // руки: плечо → локоть → кисть уходят к ручке и РУД под борт
+      // предплечья — отдельные группы с шарниром в локте: правая рука ходит за ручкой, левая — за РУД
+      var forearms = [];
       var arm = function (sd, hx, hy, hz) {
-        var sh = new THREE.Vector3(sd * 0.25, -0.24, -0.02), el = new THREE.Vector3(sd * 0.31, -0.55, 0.12), hd = new THREE.Vector3(hx, hy, hz);
-        m.strut(suit, sh, el, 0.065); m.strut(suit, el, hd, 0.055);
+        var sh = new THREE.Vector3(sd * 0.25, -0.24, -0.02), el = new THREE.Vector3(sd * 0.31, -0.55, 0.12), hd = new THREE.Vector3(hx - el.x, hy - el.y, hz - el.z);
+        m.strut(suit, sh, el, 0.065);
         m.add(new THREE.SphereGeometry(0.068, 10, 8), suit, sh.x, sh.y, sh.z);
-        m.add(new THREE.SphereGeometry(0.05, 8, 6), ru ? 0x2a2622 : 0x3a3a34, hd.x, hd.y, hd.z, 0, 0, 0, 1, 1, 1.3);
+        m.add(new THREE.SphereGeometry(0.06, 8, 6), suit, el.x, el.y, el.z);
+        var fm = new Mg();
+        fm.strut(suit, new THREE.Vector3(0, 0, 0), hd, 0.055);
+        fm.add(new THREE.SphereGeometry(0.052, 10, 8), ru ? 0x5a4232 : 0x8a7c5a, hd.x, hd.y, hd.z, 0, 0, 0, 1, 1, 1.3);
+        var fg = new THREE.Group(); fg.position.copy(el); fg.add(fm.mesh(vc)); body.add(fg); forearms.push(fg);
       };
       arm(1, 0.2, -0.72, 0.4); arm(-1, -0.08, -0.78, 0.45);
       body.add(m.mesh(vc));
@@ -106,7 +112,7 @@ var SF = window.SF || (window.SF = {});
       var cockpit = cm.mesh(vc);
       var grp = new THREE.Group(); grp.add(root); grp.add(cockpit);
       p.mesh.add(grp);
-      this.grp = grp; this.root = root; this.headG = headG; this.body = body; this.owner = p; this.s = s;
+      this.grp = grp; this.root = root; this.headG = headG; this.body = body; this.owner = p; this.s = s; this.armR = forearms[0]; this.armL = forearms[1]; this.armS = { p: 0, r: 0 };
       this.camL = new THREE.Vector3(0, head.y + 0.07 * s, head.z + 0.85 * s);
       this.lookL = new THREE.Vector3(0, head.y - 0.16 * s, head.z - 0.35);
       this.look = { y: 0, p: 0, t: 0, gy: 0 };
@@ -152,6 +158,14 @@ var SF = window.SF || (window.SF = {});
       this.headG.rotation.set(-L.p + gl * 0.2, L.y, -(g.ctl ? g.ctl.roll : 0) * 0.12);
       this.headG.position.y = -gl * 0.05;
       this.body.position.y = -gl * 0.03 * this.s;
+      // руки: правая тянет/отдаёт и кладёт ручку, левая двигает РУД
+      var ct = g.ctl || { pitch: 0, roll: 0 }, A = this.armS, ka = Math.min(1, dt * 14);
+      A.p += (ct.pitch - A.p) * ka; A.r += (ct.roll - A.r) * ka;
+      if (this.armR) this.armR.rotation.set(-A.p * 0.32, -A.r * 0.12, -A.r * 0.3);
+      if (this.armL) this.armL.rotation.set((p.throttle - 0.6) * 0.45 + (p.ab > 0.3 ? 0.08 : 0), 0, 0);
+      // тело: в вираже заваливает к внешнему борту, на перегрузке вжимает в кресло
+      var hd = g.headDyn ? g.headDyn(p, dt) : null;
+      if (hd) { this.body.position.x = hd.x * 0.8; this.body.rotation.z = -hd.x * 1.2; }
       // положение камеры
       cam.position.copy(this.camL).applyQuaternion(p.q).add(p.pos);
       var look = tv.copy(this.lookL).applyQuaternion(p.q).add(p.pos);

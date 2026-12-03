@@ -790,6 +790,11 @@ SF.Game = SF.Game || {};
       // удаление мёртвых невидимых
       this.updateMissiles(dt); this.updateBombs(dt); this.updateBullets(dt); this.updateRockets(dt); this.updateDecoys(dt); this.updateShells(dt);
       this.fx.update(dt, this.world);
+      if (p) {
+        if (!this.vortex || this.vortex.mesh.parent !== this.scene) this.vortex = new SF.Vortex(this.scene);
+        this.vortex.update(p, dt, this.camera);
+        SF.wingVapor(p, dt);
+      }
       if (this.lastBombEnd) { this.lastBombEnd.t -= dt; if (this.lastBombEnd.t <= 0) { this.lastBombEnd = null; if (!this.lastBomb) this.bcamInit = false; } }
       // миссия
       this.evalT = (this.evalT || 0) - dt;
@@ -826,6 +831,44 @@ SF.Game = SF.Game || {};
       var names = { chase: 'Камера: сзади', cockpit: 'Камера: кабина', pilot: 'Камера: на пилота', orbit: 'Камера: свободная (мышь)', target: 'Камера: на цель', weapon: 'Камера: оружие', flyby: 'Камера: пролёт', sensor: 'Камера: прицельная система' };
       this.hint(names[this.camMode]);
     },
+    // динамика головы пилота: пружина-демпфер от ускорений в связанных осях + отставание от угловых скоростей + вибрация планера
+    headDyn: function (p, dt) {
+      var H = this.hdS || (this.hdS = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, pv: p.vel.clone(), pq: p.q.clone(), rr: 0, rp: 0, ry: 0, wr: 0, wp: 0, wy: 0, t: 0, out: {} });
+      dt = Math.max(1e-3, Math.min(0.05, dt));
+      var ax = 0, ay = 0, az = 0;
+      if (p.alive && !p.dead) {
+        var acc = tv2.copy(p.vel).sub(H.pv).divideScalar(dt); acc.y += 9.81; // удельная сила (то, что чувствует тело)
+        var rt = tv.crossVectors(p.up, p.fwd);
+        ax = acc.dot(rt) / 9.81; ay = acc.dot(p.up) / 9.81; az = acc.dot(p.fwd) / 9.81;
+        if (!isFinite(ax + ay + az)) ax = ay = az = 0;
+        ax = Math.max(-3, Math.min(3, ax)); ay = Math.max(-4, Math.min(11, ay)); az = Math.max(-3, Math.min(3, az));
+      } else ay = 1;
+      H.pv.copy(p.vel);
+      // угловые скорости планера (связанные оси)
+      var dq = tq.copy(H.pq).invert().multiply(p.q); H.pq.copy(p.q);
+      var wR = 2 * dq.z / dt, wP = -2 * dq.x / dt, wY = -2 * dq.y / dt;
+      if (dq.w < 0) { wR = -wR; wP = -wP; wY = -wY; }
+      var kw = Math.min(1, dt * 12); H.wr += (wR - H.wr) * kw; H.wp += (wP - H.wp) * kw; H.wy += (wY - H.wy) * kw;
+      // смещение головы: перегрузка вниз, боковые и продольные рывки
+      var tx = -ax * 0.035, ty = -(ay - 1) * 0.011, tz = -az * 0.025;
+      var K = 70, C = 11;
+      H.vx += (K * (tx - H.x) - C * H.vx) * dt; H.vy += (K * (ty - H.y) - C * H.vy) * dt; H.vz += (K * (tz - H.z) - C * H.vz) * dt;
+      H.x += H.vx * dt; H.y += H.vy * dt; H.z += H.vz * dt;
+      // голова отстаёт от вращения: при резком крене горизонт уходит, кабина чуть «проворачивается» вокруг взгляда
+      var tr = H.wr * 0.035, tp = -H.wp * 0.02 - Math.max(0, ay - 1) * 0.006, ty2 = H.wy * 0.03;
+      var kr = Math.min(1, dt * 9); H.rr += (tr - H.rr) * kr; H.rp += (tp - H.rp) * kr; H.ry += (ty2 - H.ry) * kr;
+      // вибрация: двигатель, скоростной напор, бафтинг, перегрузка, пуск
+      H.t += dt;
+      var q = p.alive ? Math.min(1, p.speed / Math.max(1, p.vmaxU)) : 0;
+      var vib = 0.0006 + q * q * 0.0012 + (p.buffet || 0) * 0.012 + Math.max(0, ay - 5) * 0.0007 + (p.ab || 0) * 0.0008 + (this.fx ? this.fx.shake * 0.02 : 0);
+      if (p.grounded) vib += Math.min(1, p.speed / 40) * 0.004;
+      var t = H.t, o = H.out;
+      o.x = H.x; o.y = H.y + Math.sin(t * 71) * vib * 0.6; o.z = H.z;
+      o.rr = H.rr + (Math.sin(t * 53.1) + Math.sin(t * 37.7)) * vib * 0.5;
+      o.rp = H.rp + (Math.sin(t * 61.3) + Math.sin(t * 29.3)) * vib * 0.5;
+      o.ry = H.ry + Math.sin(t * 43.9) * vib * 0.3;
+      return o;
+    },
     updateCamera: function (dt) {
       var cam = this.camera, p = this.player, mode = this.camMode;
       var R = p.radius;
@@ -858,21 +901,17 @@ SF.Game = SF.Game || {};
         if (SF.Cockpit && SF.Cockpit.heavy && SF.Cockpit.owner === p) cam.position.addScaledVector(tv.crossVectors(p.up, p.fwd), 0.55);
         cam.quaternion.copy(p.q).multiply(tq.setFromAxisAngle(UP, Math.PI));
         if (SF.Cockpit) SF.Cockpit.place(cam.position, cam.quaternion);
-        // голова пилота: перегрузка вдавливает вниз, крен качает голову, в вираже взгляд уходит в сторону поворота
-        var hgl = p.alive && !p.grounded ? Math.max(0, Math.min(1, (p.g - 1) / 8)) : 0, hro = this.ctl ? this.ctl.roll : 0;
-        this.hG = (this.hG || 0) + (hgl - (this.hG || 0)) * Math.min(1, dt * 3);
-        this.hR = (this.hR || 0) + (hro - (this.hR || 0)) * Math.min(1, dt * 2.5);
-        cam.position.addScaledVector(p.up, -this.hG * 0.06).addScaledVector(p.fwd, this.hG * 0.02);
+        // голова пилота на «пружине»: перегрузка вдавливает в кресло, рывки качают, голова чуть отстаёт от вращения планера —
+        // кабина и самолёт двигаются как одно целое, мир за остеклением вращается
+        var hd = this.headDyn(p, dt);
+        cam.position.addScaledVector(tv.crossVectors(p.up, p.fwd), hd.x).addScaledVector(p.up, hd.y).addScaledVector(p.fwd, hd.z);
         // обзор головой: правая кнопка мыши / свободный взгляд
         if (this.mouse.rdown) { this.headLook = this.headLook || { y: 0, p: 0 }; this.headLook.y = Math.max(-2.4, Math.min(2.4, this.headLook.y - this.mouse.dx * 0.005)); this.headLook.p = Math.max(-0.6, Math.min(1.2, this.headLook.p - this.mouse.dy * 0.005)); }
         else if (this.headLook) { this.headLook.y *= 0.88; this.headLook.p *= 0.88; }
         if (this.headLook) { cam.rotateY(this.headLook.y); cam.rotateX(this.headLook.p); }
-        if (!this.mouse.rdown) cam.rotateY(-this.hR * this.hG * 0.35);
-        cam.rotateX(-this.hG * 0.025); cam.rotateZ(this.hR * 0.03);
+        cam.rotateX(-0.07 + hd.rp); cam.rotateY(hd.ry); cam.rotateZ(hd.rr);
         cam.near = 0.05;
-        var shake = this.fx.shake + (p.g > 7 ? (p.g - 7) * 0.02 : 0);
-        if (shake > 0.01) cam.rotateX((Math.random() - 0.5) * shake * 0.02);
-        fov = 78;
+        fov = 80;
       } else if (mode === 'pilot' && p.alive && SF.PilotCam && SF.PilotCam.available(p)) {
         SF.PilotCam.update(this, dt, true);
         fov = 80;
