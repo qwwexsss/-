@@ -218,6 +218,27 @@ SF.Game = SF.Game || {};
         var sp = m.playerStart || {};
         var bb = b || { x: 0, z: 0 };
         var x = sp.x != null ? sp.x : bb.x, z = sp.z != null ? sp.z : bb.z;
+        // короче перелёт: если цель задания дальше ~30 км, старт сдвигается к ней (до ~22 км),
+        // вместе со своими самолётами рядом (сопровождаемые бомбардировщики, звено)
+        if (!m.noShift && SF.HUD && SF.HUD.objAreas) {
+          SF.HUD._oaT = null;
+          var oa = SF.HUD.objAreas(this).filter(function (o) { return o.primary; }), best = null, bd = 1e9;
+          oa.forEach(function (o) { var d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = o; } });
+          SF.HUD._oaT = null;
+          if (best && bd > 30000) {
+            // не ставим игрока в зону ЗРК: отступаем по линии, пока до всех ПВО > дальность + 6 км
+            var sams = this.entities.filter(function (e) { return e.side === 'red' && e.def && e.def.sam; });
+            var k = (bd - 22000) / bd, safe = function (t) { var px = x + (best.x - x) * t, pz = z + (best.z - z) * t; return sams.every(function (e) { return Math.hypot(e.pos.x - px, e.pos.z - pz) > e.def.sam.range + 6000; }); };
+            while (k > 0 && !safe(k)) k -= 0.04;
+            k = Math.max(0, k);
+            var mx = (best.x - x) * k, mz = (best.z - z) * k, ox = x, oz = z;
+            this.entities.forEach(function (e) {
+              if (e === p || e.side !== 'blue' || e.kind !== 'air' || e.grounded || Math.hypot(e.pos.x - ox, e.pos.z - oz) > 9000) return;
+              e.pos.x += mx; e.pos.z += mz; if (e.sync) e.sync();
+            });
+            x += mx; z += mz;
+          }
+        }
         var alt = sp.alt || (p.spec.cls === 'strategic' || p.spec.cls === 'stealthb' ? 6000 : 3000);
         p.pos.set(x, Math.max(alt, this.world.ground(x, z) + 800), z);
         var hdg = sp.hdg != null ? sp.hdg : this.headingTo(p.pos, m.aim || this.site('A'));

@@ -166,6 +166,56 @@ var SF = window.SF || (window.SF = {});
   // высота поверхности (вода = 0)
   World.prototype.ground = function (x, z) { return Math.max(0, this.meshHeight(x, z)); };
 
+  function aniso() { return SF.renderer ? Math.min(8, SF.renderer.capabilities.getMaxAnisotropy()) : 4; }
+  var DETAIL = {};
+  SF.groundDetailTex = function (palId, quality) {
+    var key = palId + quality; if (DETAIL[key]) return DETAIL[key];
+    var S = quality === 'low' ? 512 : 1024, cv = document.createElement('canvas'); cv.width = cv.height = S;
+    var c = cv.getContext('2d'), seed = 1234, r = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    var desert = palId === 'desert', snow = palId === 'arctic';
+    c.fillStyle = 'rgb(200,200,200)'; c.fillRect(0, 0, S, S);
+    // лоскуты полей / пятна грунта (с переносом через край — текстура бесшовная)
+    var tint = function (k) {
+      var v = Math.round(160 + r() * 70);
+      if (desert) return 'rgb(' + (v + 8) + ',' + (v - 2) + ',' + (v - 14) + ')';
+      if (snow) return 'rgb(' + v + ',' + v + ',' + (v + 6) + ')';
+      var t = r(); return t < 0.33 ? 'rgb(' + (v - 10) + ',' + (v + 8) + ',' + (v - 20) + ')' : t < 0.66 ? 'rgb(' + (v + 12) + ',' + (v + 6) + ',' + (v - 22) + ')' : 'rgb(' + v + ',' + v + ',' + (v - 8) + ')';
+    };
+    var draw = function (fn) { for (var ox = -S; ox <= S; ox += S) for (var oy = -S; oy <= S; oy += S) { c.save(); c.translate(ox, oy); fn(); c.restore(); } };
+    var nF = desert || snow ? 40 : 110;
+    for (var i = 0; i < nF; i++) {
+      var x = r() * S, y = r() * S, w = S * (0.04 + r() * 0.12), h = S * (0.03 + r() * 0.1), a = (r() - 0.5) * 0.5, col = tint();
+      draw(function () { c.save(); c.translate(x, y); c.rotate(a); c.fillStyle = col; if (desert || snow) { c.beginPath(); c.ellipse(0, 0, w, h * 0.6, 0, 0, 7); c.fill(); } else c.fillRect(-w / 2, -h / 2, w, h); if (!desert && !snow) { c.strokeStyle = 'rgba(70,80,50,0.35)'; c.lineWidth = 1.5; c.strokeRect(-w / 2, -h / 2, w, h); if (r() < 0.5) { c.strokeStyle = 'rgba(0,0,0,0.06)'; c.lineWidth = 1; for (var k = -w / 2; k < w / 2; k += 4) { c.beginPath(); c.moveTo(k, -h / 2); c.lineTo(k, h / 2); c.stroke(); } } } c.restore(); });
+    }
+    // кусты, камни, тени
+    for (var j = 0; j < S * 2.5; j++) {
+      var bx = r() * S, by = r() * S, br = 0.8 + r() * (desert ? 1.5 : 2.8), dk = r() < 0.75;
+      c.fillStyle = dk ? 'rgba(30,45,20,' + (0.25 + r() * 0.3) + ')' : 'rgba(255,255,240,0.18)';
+      if (desert) c.fillStyle = dk ? 'rgba(90,60,30,' + (0.15 + r() * 0.25) + ')' : 'rgba(255,250,230,0.2)';
+      if (snow) c.fillStyle = dk ? 'rgba(60,70,80,' + (0.12 + r() * 0.2) + ')' : 'rgba(255,255,255,0.25)';
+      c.beginPath(); c.arc(bx, by, br, 0, 7); c.fill();
+    }
+    // мелкий шум (зерно) — видно на малой высоте
+    var img = c.getImageData(0, 0, S, S), d = img.data;
+    for (var p = 0; p < d.length; p += 4) { var n = (r() - 0.5) * 26; d[p] += n; d[p + 1] += n; d[p + 2] += n; }
+    c.putImageData(img, 0, 0);
+    var t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso();
+    DETAIL[key] = t; return t;
+  };
+  SF.waterDetailTex = function (quality) {
+    if (DETAIL.water) return DETAIL.water;
+    var S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
+    var c = cv.getContext('2d'), seed = 99, r = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    c.fillStyle = 'rgb(205,210,215)'; c.fillRect(0, 0, S, S);
+    for (var i = 0; i < 900; i++) {
+      var x = r() * S, y = r() * S, w = 2 + r() * 9, lt = r() < 0.35;
+      c.strokeStyle = lt ? 'rgba(255,255,255,0.55)' : 'rgba(60,80,100,0.22)'; c.lineWidth = 0.8 + r();
+      for (var ox = -S; ox <= S; ox += S) for (var oy = -S; oy <= S; oy += S) { c.beginPath(); c.moveTo(x + ox - w, y + oy); c.quadraticCurveTo(x + ox, y + oy - 1.5, x + ox + w, y + oy); c.stroke(); }
+    }
+    var t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso();
+    DETAIL.water = t; return t;
+  };
+
   World.prototype.build = function (scene, quality) {
     this.scene = scene;
     var m = this.map, pal = PAL[m.pal], self = this;
@@ -220,13 +270,18 @@ var SF = window.SF || (window.SF = {});
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeVertexNormals();
-    var mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    // мелкая детализация земли (поля, межи, кусты, шум) — даёт ощущение скорости у земли
+    var TILE = 1400, uv = new Float32Array(N1 * N1 * 2);
+    for (var u = 0; u < N1 * N1; u++) { uv[u * 2] = pos[u * 3] / TILE; uv[u * 2 + 1] = pos[u * 3 + 2] / TILE; col[u * 3] *= 1.28; col[u * 3 + 1] *= 1.28; col[u * 3 + 2] *= 1.28; }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    var mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: SF.groundDetailTex(m.pal, quality) });
     this.terrain = new THREE.Mesh(geo, mat);
     this.terrain.receiveShadow = quality !== 'low';
     scene.add(this.terrain);
 
     // вода
-    var wmat = new THREE.MeshPhongMaterial({ color: pal.water, transparent: true, opacity: 0.78, shininess: 70, specular: 0x6688aa, depthWrite: false });
+    var wtex = SF.waterDetailTex(quality), wrep = size * 1.02 / 260; wtex.repeat.set(wrep, wrep);
+    var wmat = new THREE.MeshPhongMaterial({ color: new THREE.Color(pal.water).multiplyScalar(1.25), map: wtex, transparent: true, opacity: 0.8, shininess: 70, specular: 0x6688aa, depthWrite: false });
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(size * 1.02, size * 1.02, 1, 1), wmat);
     this.water.rotation.x = -Math.PI / 2; this.water.position.y = 0.5; this.water.renderOrder = 1;
     scene.add(this.water);
