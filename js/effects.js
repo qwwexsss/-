@@ -27,6 +27,12 @@ var SF = window.SF || (window.SF = {});
     this.flashT = 0;
     this.shake = 0;
     this.parachutes = [];
+    this.columns = [];
+    this.rings = []; this.ringI = 0;
+    for (var r = 0; r < 6; r++) {
+      var rm = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+      rm.rotation.x = -Math.PI / 2; rm.visible = false; rm.userData.t = 9; scene.add(rm); this.rings.push(rm);
+    }
   };
   var P = SF.Effects.prototype;
 
@@ -58,12 +64,25 @@ var SF = window.SF || (window.SF = {});
     for (var k = 0; k < Math.min(dn, 14); k++) {
       this.debrisPool.add({ x: pos.x, y: pos.y, z: pos.z, vx: (Math.random() - 0.5) * size * 6, vy: Math.random() * size * 5, vz: (Math.random() - 0.5) * size * 6, t: 0, life: 3 + Math.random() * 2, s0: size * 0.12, s1: size * 0.1, c0: opt.debrisCol || COL.dark, c1: COL.black, drag: 0.1, rise: -30, rot: Math.random() * 6, spin: (Math.random() - 0.5) * 10 });
     }
+    // огненный шар и ударная волна, у крупных — столб дыма
+    if (!water) for (var fb = 0; fb < Math.min(4, 1 + size / 8); fb++) this.puff(pos, new THREE.Vector3((Math.random() - 0.5) * size, size * (0.5 + Math.random()), (Math.random() - 0.5) * size), 0.7 + Math.random() * 0.4, size * 0.8, size * 1.8, COL.yellow, COL.red, { fire: 1, drag: 2 });
+    if (size >= 8 && (opt.ground || water)) this.ring(pos, size, water);
+    if (size >= 14 && opt.ground) this.columns.push({ x: pos.x, y: pos.y, z: pos.z, t: 0, life: 6 + size * 0.25, s: size });
     this.flash.position.copy(pos); this.flash.intensity = Math.min(6, size * 0.4); this.flash.distance = size * 120; this.flashT = 0.25;
     if (SF.Audio && !opt.silent) SF.Audio.explosion(pos, size);
     if (SF.Game && SF.Game.camera) {
       var dist = SF.Game.camera.position.distanceTo(pos);
       this.shake = Math.max(this.shake, Math.min(1.5, size * 30 / Math.max(50, dist)));
     }
+  };
+  P.ring = function (pos, size, water) {
+    var m = this.rings[this.ringI++ % this.rings.length];
+    m.position.set(pos.x, pos.y + 1.5, pos.z); m.userData.t = 0; m.userData.s = size; m.visible = true;
+    m.material.color.set(water ? 0xffffff : 0xe8d6b0); m.material.opacity = 0.55;
+  };
+  // оторванный кусок обшивки: кувыркается и дымит
+  P.piece = function (pos, vel, size, col) {
+    this.debrisPool.add({ x: pos.x, y: pos.y, z: pos.z, vx: vel.x + (Math.random() - 0.5) * 40, vy: vel.y + Math.random() * 25, vz: vel.z + (Math.random() - 0.5) * 40, t: 0, life: 7, s0: size, s1: size * 0.9, c0: col || COL.gray, c1: COL.dark, drag: 0.5, rise: -12, rot: Math.random() * 6, spin: (Math.random() - 0.5) * 14, smk: 1 });
   };
   P.flak = function (pos) {
     for (var i = 0; i < 4; i++) this.puff(pos, new THREE.Vector3((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10), 2.5, 6, 18, COL.flak, COL.dark, { drag: 1.2 });
@@ -110,6 +129,7 @@ var SF = window.SF || (window.SF = {});
         var k = Math.exp(-o.drag * dt);
         o.vx *= k; o.vz *= k; o.vy = o.vy * k + o.rise * dt;
         o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
+        if (o.smk && Math.random() < 0.5) { self.v.set(o.x, o.y, o.z); self.puff(self.v, null, 1.6, o.s0 * 0.8, o.s0 * 3, COL.dark, COL.gray, { drag: 0.8 }); }
         if (pool === self.debrisPool && world) { var gy = world.ground(o.x, o.z); if (o.y < gy) { o.y = gy; o.vx *= 0.3; o.vz *= 0.3; o.vy = 0; } o.rot += (o.spin || 0) * dt; }
         var f = o.t / o.life;
         var sz = o.s0 + (o.s1 - o.s0) * Math.sqrt(f);
@@ -126,6 +146,19 @@ var SF = window.SF || (window.SF = {});
       pool.mesh.instanceMatrix.needsUpdate = true;
       pool.mesh.instanceColor.needsUpdate = true;
     });
+    // ударные волны
+    for (var ri = 0; ri < this.rings.length; ri++) {
+      var rm = this.rings[ri]; if (!rm.visible) continue;
+      rm.userData.t += dt; var rt = rm.userData.t / 0.9;
+      if (rt >= 1) { rm.visible = false; continue; }
+      var rs = rm.userData.s * (1 + rt * 9); rm.scale.set(rs, rs, rs); rm.material.opacity = 0.55 * (1 - rt);
+    }
+    // столбы дыма над крупными разрывами
+    for (var ci = this.columns.length - 1; ci >= 0; ci--) {
+      var cl = this.columns[ci]; cl.t += dt;
+      if (cl.t > cl.life) { this.columns.splice(ci, 1); continue; }
+      if (Math.random() < dt * 8 * this.q) { self.v.set(cl.x + (Math.random() - 0.5) * cl.s, cl.y + 4, cl.z + (Math.random() - 0.5) * cl.s); this.puff(self.v, new THREE.Vector3(0, 6, 0), 6, cl.s * 0.6, cl.s * 2.4, COL.dark, COL.gray, { drag: 0.3, rise: 5 }); }
+    }
     if (this.flashT > 0) { this.flashT -= dt; this.flash.intensity *= 0.85; if (this.flashT <= 0) this.flash.intensity = 0; }
     this.shake *= Math.exp(-4 * dt);
     for (var i = this.parachutes.length - 1; i >= 0; i--) {

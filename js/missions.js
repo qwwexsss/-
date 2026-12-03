@@ -80,6 +80,7 @@ var SF = window.SF || (window.SF = {});
     },
     unit: function (g, type, side, p, o) {
       o = Object.assign({}, o || {}); o.x = p.x; o.z = p.z;
+      if (type === 'bridge') SF.buildRiver(g.world, g.scene, p, o.hdg || 0);
       return g.spawnUnit(type, side, o);
     },
     scatter: function (g, type, side, c, r, n, o) {
@@ -165,11 +166,13 @@ var SF = window.SF || (window.SF = {});
       var rt = o.red || ['tank', 'tank', 'apc', 'artillery', 'aaa', 'infantry', 'tank', 'artillery'];
       bt.forEach(function (t, i) { K.unit(g, t, 'blue', L((i - bt.length / 2) * 90, -350 - (i % 2) * 60), { group: o.blueGroup || 'friends', hdg: dir, fight: o.blueFight || 0.6, hpMul: o.blueHp || 4, label: t === 'infantry' ? 'Союзная пехота' : undefined }); });
       rt.forEach(function (t, i) { K.unit(g, t, 'red', L((i - rt.length / 2) * 110, 420 + (i % 3) * 120), { group: o.redGroup || 'enemy', hdg: dir + Math.PI, fight: o.redFight || 0.8, hpMul: 1.5, advance: o.redAdvance !== false }); });
+      if (o.road !== false) g.scene.add(SF.buildRibbon(g.world, [L(150, -2600), L(0, 0), L(-150, 2600)], 9, 0x5d5a55, 0.55));
       if (o.smoke !== false) g.fx.trail(V3(c.x, g.world.ground(c.x, c.z) + 5, c.z), 30, SF.COL.gray, 20);
     },
     convoy: function (g, side, from, to, types, o) {
       o = o || {};
       var h = K.hdg(from, to), out = [];
+      if (!o.noRoad && g.world.ground(from.x, from.z) > 2) g.scene.add(SF.buildRibbon(g.world, [K.toward(from, to, -1500), from, to].concat(o.next || []), 9, 0x5d5a55, 0.55));
       types.forEach(function (t, i) {
         var p = { x: from.x - Math.sin(h) * i * 45, z: from.z - Math.cos(h) * i * 45 };
         out.push(K.unit(g, t, side, p, { group: o.group || 'convoy', hdg: h, speed: o.speed || 9, route: [to].concat(o.next || []), objective: o.objective, label: o.label, onArrive: o.onArrive, fight: o.fight, hpMul: o.hpMul, advance: side === 'red' && !!o.fight }));

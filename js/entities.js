@@ -379,6 +379,13 @@ var SF = window.SF || (window.SF = {});
     if (!this.alive) return;
     if (this.game.godMode && this.isPlayer) amt *= 0.1;
     this.hp -= amt;
+    // видимые попадания: искры, куски обшивки
+    var fx = this.game.fx;
+    if (amt > 6 && this.pos.distanceTo(this.game.camera.position) < 4000) {
+      tv1.set((Math.random() - 0.5) * this.radius, (Math.random() - 0.3) * this.radius * 0.3, (Math.random() - 0.5) * this.radius).add(this.pos);
+      fx.puff(tv1, null, 0.25, 2, 5, SF.COL.yellow, SF.COL.orange, { fire: 1 });
+      if (amt > 18) for (var pc = 0; pc < (amt > 50 ? 3 : 1); pc++) fx.piece(tv1, this.vel.clone().multiplyScalar(0.85), 0.6 + this.radius * 0.05, SF.COL.gray);
+    }
     if (attacker) this.lastAttacker = attacker;
     if (this.isPlayer) {
       this.damageParts(amt * 0.6);

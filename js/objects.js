@@ -222,6 +222,55 @@ var SF = window.SF || (window.SF = {});
   SF.carrierDeck = { y: 17.1, catapult: [{ x: -4, z: 70 }, { x: 14, z: 70 }], wireZ: [-130, -88], landX: -8, landHdg: -0.16 };
 
   // застройка (неразрушаемые дома) — объединённая геометрия
+  // лента по рельефу: дороги и реки. pts — ломаная [{x,z}], разрывается над водой
+  SF.buildRibbon = function (world, pts, width, color, yOff, o) {
+    o = o || {};
+    var dense = [];
+    for (var i = 0; i < pts.length - 1; i++) {
+      var a = pts[i], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(L / (o.step || 35)));
+      for (var k = 0; k < n; k++) dense.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n });
+    }
+    dense.push(pts[pts.length - 1]);
+    var pos = [], idx = [], strip = 0, prevOk = false, hw = width / 2;
+    for (var j = 0; j < dense.length; j++) {
+      var p = dense[j], q = dense[Math.min(dense.length - 1, j + 1)], r = dense[Math.max(0, j - 1)];
+      var dx = q.x - r.x, dz = q.z - r.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l * hw, nz = dx / l * hw;
+      if (o.wiggle) { var w = Math.sin(j * 0.21 + (o.seed || 0)) * o.wiggle; p = { x: p.x - dz / l * w, z: p.z + dx / l * w }; }
+      var hL = world.ground(p.x + nx, p.z + nz), hR = world.ground(p.x - nx, p.z - nz), ok = Math.min(hL, hR) > (o.allowWater ? -999 : 1.5);
+      var vi = pos.length / 3;
+      pos.push(p.x + nx, hL + yOff, p.z + nz, p.x - nx, hR + yOff, p.z - nz);
+      if (ok && prevOk) idx.push(vi - 2, vi - 1, vi, vi - 1, vi + 1, vi);
+      prevOk = ok;
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    var mat = new THREE.MeshLambertMaterial({ color: color, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide });
+    var mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true;
+    return mesh;
+  };
+  // дорожная сеть карты: базы и районы соединены дорогами (минимальное остовное дерево)
+  SF.buildRoadNet = function (world, scene) {
+    var nodes = [];
+    world.map.bases.forEach(function (b) { nodes.push({ x: b.x, z: b.z }); });
+    Object.keys(world.map.sites).forEach(function (k) { var s = world.map.sites[k]; if (world.ground(s.x, s.z) > 3) nodes.push({ x: s.x, z: s.z }); });
+    var inT = [0], col = world.map.pal === 'desert' || world.mapId === 'desert' ? 0x7c6a55 : 0x5d5a55;
+    while (inT.length < nodes.length) {
+      var best = null, bd = 1e18;
+      for (var i = 0; i < inT.length; i++) for (var j = 0; j < nodes.length; j++) {
+        if (inT.indexOf(j) >= 0) continue;
+        var d = Math.hypot(nodes[inT[i]].x - nodes[j].x, nodes[inT[i]].z - nodes[j].z); if (d < bd) { bd = d; best = [inT[i], j]; }
+      }
+      inT.push(best[1]);
+      var A = nodes[best[0]], B = nodes[best[1]], mx = (A.x + B.x) / 2 + (B.z - A.z) * 0.12, mz = (A.z + B.z) / 2 - (B.x - A.x) * 0.12;
+      scene.add(SF.buildRibbon(world, [A, { x: mx, z: mz }, B], 10, col, 0.5, { step: 60 }));
+    }
+  };
+  // река под мостом: поперёк дороги
+  SF.buildRiver = function (world, scene, c, hdg) {
+    var ax = Math.cos(hdg), az = -Math.sin(hdg), pts = [];
+    for (var i = -6; i <= 6; i++) pts.push({ x: c.x + ax * i * 450, z: c.z + az * i * 450 });
+    scene.add(SF.buildRibbon(world, pts, 70, 0x3f7393, 0.8, { wiggle: 60, seed: c.x, allowWater: true, step: 40 }));
+  };
   SF.buildTown = function (world, cx, cz, radius, count, seed, style) {
     var r = SF.rng(seed || 1);
     var pos = [], col = [];

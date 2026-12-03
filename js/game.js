@@ -165,6 +165,7 @@ SF.Game = SF.Game || {};
       this.world = new SF.World(m.map, {});
       this.world.build(this.scene, this.quality);
       this.world.setupSky(this.scene, m.time || 'day', m.weather || 'clear', this.quality);
+      SF.buildRoadNet(this.world, this.scene);
       this.renderer.shadowMap.enabled = this.quality === 'high' || (this.quality === 'medium' && !SF.isMobile);
       this.fx = new SF.Effects(this.scene, this.quality);
       this.initWeapons();
