@@ -187,7 +187,7 @@ var SF = window.SF || (window.SF = {});
     this.speed += (thrust - drag - induced + grav) * dt;
     if (this.speed < 0) this.speed = 0;
     // топливо
-    var burn = (0.25 + 0.75 * this.throttle + this.ab * 2.2) * dt * (p.fuel < 50 ? 1 + (50 - p.fuel) / 25 : 1);
+    var burn = (0.18 + 0.5 * this.throttle + this.ab * 1.6) * dt * (p.fuel < 50 ? 1 + (50 - p.fuel) / 25 : 1);
     if (!this.game.infiniteFuel) this.fuel = Math.max(0, this.fuel - burn);
     // скорость: по носу + проседание
     var sink = 0;

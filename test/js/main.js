@@ -18,7 +18,8 @@ var SF = window.SF || (window.SF = {});
       var q = SF.Save.data.settings.quality;
       var mob = SF.isMobile = /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) || ('ontouchstart' in window && innerWidth < 1100);
       // телефон: меньше пикселей — меньше нагрев, картинка почти не теряет в чёткости
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mob ? (q === 'high' ? 1.5 : q === 'medium' ? 1.1 : 0.8) : (q === 'high' ? 2 : q === 'medium' ? 1.25 : 0.85)));
+      // телефон: раньше картинка рисовалась в 1–1.5 раза при экране в 3 раза — отсюда «мыло»
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mob ? (q === 'high' ? 2.6 : q === 'medium' ? 2 : 1.4) : (q === 'high' ? 2 : q === 'medium' ? 1.5 : 1)));
       renderer.setSize(innerWidth, innerHeight);
     };
     SF.applyQuality();

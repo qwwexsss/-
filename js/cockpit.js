@@ -268,10 +268,10 @@ var SF = window.SF || (window.SF = {});
       mg.box(edgeCol, PW + 0.06, PH + 0.06, 0.08, 0, 0, -0.045, 0, 0, 0, FM);
       // канва доски
       var mob = SF.isMobile;
-      var CW = mob ? 768 : 1024, CH = Math.round(CW * PH / PW);
+      var q = SF.Save && SF.Save.data && SF.Save.data.settings ? SF.Save.data.settings.quality : 'medium', CW = q === 'low' ? 768 : mob && q !== 'high' ? 1024 : 1536, CH = Math.round(CW * PH / PW);
       var cv = document.createElement('canvas'); cv.width = CW; cv.height = CH;
       var bg = document.createElement('canvas'); bg.width = CW; bg.height = CH;
-      var tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      var tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = SF.renderer ? Math.min(8, SF.renderer.capabilities.getMaxAnisotropy()) : 4;
       var pm = new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.45, fog: false });
       var plane = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), pm);
       plane.applyMatrix4(FM); g.add(plane);
@@ -543,13 +543,13 @@ var SF = window.SF || (window.SF = {});
       var cv = document.createElement('canvas'); cv.width = 128; cv.height = 448;
       var c = cv.getContext('2d');
       c.fillStyle = hexCss(pan, 0.9); c.fillRect(0, 0, 128, 448);
-      var names = ru ? ['РАДИО', 'СВЕТ', 'ТОПЛ', 'КОНД', 'НАВ', 'РЭБ', 'ЗАП'] : ['COMM', 'LIGHTS', 'FUEL', 'ECS', 'NAV', 'ECM', 'ENG'];
+      var names = ru ? ['Р-862', 'АРК-22', 'СВЕТ', 'СКВ', 'А-737', 'ЗАПУСК', 'ПОДВЕСКА'] : ['UHF', 'IFF', 'EXT LT', 'ECS', 'AUDIO', 'ENG START', 'SNSR PWR'];
       var y = 6;
       for (var i = 0; i < 7; i++) {
         var h = 48 + (i * 13) % 22;
         c.fillStyle = hexCss(edge); c.fillRect(6, y, 116, h);
         c.strokeStyle = 'rgba(0,0,0,0.6)'; c.strokeRect(6.5, y + 0.5, 115, h - 1);
-        c.fillStyle = '#d8dcd8'; c.font = 'bold 9px monospace'; c.textAlign = 'left'; c.fillText(names[i], 10, y + 11);
+        c.fillStyle = 'rgba(225,228,225,0.75)'; c.font = '8px sans-serif'; c.textAlign = 'left'; c.fillText(names[i], 10, y + 11);
         for (var j = 0; j < 4; j++) {
           var cx = 20 + j * 28, cy = y + h * 0.62;
           if ((i + j) % 3 === 0) { c.fillStyle = '#111'; c.beginPath(); c.arc(cx, cy, 8, 0, 7); c.fill(); c.strokeStyle = '#ccc'; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + 6, cy - 4); c.stroke(); }
@@ -584,8 +584,8 @@ var SF = window.SF || (window.SF = {});
         }
       });
       // таблички
-      c.fillStyle = ru ? 'rgba(240,240,230,0.75)' : 'rgba(230,230,230,0.7)'; c.font = 'bold ' + Math.round(H * 0.03) + 'px monospace'; c.textAlign = 'left'; c.textBaseline = 'bottom';
-      c.fillText(ru ? 'ПРИ ПОЖАРЕ — СТОП-КРАН' : 'CAUTION — EJECTION SEAT', W * 0.27, H - 8);
+      // потёртости краски у краёв и под руками
+      for (var q = 0; q < 160; q++) { var wx = Math.random() * W, wy = Math.random() < 0.6 ? H - Math.random() * H * 0.2 : Math.random() * H; c.fillStyle = 'rgba(' + (Math.random() < 0.5 ? '255,255,255,0.05' : '0,0,0,0.12') + ')'; c.fillRect(wx, wy, 2 + Math.random() * 10, 1 + Math.random() * 2); }
     },
 
     update: function (game, dt, on) {
@@ -643,29 +643,33 @@ var SF = window.SF || (window.SF = {});
       var r = new THREE.Vector3().crossVectors(p.fwd, p.up);
       var vs = p.vel ? p.vel.y * 2 : 0;
       var aoa = 0; if (p.vel && p.speed > 1) aoa = Math.asin(Math.max(-1, Math.min(1, -p.vel.dot(p.up) / p.speed))) / D2R;
+      var lockedBy = g.entities.some(function (e) { return e.alive && e.side === 'red' && e.target === p && e.kind === 'air'; });
       return {
         roll: Math.asin(Math.max(-1, Math.min(1, r.y))), pitch: Math.asin(Math.max(-1, Math.min(1, p.fwd.y))),
         kmh: SF.kmh(p.speed), alt: p.pos.y, vs: vs, aoa: aoa, g: p.g || 1,
         hdg: ((-p.heading() / D2R) % 360 + 360) % 360, thr: p.throttle, ab: p.ab, fuel: p.fuel / p.fuelMax,
-        inc: inc, lockedBy: g.entities.some(function (e) { return e.alive && e.side === 'red' && e.target === p && e.kind === 'air'; }),
+        inc: inc, lockedBy: lockedBy,
         ru: this.ru, t: g.time,
-        lamps: [
-          !!(inc || p.parts.engine < 50 || p.parts.fuel < 60 || p.parts.controls < 50), p.parts.engine < 30, p.parts.engine < 60, p.parts.controls < 60,
-          p.parts.fuel < 60 || p.fuel / p.fuelMax < 0.15, p.gearDown, !!inc, false
-        ]
+        lamps: {
+          ctl: p.parts.controls < 60, fire: p.parts.engine < 30, eng: p.parts.engine < 60, hyd: p.parts.controls < 45, hyd2: p.parts.controls < 25,
+          fuel: p.fuel / p.fuelMax < 0.15, leak: p.parts.fuel < 60, gen: p.parts.engine < 40, aoa: Math.abs(aoa) > 22, lock: lockedBy, msl: !!inc,
+          gear: p.gearDown, low: p.pos.y - (g.world ? g.world.ground(p.pos.x, p.pos.z) : 0) < 60 && !p.gearDown && p.speed > 40
+        }
       };
     },
     lamps: function (c, w, h, st) {
-      var names = st.ru ? lampsR() : lampsW(), cols = 2, rows = Math.ceil(names.length / cols), cw = w / cols, ch = h / rows;
-      st.lamps[7] = st.lockedBy;
-      c.fillStyle = '#0c0d0e'; c.fillRect(0, 0, w, h);
-      c.font = 'bold ' + Math.max(8, Math.round(ch * 0.42)) + 'px monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      for (var i = 0; i < names.length; i++) {
-        var x = (i % cols) * cw, y = Math.floor(i / cols) * ch, on = st.lamps[i];
-        if (on && i === 6 && (st.t * 4 % 1) > 0.5) on = false;
-        var col = i <= 1 || i === 6 ? '#ff4030' : i === 5 ? '#40ff60' : '#ffb020';
-        c.fillStyle = on ? col : '#1d1e20'; c.fillRect(x + 2, y + 2, cw - 4, ch - 4);
-        c.fillStyle = on ? '#200' : '#55585b'; c.fillText(names[i], x + cw / 2, y + ch / 2 + 1);
+      // табло (caution panel): мелкие янтарные надписи, погашенные — почти не видны
+      var L = st.lamps, ru = st.ru;
+      var set = ru ? [['ОТКАЗ ЭДСУ', L.ctl], ['ПОЖАР', L.fire], ['ОТКАЗ ДВИГ', L.eng], ['ГИДРО 1', L.hyd], ['ОСТАТОК', L.fuel], ['ТОПЛ ТЕЧЬ', L.leak], ['ГЕНЕР', L.gen], ['ПРЕДЕЛ α', L.aoa], ['ОБЛУЧ', L.lock], ['РАКЕТА', L.msl], ['ШАССИ', L.gear], ['ОПАС ВЫС', L.low], ['РЭБ', false], ['ГИДРО 2', L.hyd2], ['ПВД ОБОГР', false], ['КИСЛОРОД', false]]
+        : [['FLCS FAULT', L.ctl], ['ENG FIRE', L.fire], ['ENGINE', L.eng], ['HYD/OIL', L.hyd], ['FUEL LOW', L.fuel], ['FUEL LEAK', L.leak], ['ELEC SYS', L.gen], ['AOA LIMIT', L.aoa], ['TWS LOCK', L.lock], ['MISSILE', L.msl], ['GEAR', L.gear], ['ALT LOW', L.low], ['ECM', false], ['HYD B', L.hyd2], ['PROBE HT', false], ['OXY LOW', false]];
+      var cols = 4, rows = Math.ceil(set.length / cols), cw = w / cols, ch = h / rows;
+      c.fillStyle = '#08090a'; c.fillRect(0, 0, w, h);
+      c.font = 'bold ' + Math.max(7, Math.round(Math.min(ch * 0.34, cw * 0.13))) + 'px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      for (var i = 0; i < set.length; i++) {
+        var x = (i % cols) * cw, y = Math.floor(i / cols) * ch, on = !!set[i][1], red = i === 1 || i === 9;
+        if (on && red && (st.t * 3 % 1) > 0.55) on = false;
+        c.fillStyle = on ? (red ? '#7a1208' : i === 10 ? '#0c4a18' : '#6a4a08') : '#121314'; c.fillRect(x + 1.5, y + 1.5, cw - 3, ch - 3);
+        c.fillStyle = on ? (red ? '#ff6a50' : i === 10 ? '#7dff98' : '#ffc040') : '#26282a'; c.fillText(set[i][0], x + cw / 2, y + ch / 2 + 1);
       }
     },
     // ---------- стрелочные приборы ----------
@@ -786,8 +790,18 @@ var SF = window.SF || (window.SF = {});
     },
     // ---------- дисплеи ----------
     display: function (c, W, H, f, st, p, g) {
-      var ru = st.ru, green = '#58e08a', fs = Math.max(9, Math.round(Math.min(W, H) * 0.075));
+      var ru = st.ru, green = '#58e08a', fs = Math.max(9, Math.round(Math.min(W, H) * 0.075)), sm = Math.max(8, Math.round(Math.min(W, H) * 0.052));
       c.fillStyle = '#060a08'; c.fillRect(0, 0, W, H);
+      // подписи кнопок по краям экрана (OSB) — как на реальных МФИ
+      var osb = function (top, bot, left, right) {
+        c.font = sm + 'px monospace'; c.fillStyle = 'rgba(160,240,180,0.85)'; c.textBaseline = 'middle';
+        var put = function (arr, fn) { arr.forEach(function (t, i) { if (t) fn(t, i, arr.length); }); };
+        c.textAlign = 'center';
+        put(top, function (t, i, n) { c.fillText(t, W * (0.14 + 0.72 * i / (n - 1)), sm * 0.9); });
+        put(bot, function (t, i, n) { c.fillText(t, W * (0.14 + 0.72 * i / (n - 1)), H - sm * 0.9); });
+        c.textAlign = 'left'; put(left, function (t, i, n) { c.fillText(t, 3, H * (0.25 + 0.5 * i / Math.max(1, n - 1))); });
+        c.textAlign = 'right'; put(right, function (t, i, n) { c.fillText(t, W - 3, H * (0.25 + 0.5 * i / Math.max(1, n - 1))); });
+      };
       var title = function (t) { c.fillStyle = green; c.font = 'bold ' + fs + 'px monospace'; c.textAlign = 'center'; c.textBaseline = 'top'; c.fillText(t, W / 2, 3); };
       var self = this;
       if (f === 'adi') {
@@ -806,13 +820,34 @@ var SF = window.SF || (window.SF = {});
         return;
       }
       if (f === 'radar' || f === 'tv') {
-        var col = f === 'tv' ? '#9cff9c' : green;
-        title(f === 'tv' ? 'ИТ' : ru ? 'РЛС' : 'FCR');
-        var range = Math.min(80000, Math.max(20000, p.radar || 20000)), x0 = W * 0.08, y0 = fs * 1.6, w = W * 0.84, h = H - y0 - fs * 0.6;
-        c.strokeStyle = 'rgba(88,224,138,0.35)'; c.lineWidth = 1; c.strokeRect(x0, y0, w, h);
-        for (var k = 1; k < 4; k++) { c.beginPath(); c.moveTo(x0, y0 + h * k / 4); c.lineTo(x0 + w, y0 + h * k / 4); c.stroke(); c.beginPath(); c.moveTo(x0 + w * k / 4, y0); c.lineTo(x0 + w * k / 4, y0 + h); c.stroke(); }
-        // сканирующий луч
-        var sw = (Math.sin(st.t * 2.2) + 1) / 2; c.strokeStyle = 'rgba(88,224,138,0.6)'; c.beginPath(); c.moveTo(x0 + w * sw, y0); c.lineTo(x0 + w * sw, y0 + h); c.stroke();
+        // B-развёртка как на настоящем МФИ: шкала азимута, метки дальности, курсор, без «сетки из мультика»
+        var col = f === 'tv' ? '#a6f0a6' : green, dim = 'rgba(88,224,138,0.55)';
+        var rmax = Math.min(80000, Math.max(20000, p.radar || 20000)), range = [20000, 40000, 80000].filter(function (r) { return r >= rmax * 0.9; })[0] || 80000;
+        if (f === 'tv') {
+          // телевизионный канал (Су-25): серое зерно, перекрестие, дальность
+          c.fillStyle = '#0e140e'; c.fillRect(0, 0, W, H);
+          for (var nn = 0; nn < 220; nn++) { c.fillStyle = 'rgba(160,220,160,' + (Math.random() * 0.12) + ')'; c.fillRect(Math.random() * W, Math.random() * H, 2, 1); }
+          c.strokeStyle = col; c.lineWidth = 1.2; c.beginPath();
+          c.moveTo(W / 2, H * 0.2); c.lineTo(W / 2, H * 0.44); c.moveTo(W / 2, H * 0.56); c.lineTo(W / 2, H * 0.8);
+          c.moveTo(W * 0.2, H / 2); c.lineTo(W * 0.44, H / 2); c.moveTo(W * 0.56, H / 2); c.lineTo(W * 0.8, H / 2); c.stroke();
+          c.strokeRect(W / 2 - W * 0.06, H / 2 - H * 0.06, W * 0.12, H * 0.12);
+          osb(['ТВ', 'ШП', 'УП', '', ''], ['', 'СБР', '', 'ИЗМ', ''], ['×1', '', '×4'], ['ЗАХ', '', 'АВТ']);
+          c.fillStyle = col; c.font = sm + 'px monospace'; c.textAlign = 'left'; c.textBaseline = 'bottom';
+          c.fillText('Д ' + (g.lockTarget ? (g.lockTarget.pos.distanceTo(p.pos) / 1000).toFixed(1) : '---'), W * 0.14, H - sm * 1.7);
+          return;
+        }
+        var x0 = W * 0.13, y0 = sm * 2.2, w = W * 0.74, h = H - y0 - sm * 2.4;
+        c.strokeStyle = dim; c.lineWidth = 1;
+        // метки дальности (1/4, 1/2, 3/4) слева, рамка зоны
+        c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0, y0 + h); c.moveTo(x0 + w, y0); c.lineTo(x0 + w, y0 + h); c.stroke();
+        for (var k = 1; k < 4; k++) { var ry = y0 + h * k / 4; c.beginPath(); c.moveTo(x0, ry); c.lineTo(x0 + (k === 2 ? 10 : 6), ry); c.moveTo(x0 + w, ry); c.lineTo(x0 + w - (k === 2 ? 10 : 6), ry); c.stroke(); }
+        // азимут: ±60°, отметки через 10°/30° внизу
+        for (var az0 = -60; az0 <= 60; az0 += 10) { var ax = x0 + w * (0.5 + az0 / 120), L = az0 % 30 ? 4 : 8; c.beginPath(); c.moveTo(ax, y0 + h); c.lineTo(ax, y0 + h - L); c.stroke(); }
+        // линия горизонта (крен)
+        c.save(); c.translate(x0 + w / 2, y0 + h / 2); c.rotate(-st.roll); c.strokeStyle = dim; c.beginPath(); c.moveTo(-w * 0.3, 0); c.lineTo(-w * 0.08, 0); c.moveTo(w * 0.08, 0); c.lineTo(w * 0.3, 0); c.stroke(); c.restore();
+        // положение антенны (каретка внизу) и курсор
+        var sw = Math.sin(st.t * 1.6); c.fillStyle = col; c.fillRect(x0 + w * (0.5 + sw * 0.5) - 2, y0 + h + 2, 4, 6);
+        c.fillRect(x0 - 8, y0 + h * (0.5 - 0.3 * Math.sin(st.pitch)) - 2, 6, 4);
         var h0 = p.heading();
         g.entities.forEach(function (e) {
           if (!e.alive || e === p || e.kind !== 'air' || e.hidden || (g.linked && !g.linked(e))) return;
@@ -820,62 +855,110 @@ var SF = window.SF || (window.SF = {});
           var az = Math.atan2(dx, dz) - h0; az = Math.atan2(Math.sin(az), Math.cos(az));
           if (d > range || Math.abs(az) > 1.05) return;
           var x = x0 + w * (0.5 - az / 2.1), y = y0 + h * (1 - d / range);
-          c.fillStyle = e.side === 'blue' ? '#5ab4ff' : e.side === 'red' ? (f === 'tv' ? col : '#ff5050') : '#e0e0e0';
-          c.fillRect(x - 4, y - 3, 8, 6);
-          if (e === g.lockTarget) { c.strokeStyle = '#ffd04a'; c.lineWidth = 2; c.strokeRect(x - 8, y - 7, 16, 14); }
+          c.fillStyle = e.side === 'blue' ? '#58e08a' : '#e6f5e6';
+          if (e === g.lockTarget) {
+            // сопровождение: заполненный треугольник с вектором и высотой
+            var eh = e.heading ? e.heading() - h0 : 0; c.fillStyle = '#ffffff';
+            c.beginPath(); c.arc(x, y, 4.5, 0, 7); c.fill();
+            c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y); c.lineTo(x - Math.sin(eh) * 12, y - Math.cos(eh) * 12); c.stroke();
+            c.font = sm + 'px monospace'; c.textAlign = 'center'; c.textBaseline = 'top'; c.fillText(Math.round(e.pos.y / 100), x, y + 6);
+          } else if (e.side === 'blue') { c.beginPath(); c.arc(x, y, 3.5, Math.PI, 0); c.lineTo(x + 3.5, y + 2); c.lineTo(x - 3.5, y + 2); c.fill(); }
+          else c.fillRect(x - 3, y - 2, 6, 4);
         });
-        c.fillStyle = col; c.font = Math.round(fs * 0.85) + 'px monospace'; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText(Math.round(range / 1000), 3, y0);
+        c.strokeStyle = col; c.lineWidth = 1.2; c.beginPath(); var cxr = x0 + w / 2, cyr = y0 + h * 0.62; c.moveTo(cxr - 5, cyr - 6); c.lineTo(cxr - 5, cyr + 6); c.moveTo(cxr + 5, cyr - 6); c.lineTo(cxr + 5, cyr + 6); c.stroke();
+        var lk = g.lockTarget;
+        if (ru) osb(['ОБЗ', 'ДПО', 'СНП', 'ВЗ', ''], ['', 'ВК', 'РЛС', 'ОРУЖ', ''], ['▲', String(range / 1000), '▼', 'А±60', '4Б'], ['', '', 'СБР', '', '']);
+        else osb(['CRM', 'RWS', 'NORM', 'OVRD', 'CNTL'], ['SWAP', 'FCR', '', 'SMS', 'DCLT'], ['▲', String(Math.round(range / 1852)), '▼', 'A6', '4B'], ['', '', 'TGT', '', '']);
+        if (lk) { c.fillStyle = col; c.font = sm + 'px monospace'; c.textAlign = 'right'; c.textBaseline = 'top'; var dl = lk.pos.distanceTo(p.pos), vc = p.vel && lk.vel ? -lk.vel.clone().sub(p.vel).dot(lk.pos.clone().sub(p.pos).normalize()) * 2 : 0; c.fillText((ru ? 'Д ' + (dl / 1000).toFixed(1) : (dl / 1852).toFixed(1) + 'NM') + '  ' + (ru ? 'Vсб ' + Math.round(vc * 3.6) : Math.round(vc * 1.944) + 'VC'), x0 + w, y0 + 2); }
         return;
       }
       if (f === 'map') {
-        // подвижная карта: курс вверх, зоны целей, известные цели
-        c.fillStyle = '#16251a'; c.fillRect(0, 0, W, H);
-        var R = 40000, cx = W / 2, cy = H * 0.72, sc = H * 0.66 / R, hh = p.heading();
+        // навигационная страница: курс вверх, кольца дальности, роза, буллзай, зоны целей
+        c.fillStyle = '#05080a'; c.fillRect(0, 0, W, H);
+        var R = 40000, cx = W / 2, cy = H * 0.66, sc = H * 0.5 / R, hh = p.heading();
         var proj = function (x, z) { var dx = x - p.pos.x, dz = z - p.pos.z, ca = Math.cos(hh), sa = Math.sin(hh); var fx = dx * sa + dz * ca, lx = dx * ca - dz * sa; return [cx - lx * sc, cy - fx * sc]; };
-        c.strokeStyle = 'rgba(120,200,140,0.18)'; c.lineWidth = 1;
-        for (var gx = -50000; gx <= 50000; gx += 10000) { var a1 = proj(p.pos.x + gx, p.pos.z - 50000), b1 = proj(p.pos.x + gx, p.pos.z + 50000); c.beginPath(); c.moveTo(a1[0], a1[1]); c.lineTo(b1[0], b1[1]); c.stroke(); var a2 = proj(p.pos.x - 50000, p.pos.z + gx), b2 = proj(p.pos.x + 50000, p.pos.z + gx); c.beginPath(); c.moveTo(a2[0], a2[1]); c.lineTo(b2[0], b2[1]); c.stroke(); }
+        c.strokeStyle = 'rgba(200,220,255,0.35)'; c.lineWidth = 1;
+        [0.5, 1].forEach(function (k) { c.beginPath(); c.arc(cx, cy, R * k * sc, 0, 7); c.stroke(); });
+        // роза курсов на внешнем кольце
+        c.save(); c.translate(cx, cy); c.rotate(-st.hdg * D2R); c.fillStyle = 'rgba(200,220,255,0.8)'; c.font = sm + 'px monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        for (var hd = 0; hd < 360; hd += 30) { var q = hd * D2R; c.beginPath(); c.moveTo(Math.sin(q) * R * sc, -Math.cos(q) * R * sc); c.lineTo(Math.sin(q) * (R * sc - 6), -Math.cos(q) * (R * sc - 6)); c.stroke(); c.save(); c.rotate(q); c.fillText(hd ? (hd / 10) : (ru ? 'С' : 'N'), 0, -R * sc + 12); c.restore(); }
+        c.restore();
+        // буллзай — центр карты
+        var bq = proj(0, 0); c.strokeStyle = 'rgba(200,220,255,0.6)'; [4, 8].forEach(function (r) { c.beginPath(); c.arc(bq[0], bq[1], r, 0, 7); c.stroke(); });
         var oa = SF.HUD && SF.HUD.objAreas ? SF.HUD.objAreas(g) : [];
-        oa.forEach(function (o) { var q = proj(o.x, o.z); c.strokeStyle = o.col; c.lineWidth = 2; c.beginPath(); c.arc(q[0], q[1], Math.max(5, 3000 * sc), 0, 7); c.stroke(); });
+        oa.forEach(function (o) { var q2 = proj(o.x, o.z); c.strokeStyle = o.primary ? '#ffd04a' : 'rgba(255,208,74,0.5)'; c.lineWidth = 1.5; c.setLineDash([4, 3]); c.beginPath(); c.arc(q2[0], q2[1], Math.max(5, 3000 * sc), 0, 7); c.stroke(); c.setLineDash([]); });
+        // зоны ПВО (известные) — красные круги
         g.entities.forEach(function (e) {
           if (!e.alive || e === p || (g.linked && !g.linked(e))) return;
-          var q = proj(e.pos.x, e.pos.z); if (q[0] < 0 || q[0] > W || q[1] < 0 || q[1] > H) return;
+          var q3 = proj(e.pos.x, e.pos.z); if (q3[0] < 0 || q3[0] > W || q3[1] < 0 || q3[1] > H) return;
+          if (e.side === 'red' && e.kind !== 'air' && /sam|launcher/.test(e.type || '')) { c.strokeStyle = 'rgba(255,80,80,0.6)'; c.lineWidth = 1; c.beginPath(); c.arc(q3[0], q3[1], 12000 * sc, 0, 7); c.stroke(); }
           c.fillStyle = e.side === 'blue' ? '#5ab4ff' : e.side === 'red' ? '#ff5050' : '#ddd';
-          if (e.kind === 'air') { c.beginPath(); c.moveTo(q[0], q[1] - 4); c.lineTo(q[0] + 4, q[1] + 3); c.lineTo(q[0] - 4, q[1] + 3); c.fill(); } else c.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5);
+          if (e.kind === 'air') { c.beginPath(); c.moveTo(q3[0], q3[1] - 4); c.lineTo(q3[0] + 4, q3[1] + 3); c.lineTo(q3[0] - 4, q3[1] + 3); c.fill(); } else c.fillRect(q3[0] - 2, q3[1] - 2, 4, 4);
         });
         c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx, cy - 8); c.lineTo(cx, cy + 6); c.moveTo(cx - 7, cy - 1); c.lineTo(cx + 7, cy - 1); c.moveTo(cx - 3, cy + 5); c.lineTo(cx + 3, cy + 5); c.stroke();
-        title(ru ? 'КАРТА' : 'TSD');
-        c.fillStyle = green; c.textAlign = 'right'; c.fillText(('00' + Math.round(st.hdg)).slice(-3), W - 4, 3);
+        var tg = oa.filter(function (o) { return o.primary; })[0] || oa[0];
+        if (ru) osb(['НАВ', 'ЦЕНТР', 'МРШ', '', ''], ['', 'ПНП', 'КАРТА', 'ДЛ', ''], ['▲', '40', '▼'], ['', '', '']);
+        else osb(['HSD', 'DEP', 'CPL', 'MSG', ''], ['SWAP', 'HSD', '', 'FCR', 'DCLT'], ['▲', '20', '▼'], ['', '', '']);
+        c.fillStyle = 'rgba(200,220,255,0.9)'; c.font = sm + 'px monospace'; c.textAlign = 'right'; c.textBaseline = 'top';
+        if (tg) { var dT = Math.hypot(tg.x - p.pos.x, tg.z - p.pos.z), bT = ((Math.atan2(tg.x - p.pos.x, tg.z - p.pos.z) / -D2R) % 360 + 360) % 360; c.fillText(('00' + Math.round(bT)).slice(-3) + '° ' + (ru ? (dT / 1000).toFixed(0) + 'КМ' : (dT / 1852).toFixed(0) + 'NM'), W - sm * 2.2, sm * 2.2); }
         return;
       }
       if (f === 'stores') {
-        title(ru ? 'ВООРУЖ' : 'SMS');
-        // силуэт самолёта и подвески
-        var cx2 = W / 2, cy2 = H * 0.42, s = Math.min(W, H) * 0.28;
-        c.strokeStyle = green; c.lineWidth = 2; c.beginPath(); c.moveTo(cx2, cy2 - s); c.lineTo(cx2 + s * 0.12, cy2 - s * 0.3); c.lineTo(cx2 + s * 1.05, cy2 + s * 0.2); c.lineTo(cx2 + s * 1.05, cy2 + s * 0.35); c.lineTo(cx2 + s * 0.14, cy2 + s * 0.3); c.lineTo(cx2 + s * 0.35, cy2 + s * 0.8); c.lineTo(cx2, cy2 + s * 0.7); c.lineTo(cx2 - s * 0.35, cy2 + s * 0.8); c.lineTo(cx2 - s * 0.14, cy2 + s * 0.3); c.lineTo(cx2 - s * 1.05, cy2 + s * 0.35); c.lineTo(cx2 - s * 1.05, cy2 + s * 0.2); c.lineTo(cx2 - s * 0.12, cy2 - s * 0.3); c.closePath(); c.stroke();
-        var n = p.slots.length;
-        p.slots.forEach(function (id, i) {
-          var dd = SF.WEAPONS[id]; if (!dd) return;
-          var side = i % 2 ? 1 : -1, k2 = Math.floor(i / 2) + 1, x = cx2 + side * s * (0.25 + k2 * 0.25);
-          c.fillStyle = i === p.sel ? '#ffd04a' : p.ammo[id] > 0 ? green : '#3a5a44'; c.fillRect(x - 3, cy2 + s * 0.05, 6, s * 0.35);
-        });
-        c.font = Math.round(fs * 0.85) + 'px monospace'; c.textAlign = 'left'; c.textBaseline = 'top';
-        var y2 = H * 0.66;
-        c.fillStyle = '#cfe'; c.fillText((ru ? 'ПУШКА ' : 'GUN ') + (p.gunAmmo || 0), 4, y2); y2 += fs;
-        var sel = SF.WEAPONS[p.slots[p.sel]]; if (sel) { c.fillStyle = '#ffd04a'; c.fillText('▶' + sel.name.slice(0, 12) + ' ' + p.ammo[p.slots[p.sel]], 4, y2); y2 += fs; }
-        c.fillStyle = green; c.fillText((ru ? 'ЛОВ ' : 'FLR ') + (p.flares || 0) + (ru ? ' ДИП ' : ' CHF ') + (p.chaff || 0), 4, y2);
+        // страница СУО: номера точек подвески, названия, готовность
+        var nSt = Math.max(5, Math.min(11, p.slots.length * 2 + 1));
+        var names = [], i2;
+        p.slots.forEach(function (id) { var dd = SF.WEAPONS[id]; if (dd) names.push({ id: id, n: (dd.short || dd.name || id).toUpperCase().slice(0, 9), c: p.ammo[id] }); });
+        var cw = (W * 0.84) / nSt, x00 = W * 0.08, yy = H * 0.34;
+        c.font = sm + 'px monospace'; c.textAlign = 'center'; c.textBaseline = 'top';
+        // станции слева направо, симметрично
+        var sel = p.slots[p.sel];
+        for (i2 = 0; i2 < nSt; i2++) {
+          var mid = (nSt - 1) / 2, off = i2 - mid, wi = Math.round(Math.abs(off)) - 1, it2 = off === 0 ? null : names[Math.max(0, wi) % Math.max(1, names.length)];
+          var x = x00 + cw * (i2 + 0.5);
+          c.fillStyle = 'rgba(88,224,138,0.75)'; c.fillText(String(i2 + 1), x, yy);
+          if (off === 0) { c.fillText(ru ? 'ПТБ' : 'TK', x, yy + sm * 1.3); continue; }
+          if (!it2) continue;
+          var on = it2.c > 0, isSel = it2.id === sel;
+          c.fillStyle = isSel ? '#fff' : on ? green : 'rgba(88,224,138,0.35)';
+          c.save(); c.translate(x, yy + sm * 1.3); c.rotate(-Math.PI / 2); c.textAlign = 'right'; c.textBaseline = 'middle'; c.fillText(it2.n, 0, 0); c.restore();
+          if (isSel) { c.strokeStyle = '#fff'; c.lineWidth = 1; c.strokeRect(x - cw * 0.45, yy - 2, cw * 0.9, sm * 1.2); }
+        }
+        var sw2 = SF.WEAPONS[sel];
+        c.fillStyle = green; c.textAlign = 'left'; c.textBaseline = 'top';
+        c.fillText((ru ? 'ПУШ ' : 'GUN ') + (p.gunAmmo || 0) + (ru ? ' СН' : ' RDS'), W * 0.1, H * 0.78);
+        if (sw2) c.fillText((sw2.short || sw2.name).toUpperCase().slice(0, 10) + ' ' + p.ammo[sel] + (ru ? ' ГОТ' : ' RDY'), W * 0.1, H * 0.78 + sm * 1.2);
+        if (ru) osb(['ВВ', 'ВП', 'ПУШ', 'ЗАЛП', ''], ['', 'СУО', 'РЛС', 'НАВ', ''], ['', '', ''], ['', '', '']);
+        else osb(['AAM', 'A-G', 'INV', 'SLAV', ''], ['SWAP', 'SMS', '', 'FCR', 'DCLT'], ['', '', ''], ['', '', '']);
         return;
       }
       if (f === 'engine') {
-        title(ru ? 'ДВИГ' : 'ENG');
-        var bars = [['RPM', 0.6 + st.thr * 0.4], ['EGT', 0.4 + st.thr * 0.45 + (st.ab ? 0.08 : 0)], ['FF', st.thr * 0.8 + (st.ab ? 0.2 : 0)], ['NOZ', st.ab ? 0.9 : 0.2]];
-        bars.forEach(function (b, i) { var bw = W / 6, x = W * 0.1 + i * W * 0.21, y0 = fs * 1.8, h = H - y0 - fs * 1.6; c.strokeStyle = green; c.strokeRect(x, y0, bw, h); c.fillStyle = b[1] > 0.95 ? '#ffb030' : green; c.fillRect(x, y0 + h * (1 - b[1]), bw, h * b[1]); c.fillStyle = '#cfe'; c.font = Math.round(fs * 0.8) + 'px monospace'; c.textAlign = 'center'; c.fillText(b[0], x + bw / 2, H - fs * 1.4); });
+        // страница двигателя: дуговые указатели с цифрами (как на МФД)
+        var rpm = 62 + st.thr * 38 + (st.ab ? 2 : 0), egt = 420 + st.thr * 380 + (st.ab ? 60 : 0), ff = (st.thr * 5200 + 900 + (st.ab ? 14000 : 0)), noz = st.ab ? 85 : st.thr > 0.9 ? 12 : 30 + (1 - st.thr) * 40;
+        var arc = function (cx3, cy3, r3, v, txt, lbl3, warn) {
+          c.strokeStyle = 'rgba(88,224,138,0.35)'; c.lineWidth = 2; c.beginPath(); c.arc(cx3, cy3, r3, Math.PI * 0.75, Math.PI * 2.25); c.stroke();
+          c.strokeStyle = warn ? '#ffb030' : green; c.lineWidth = 3; c.beginPath(); c.arc(cx3, cy3, r3, Math.PI * 0.75, Math.PI * 0.75 + Math.PI * 1.5 * Math.min(1, v)); c.stroke();
+          c.fillStyle = '#e6f5e6'; c.font = 'bold ' + sm + 'px monospace'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, cx3, cy3);
+          c.fillStyle = 'rgba(88,224,138,0.8)'; c.font = Math.round(sm * 0.9) + 'px monospace'; c.fillText(lbl3, cx3, cy3 + r3 * 0.9);
+        };
+        var r4 = Math.min(W * 0.18, H * 0.16);
+        arc(W * 0.3, H * 0.3, r4, rpm / 110, Math.round(rpm), ru ? 'ОБ %' : 'RPM', rpm > 102);
+        arc(W * 0.7, H * 0.3, r4, egt / 1000, Math.round(egt), ru ? 'T° ЗАТ' : 'FTIT', egt > 900);
+        arc(W * 0.3, H * 0.66, r4, ff / 20000, Math.round(ff / 100) * 100, ru ? 'РАСХ КГ/Ч' : 'FF PPH', false);
+        arc(W * 0.7, H * 0.66, r4, noz / 100, Math.round(noz), ru ? 'СОПЛО %' : 'NOZ POS', false);
+        c.fillStyle = 'rgba(88,224,138,0.8)'; c.font = sm + 'px monospace'; c.textAlign = 'left'; c.textBaseline = 'bottom';
+        c.fillText((ru ? 'МАСЛО ' : 'OIL ') + Math.round(38 + st.thr * 12) + (ru ? '  ГИДР 210' : '  HYD 3000'), W * 0.1, H - sm * 1.8);
+        if (ru) osb(['ДВИГ', 'ТОПЛ', 'ГИДР', 'ЭЛ', ''], ['', '', '', '', ''], ['', '', ''], ['', '', '']);
+        else osb(['ENG', 'FUEL', 'HYD', 'ELEC', 'ECS'], ['', '', '', '', ''], ['', '', ''], ['', '', '']);
         return;
       }
       if (f === 'fuel') {
-        title(ru ? 'ТОПЛ' : 'FUEL');
-        c.fillStyle = '#223'; c.fillRect(W * 0.35, fs * 2, W * 0.3, H - fs * 3);
-        c.fillStyle = st.fuel < 0.2 ? '#ff5050' : green; c.fillRect(W * 0.35, fs * 2 + (H - fs * 3) * (1 - st.fuel), W * 0.3, (H - fs * 3) * st.fuel);
-        c.fillStyle = '#fff'; c.font = 'bold ' + fs + 'px monospace'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(Math.round(st.fuel * 100) + '%', W / 2, H / 2);
+        var kg = Math.round(st.fuel * (p.spec && p.spec.fuel ? p.spec.fuel * 8 : 3200));
+        c.fillStyle = green; c.font = 'bold ' + fs + 'px monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText((ru ? 'ОСТ ' : 'TOT ') + kg, W / 2, H * 0.3);
+        c.font = sm + 'px monospace'; c.fillStyle = 'rgba(88,224,138,0.8)';
+        c.fillText((ru ? 'ВНУТР ' : 'INT ') + kg + (ru ? ' КГ' : ' LB'), W / 2, H * 0.48);
+        c.fillText((ru ? 'ОСТАТОК АВАР ' : 'BINGO ') + Math.round(kg * 0 + (p.spec && p.spec.fuel ? p.spec.fuel * 1.6 : 700)), W / 2, H * 0.62);
+        c.fillStyle = st.fuel < 0.2 ? '#ffb030' : 'rgba(88,224,138,0.8)'; c.fillText((ru ? 'ВРЕМЯ ' : 'TIME ') + Math.floor(p.fuel / Math.max(0.2, 0.18 + 0.5 * st.thr + (st.ab ? 1.6 : 0)) / 60) + ':' + ('0' + Math.floor(p.fuel / Math.max(0.2, 0.18 + 0.5 * st.thr + (st.ab ? 1.6 : 0)) % 60)).slice(-2), W / 2, H * 0.76);
         return;
       }
       if (f === 'lampsx') { this.lamps(c, W, H, st); return; }
