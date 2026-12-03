@@ -467,20 +467,59 @@ var SF = window.SF || (window.SF = {});
       t.style.display = 'block';
       if (t.dataset.built) return;
       t.dataset.built = 1;
-      var btns = [['fire', 'ПУСК'], ['gun', 'ПУШКА'], ['lock', 'ЗАХВ'], ['ab', 'ФОРС'], ['flare', 'ЛОВ'], ['bay', 'ОТСЕК'], ['next', 'ОРУЖ'], ['cam', 'КАМ'], ['gear', 'ШАС'], ['thrUp', 'ГАЗ+'], ['thrDown', 'ГАЗ−'], ['map', 'КАРТА']];
-      t.innerHTML = '<div class="stick" id="tstick"><i></i></div><div class="tbtns">' + btns.map(function (b) { return '<button data-t="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div><button class="tpause" data-t="pause">II</button>';
+      t.innerHTML =
+        '<div class="tthr" id="tthr"><div class="tthr-ab">ФОРС</div><i id="tthrfill"></i><b id="tthrknob"></b><span id="tthrval">0%</span></div>' +
+        '<div class="stick" id="tstick"><i></i></div>' +
+        '<div class="ttop">' + [['cam', '◉', 'Камера'], ['map', '▦', 'Карта'], ['gear', '⊥', 'Шасси'], ['flaps', '≋', 'Закр.'], ['bay', '▭', 'Отсек'], ['salvo', '⋮', 'Серия'], ['pause', 'II', 'Пауза']].map(function (b) { return '<button class="tsm" data-t="' + b[0] + '"><span>' + b[1] + '</span><small>' + b[2] + '</small></button>'; }).join('') + '</div>' +
+        '<div class="tact">' +
+        '<button class="tb tfire" data-t="fire"><span>ПУСК</span></button>' +
+        '<button class="tb tgun" data-t="gun"><span>ПУШКА</span></button>' +
+        '<button class="tb tlock" data-t="lock"><span>ЗАХВАТ</span></button>' +
+        '<button class="tb tnext" data-t="next"><span>ОРУЖИЕ</span></button>' +
+        '<button class="tb tflare" data-t="flare"><span>ЛОВУШКИ</span></button>' +
+        '</div>';
       var G = SF.Game, stick = el('tstick'), knob = stick.firstChild, sid = null, c0 = null;
       stick.addEventListener('touchstart', function (e) { var tt = e.changedTouches[0]; sid = tt.identifier; var r = stick.getBoundingClientRect(); c0 = { x: r.left + r.width / 2, y: r.top + r.height / 2, R: r.width / 2 }; e.preventDefault(); }, { passive: false });
       stick.addEventListener('touchmove', function (e) {
-        for (var i = 0; i < e.changedTouches.length; i++) { var tt = e.changedTouches[i]; if (tt.identifier !== sid) continue; var dx = (tt.clientX - c0.x) / c0.R, dy = (tt.clientY - c0.y) / c0.R; var l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; } G.touch.roll = dx; G.touch.pitch = dy; knob.style.transform = 'translate(' + dx * 40 + 'px,' + dy * 40 + 'px)'; }
+        for (var i = 0; i < e.changedTouches.length; i++) { var tt = e.changedTouches[i]; if (tt.identifier !== sid) continue; var dx = (tt.clientX - c0.x) / c0.R, dy = (tt.clientY - c0.y) / c0.R; var l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+          // мягкая кривая: точнее в центре
+          G.touch.roll = dx * Math.abs(dx) * 0.6 + dx * 0.4; G.touch.pitch = dy * Math.abs(dy) * 0.6 + dy * 0.4; knob.style.transform = 'translate(' + dx * c0.R * 0.6 + 'px,' + dy * c0.R * 0.6 + 'px)'; }
         e.preventDefault();
       }, { passive: false });
       stick.addEventListener('touchend', function () { G.touch.roll = 0; G.touch.pitch = 0; knob.style.transform = ''; });
+      // РУД: вертикальный ползунок, верхняя зона — форсаж
+      var thr = el('tthr');
+      function setThr(e) {
+        for (var i = 0; i < e.changedTouches.length; i++) {
+          var r = thr.getBoundingClientRect(), v = 1 - (e.changedTouches[i].clientY - r.top) / r.height;
+          var was = G.touch.thr; G.touch.thr = Math.max(0, Math.min(1, v));
+          if (G.touch.thr > 0.97 && !(was > 0.97)) G.press('ab');
+        }
+        e.preventDefault();
+      }
+      thr.addEventListener('touchstart', setThr, { passive: false });
+      thr.addEventListener('touchmove', setThr, { passive: false });
       t.querySelectorAll('[data-t]').forEach(function (b) {
         var a = b.getAttribute('data-t');
-        b.addEventListener('touchstart', function (e) { e.preventDefault(); if (a === 'pause') { G.togglePause(); return; } G.touch.buttons[a] = true; G.press(a); }, { passive: false });
-        b.addEventListener('touchend', function (e) { e.preventDefault(); G.touch.buttons[a] = false; }, { passive: false });
+        b.addEventListener('touchstart', function (e) { e.preventDefault(); b.classList.add('on'); if (a === 'pause') { G.togglePause(); return; } G.touch.buttons[a] = true; G.press(a); }, { passive: false });
+        b.addEventListener('touchend', function (e) { e.preventDefault(); b.classList.remove('on'); G.touch.buttons[a] = false; }, { passive: false });
+        b.addEventListener('touchcancel', function () { b.classList.remove('on'); G.touch.buttons[a] = false; });
       });
+    },
+    // обновление экранного управления под текущий самолёт
+    touchFrame: function (g) {
+      var t = el('touch'); if (!t || t.style.display !== 'block') return;
+      var p = g.player; if (!p) return;
+      if (g.touch.thr == null) g.touch.thr = p.throttle;
+      var v = g.touch.thr;
+      el('tthrfill').style.height = (v * 100) + '%';
+      el('tthrknob').style.bottom = 'calc(' + (v * 100) + '% - 14px)';
+      el('tthrval').textContent = v > 0.97 && p.spec.ab !== false ? 'ФОРС' : Math.round(v * 100) + '%';
+      var bay = t.querySelector('[data-t=bay]'), salvo = t.querySelector('[data-t=salvo]');
+      var hasBay = !!p.spec.bay; if (bay.hidden === hasBay) { bay.hidden = !hasBay; salvo.hidden = !hasBay; }
+      var w = SF.WEAPONS[p.slots[p.sel]];
+      var lbl = t.querySelector('.tfire span'), txt = w ? (w.short || w.name).split(' ')[0] + ' ' + p.ammo[p.slots[p.sel]] : '—';
+      if (lbl.textContent !== txt) lbl.textContent = txt;
     },
 
     // ---------- события ----------

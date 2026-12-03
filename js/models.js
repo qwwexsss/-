@@ -25,10 +25,45 @@ var SF = window.SF || (window.SF = {});
     var g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(this.p.length), 3));
-    g.computeVertexNormals();
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(creaseNormals(this.p, 38), 3));
     g.userData.roles = this.r.slice();
     return g;
   };
+
+  // сглаженные нормали с сохранением острых рёбер (угол излома в градусах)
+  function creaseNormals(P, deg) {
+    var nf = P.length / 9, fn = new Float32Array(nf * 3), map = {}, cos = Math.cos(deg * Math.PI / 180);
+    for (var f = 0; f < nf; f++) {
+      var o = f * 9;
+      var ux = P[o + 3] - P[o], uy = P[o + 4] - P[o + 1], uz = P[o + 5] - P[o + 2];
+      var vx = P[o + 6] - P[o], vy = P[o + 7] - P[o + 1], vz = P[o + 8] - P[o + 2];
+      var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      fn[f * 3] = nx / l; fn[f * 3 + 1] = ny / l; fn[f * 3 + 2] = nz / l;
+      for (var v = 0; v < 3; v++) {
+        var k = Math.round(P[o + v * 3] * 200) + ',' + Math.round(P[o + v * 3 + 1] * 200) + ',' + Math.round(P[o + v * 3 + 2] * 200);
+        (map[k] || (map[k] = [])).push(f);
+      }
+    }
+    var out = new Float32Array(P.length);
+    for (var f2 = 0; f2 < nf; f2++) {
+      var ax = fn[f2 * 3], ay = fn[f2 * 3 + 1], az = fn[f2 * 3 + 2];
+      for (var w = 0; w < 3; w++) {
+        var i = f2 * 9 + w * 3;
+        var key = Math.round(P[i] * 200) + ',' + Math.round(P[i + 1] * 200) + ',' + Math.round(P[i + 2] * 200);
+        var L = map[key], sx = 0, sy = 0, sz = 0;
+        for (var t = 0; t < L.length; t++) {
+          var g = L[t], gx = fn[g * 3], gy = fn[g * 3 + 1], gz = fn[g * 3 + 2];
+          var d = ax * gx + ay * gy + az * gz;
+          if (d > cos) { sx += gx; sy += gy; sz += gz; }
+          else if (-d > cos) { sx -= gx; sy -= gy; sz -= gz; } // обратная ориентация той же поверхности
+        }
+        var ll = Math.sqrt(sx * sx + sy * sy + sz * sz) || 1;
+        out[i] = sx / ll; out[i + 1] = sy / ll; out[i + 2] = sz / ll;
+      }
+    }
+    return out;
+  }
 
   function mtx(pos, rot, scl) {
     var m = new THREE.Matrix4();
@@ -43,7 +78,7 @@ var SF = window.SF || (window.SF = {});
   function mats() {
     if (MAT.body) return MAT;
     MAT.body = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    MAT.glass = new THREE.MeshPhongMaterial({ color: 0x2b5c93, specular: 0x99ccff, shininess: 90, flatShading: true });
+    MAT.glass = new THREE.MeshPhongMaterial({ color: 0x2b5c93, specular: 0xcfe6ff, shininess: 110 });
     MAT.dark = new THREE.MeshLambertMaterial({ color: 0x2a2d31, side: THREE.DoubleSide });
     MAT.tire = new THREE.MeshLambertMaterial({ color: 0x18191b });
     MAT.metal = new THREE.MeshLambertMaterial({ color: 0x8a8f94 });

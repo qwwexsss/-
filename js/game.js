@@ -67,7 +67,7 @@ SF.Game = SF.Game || {};
       });
       cv.addEventListener('wheel', function (e) { self.mouse.wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
       cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-      this.touch = { pitch: 0, roll: 0, buttons: {} };
+      this.touch = { pitch: 0, roll: 0, buttons: {}, thr: null };
       this.rebuildKeyMap();
     },
     rebuildKeyMap: function () {
@@ -144,6 +144,7 @@ SF.Game = SF.Game || {};
       this.entities = []; this.carriers = []; this.timers = []; this.objectives = []; this.events = []; this.groups = {};
       this.radioLog = []; this.hints = []; this.time = 0; this.timeScale = 1; this.over = false; this.missionDoneFlag = false;
       this.lockTarget = null; this.lockT = 0; this.camMode = 'chase'; this.camDist = 1; this.orbit = { yaw: 0, pitch: 0.15 };
+      this.touch.thr = null; this.touch.pitch = 0; this.touch.roll = 0; this.touch.buttons = {}; this.headLook = null;
       this.flags = {}; this.hasFlown = false; this.checkpoints = null; this.cpIdx = 0; this.infiniteFuel = false; this._endT = 0; this.landedAt = null;
       this.stats = { cityHits: 0, shots: 0, hits: 0, missiles: 0, bombs: 0, bombHits: 0, bombImpacts: 0, rounds: 0, gunHits: 0, airKills: 0, groundKills: 0, shipKills: 0, friendlyFire: 0, friendlyKilled: 0, alliesLost: 0, start: 0 };
       this.showMap = false; this.showInfo = false; this.cmdMenu = false;
@@ -582,6 +583,7 @@ SF.Game = SF.Game || {};
       this.world.update(dt, this.camera.position, this.player.pos);
       this.renderer.render(this.scene, this.camera);
       SF.HUD.draw(this, dt);
+      if (SF.UI.touchFrame) SF.UI.touchFrame(this);
       this.mouse.dx = 0; this.mouse.dy = 0; this.mouse.wheel = 0;
     },
     canCompress: function () {
@@ -597,6 +599,12 @@ SF.Game = SF.Game || {};
       if (this.act('yawL')) c.yaw -= 1; if (this.act('yawR')) c.yaw += 1;
       if (this.act('thrUp')) c.thr += 1; if (this.act('thrDown')) c.thr -= 1;
       c.ab = this.act('ab');
+      // РУД с сенсорного ползунка: тяга стремится к положению ползунка
+      if (this.touch.thr != null && this.player) {
+        var tt = Math.min(this.touch.thr, 0.98), dthr = tt - this.player.throttle;
+        if (Math.abs(dthr) > 0.015) c.thr = dthr > 0 ? 1 : -1;
+        if (this.touch.thr > 0.97) c.ab = true;
+      }
       c.pitch += this.touch.pitch; c.roll += this.touch.roll;
       if (SF.Save.data.settings.mouse && document.pointerLockElement) {
         this.mouseStick = this.mouseStick || { x: 0, y: 0 };
@@ -713,7 +721,12 @@ SF.Game = SF.Game || {};
         var cz = P.canopy ? P.canopy.z : P.L * 0.35, cy = P.canopy ? P.canopy.y + P.canopy.h * 0.5 : 1.5;
         cam.position.copy(p.pos).addScaledVector(p.fwd, cz).addScaledVector(p.up, cy);
         cam.quaternion.copy(p.q).multiply(tq.setFromAxisAngle(UP, Math.PI));
+        // обзор головой: правая кнопка мыши / свободный взгляд
+        if (this.mouse.rdown) { this.headLook = this.headLook || { y: 0, p: 0 }; this.headLook.y = Math.max(-2.4, Math.min(2.4, this.headLook.y - this.mouse.dx * 0.005)); this.headLook.p = Math.max(-0.6, Math.min(1.2, this.headLook.p - this.mouse.dy * 0.005)); }
+        else if (this.headLook) { this.headLook.y *= 0.88; this.headLook.p *= 0.88; }
+        if (this.headLook) { cam.rotateY(this.headLook.y); cam.rotateX(this.headLook.p); }
         cam.up.copy(p.up);
+        cam.near = 0.05;
         var shake = this.fx.shake + (p.g > 7 ? (p.g - 7) * 0.02 : 0);
         if (shake > 0.01) cam.rotateX((Math.random() - 0.5) * shake * 0.02);
         fov = 72;
@@ -766,7 +779,8 @@ SF.Game = SF.Game || {};
       if (this.fx.shake > 0.02 && mode !== 'cockpit') {
         cam.position.x += (Math.random() - 0.5) * this.fx.shake * 2; cam.position.y += (Math.random() - 0.5) * this.fx.shake * 2;
       }
-      if (Math.abs(cam.fov - fov) > 0.1) { cam.fov += (fov - cam.fov) * 0.15; cam.updateProjectionMatrix(); }
+      if (SF.Cockpit) SF.Cockpit.update(this, dt, mode === 'cockpit' && p.alive);
+      if (Math.abs(cam.fov - fov) > 0.1 || cam.near !== this._near) { this._near = cam.near; cam.fov += (fov - cam.fov) * 0.15; cam.updateProjectionMatrix(); }
       // эффект ТВ-камеры ганшипа
       var cv = this.renderer.domElement;
       var filt = mode === 'sensor' ? (this.mission.time === 'night' ? 'grayscale(1) invert(1) brightness(0.42) contrast(1.5)' : 'grayscale(1) contrast(1.35) brightness(' + ({ sunset: 1.4, dawn: 1.4 }[this.mission.time] || 1.05) + ')') : '';
