@@ -77,11 +77,12 @@ var SF = window.SF || (window.SF = {});
   var MAT = {};
   function mats() {
     if (MAT.body) return MAT;
-    MAT.body = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    MAT.body = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 26, specular: 0x2c2c2c });
     MAT.glass = new THREE.MeshPhongMaterial({ color: 0x2b5c93, specular: 0xcfe6ff, shininess: 110 });
     MAT.dark = new THREE.MeshLambertMaterial({ color: 0x2a2d31, side: THREE.DoubleSide });
     MAT.tire = new THREE.MeshLambertMaterial({ color: 0x18191b });
     MAT.metal = new THREE.MeshLambertMaterial({ color: 0x8a8f94 });
+    MAT.noz = new THREE.MeshPhongMaterial({ color: 0x55585c, specular: 0x666666, shininess: 30, side: THREE.DoubleSide });
     MAT.flame = new THREE.MeshBasicMaterial({ color: 0xffd23a, transparent: true, opacity: 0.9, depthWrite: false });
     MAT.flameCore = new THREE.MeshBasicMaterial({ color: 0xfff6d0, transparent: true, opacity: 0.95, depthWrite: false });
     MAT.prop = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide });
@@ -98,13 +99,15 @@ var SF = window.SF || (window.SF = {});
 
   // ---------- фюзеляж (лофт по сечениям) ----------
   // st: [{z, w, h, y}] от носа к хвосту; n — число граней сечения
-  function loft(acc, st, n, role, capTail) {
-    n = n || 8;
+  function loft(acc, st, n, role, capTail, ex) {
+    n = n || 18;
+    ex = ex || 0.85; // показатель суперэллипса: <1 — сечение «полнее», чем эллипс
     var rings = st.map(function (s) {
       var ring = [];
       for (var i = 0; i < n; i++) {
         var a = (i / n) * Math.PI * 2 + Math.PI / n;
-        var cx = Math.cos(a), cy = Math.sin(a);
+        var c = Math.cos(a), sn = Math.sin(a);
+        var cx = (c < 0 ? -1 : 1) * Math.pow(Math.abs(c), ex), cy = (sn < 0 ? -1 : 1) * Math.pow(Math.abs(sn), ex);
         var yy = cy < 0 ? cy * (s.fb || 0.85) : cy; // приплюснутое днище
         ring.push(V(cx * s.w * 0.5, s.y + yy * s.h * 0.5, s.z));
       }
@@ -130,12 +133,12 @@ var SF = window.SF || (window.SF = {});
     o = o || {};
     var n = o.n != null ? o.n : 0.25, tf = o.tf != null ? o.tf : 0.2, ts = o.ts != null ? o.ts : 0.5;
     var wf = o.wf != null ? o.wf : 0.75, wr = o.wr != null ? o.wr : 1, hf = o.hf != null ? o.hf : 0.85, hr = o.hr != null ? o.hr : 0.8;
-    var T = o.T || [0.02, 0.07, 0.14, 0.24, 0.36, 0.5, 0.65, 0.8, 0.9, 1];
+    var T = o.T || [0.006, 0.018, 0.035, 0.06, 0.09, 0.13, 0.18, 0.24, 0.31, 0.39, 0.48, 0.57, 0.66, 0.74, 0.81, 0.87, 0.92, 0.96, 1];
     if (T.indexOf(n) < 0) { T = T.concat([n]).sort(function (a, b) { return a - b; }); }
     return T.map(function (t) {
       var s;
-      if (t < n) s = Math.max(0.06, Math.pow(t / n, o.np || 0.55));
-      else if (t > 1 - tf) s = 1 + (ts - 1) * ((t - (1 - tf)) / tf);
+      if (t < n) { var u = t / n; s = Math.max(0.03, Math.sqrt(1 - Math.pow(1 - u, 2)) * Math.pow(u, (o.np || 0.55) - 0.3)); }
+      else if (t > 1 - tf) { var q = (t - (1 - tf)) / tf; s = 1 + (ts - 1) * q * q * (3 - 2 * q); }
       else s = 1;
       var fw = t < 0.5 ? wf + (1 - wf) * (t / 0.5) : 1 + (wr - 1) * ((t - 0.5) / 0.5);
       var fh = t < 0.5 ? hf + (1 - hf) * (t / 0.5) : 1 + (hr - 1) * ((t - 0.5) / 0.5);
@@ -155,26 +158,40 @@ var SF = window.SF || (window.SF = {});
     var s = V(span.x * m, span.y, span.z);
     var u = V(up.x * m, up.y, up.z).normalize();
     var tipLE = o.clone().add(s).add(V(0, 0, -sw));
+    // линзовидный профиль: носок скруглён, задняя кромка острая
+    var PF = [[0, 0], [0.04, 0.55], [0.16, 0.92], [0.36, 1], [0.62, 0.7], [1, 0], [0.62, -0.7], [0.36, -1], [0.16, -0.92], [0.04, -0.55]];
     function sec(le, c, thick) {
-      return [
-        le.clone(),
-        le.clone().add(V(0, 0, -c * 0.38)).addScaledVector(u, thick * 0.5),
-        le.clone().add(V(0, 0, -c)),
-        le.clone().add(V(0, 0, -c * 0.38)).addScaledVector(u, -thick * 0.5)
-      ];
+      return PF.map(function (q) { return le.clone().add(V(0, 0, -c * q[0])).addScaledVector(u, thick * 0.5 * q[1]); });
     }
-    var R = sec(o, r, th), T = sec(tipLE, t, th * 0.45);
-    for (var i = 0; i < 4; i++) {
-      var j = (i + 1) % 4;
+    var R = sec(o, r, th), T = sec(tipLE, t, th * 0.5), N = PF.length;
+    for (var i = 0; i < N; i++) {
+      var j = (i + 1) % N;
       acc.quad(R[i], R[j], T[j], T[i], role);
     }
-    acc.quad(R[0], R[3], R[2], R[1], role);
-    acc.quad(T[0], T[1], T[2], T[3], role);
+    // торцы: корень и законцовка
+    for (var k = 1; k < N - 1; k++) { acc.tri(R[0], R[k + 1], R[k], role); acc.tri(T[0], T[k], T[k + 1], role); }
     return { tipLE: tipLE, rootLE: o };
   }
   function panel2(acc, origin, span, sw, r, t, th, up, role) {
     panel(acc, origin, span, sw, r, t, th, up, role, false);
     panel(acc, origin, span, sw, r, t, th, up, role, true);
+  }
+  // скруглённый блок (мотогондолы, воздухозаборники, наплывы): сечение — прямоугольник со скруглёнными углами
+  function rbox(acc, cx, cy, cz, w, h, l, role, taperF) {
+    var tf = taperF || 1, n = 20, e = 0.42, z0 = cz - l / 2, z1 = cz + l / 2;
+    function ring(z, sx, sy) {
+      var r = [];
+      for (var i = 0; i < n; i++) {
+        var a = (i / n) * Math.PI * 2 + Math.PI / n, c = Math.cos(a), sn = Math.sin(a);
+        r.push(V(cx + (c < 0 ? -1 : 1) * Math.pow(Math.abs(c), e) * sx / 2, cy + (sn < 0 ? -1 : 1) * Math.pow(Math.abs(sn), e) * sy / 2, z));
+      }
+      return r;
+    }
+    var bev = Math.min(l * 0.06, Math.min(w, h) * 0.18);
+    var R = [ring(z1, w * tf * 0.86, h * tf * 0.86), ring(z1 - bev, w * tf, h * tf), ring(z0 + bev, w, h), ring(z0, w * 0.88, h * 0.88)];
+    for (var k = 0; k < R.length - 1; k++) for (var i = 0; i < n; i++) { var j = (i + 1) % n; acc.quad(R[k][i], R[k][j], R[k + 1][j], R[k + 1][i], role); }
+    var cf = V(cx, cy, z1), cb = V(cx, cy, z0);
+    for (var i2 = 0; i2 < n; i2++) { var j2 = (i2 + 1) % n; acc.tri(cf, R[0][j2], R[0][i2], role); acc.tri(cb, R[3][i2], R[3][j2], role); }
   }
   function box(acc, cx, cy, cz, w, h, l, role, taperF) {
     var tf = taperF || 1;
@@ -187,7 +204,7 @@ var SF = window.SF || (window.SF = {});
     acc.quad(b[3], b[2], b[1], b[0], role);
   }
   function cyl(acc, x, y, z, r, len, role, n, r2) {
-    var g = new THREE.CylinderGeometry(r2 != null ? r2 : r, r, len, n || 8, 1, false);
+    var g = new THREE.CylinderGeometry(r2 != null ? r2 : r, r, len, Math.max(16, n || 16), 1, false);
     acc.geo(g, mtx(V(x, y, z), [Math.PI / 2, 0, 0]), role);
   }
 
@@ -236,7 +253,7 @@ var SF = window.SF || (window.SF = {});
         break;
       case 'raptor':
         W = L * 0.1; H = L * 0.065;
-        P.st = stations(L, W, H, { n: 0.26, tf: 0.1, ts: 0.8, wf: 0.6, wr: 1.25, fb: 0.6, noseRole: 'b' }); P.sides = 6;
+        P.st = stations(L, W, H, { n: 0.26, tf: 0.1, ts: 0.8, wf: 0.6, wr: 1.25, fb: 0.6, noseRole: 'b' }); P.sides = 10;
         P.wing = { o: V(W * 0.45, 0, zf(0.38)), s: S - W * 0.45, sw: (S - W * 0.45) * 0.85, r: L * 0.42, t: L * 0.05, th: 0.35, d: 0 };
         P.ht = { o: V(W * 0.5, 0, zf(0.86)), s: S * 0.42, sw: S * 0.4, r: L * 0.16, t: L * 0.04, d: 0 };
         P.vt.push({ o: V(W * 0.55, H * 0.4, zf(0.68)), h: L * 0.15, sw: L * 0.12, r: L * 0.18, t: L * 0.06, cant: 27, pair: 1 });
@@ -247,7 +264,7 @@ var SF = window.SF || (window.SF = {});
         break;
       case 'f35':
         W = L * 0.11; H = L * 0.09;
-        P.st = stations(L, W, H, { n: 0.24, tf: 0.15, ts: 0.6, wf: 0.6, hf: 0.8, fb: 0.7 }); P.sides = 6;
+        P.st = stations(L, W, H, { n: 0.24, tf: 0.15, ts: 0.6, wf: 0.6, hf: 0.8, fb: 0.7 }); P.sides = 10;
         P.wing = { o: V(W * 0.45, 0, zf(0.45)), s: S - W * 0.45, sw: (S - W * 0.45) * 0.6, r: L * 0.32, t: L * 0.07, th: 0.4, d: 0 };
         P.ht = { o: V(W * 0.35, 0, zf(0.86)), s: S * 0.45, sw: S * 0.35, r: L * 0.14, t: L * 0.05, d: 0 };
         P.vt.push({ o: V(W * 0.4, H * 0.4, zf(0.72)), h: L * 0.15, sw: L * 0.1, r: L * 0.15, t: L * 0.07, cant: 25, pair: 1 });
@@ -258,7 +275,7 @@ var SF = window.SF || (window.SF = {});
         break;
       case 'su57':
         W = L * 0.12; H = L * 0.05;
-        P.st = stations(L, W * 0.5, H * 1.2, { n: 0.24, tf: 0.1, ts: 0.6, wf: 1, hf: 0.9, noseRole: 'b' }); P.sides = 6;
+        P.st = stations(L, W * 0.5, H * 1.2, { n: 0.24, tf: 0.1, ts: 0.6, wf: 1, hf: 0.9, noseRole: 'b' }); P.sides = 10;
         P.body = { w: W * 1.2, h: H * 0.8, z1: zf(0.34), z2: zf(0.92), y: -H * 0.1 };
         P.wing = { o: V(W * 0.6, 0, zf(0.38)), s: S - W * 0.6, sw: (S - W * 0.6) * 0.8, r: L * 0.36, t: L * 0.06, th: 0.35, d: 0 };
         P.lerx = { o: V(W * 0.4, 0, zf(0.24)), s: W * 0.55, sw: L * 0.12, r: L * 0.15, t: L * 0.03 };
@@ -298,7 +315,7 @@ var SF = window.SF || (window.SF = {});
         break;
       case 'j20':
         W = L * 0.08; H = L * 0.075;
-        P.st = stations(L, W, H, { n: 0.24, tf: 0.12, ts: 0.8, wf: 0.6, wr: 1.3, fb: 0.6 }); P.sides = 6;
+        P.st = stations(L, W, H, { n: 0.24, tf: 0.12, ts: 0.8, wf: 0.6, wr: 1.3, fb: 0.6 }); P.sides = 10;
         P.wing = { o: V(W * 0.5, 0, zf(0.5)), s: S - W * 0.5, sw: (S - W * 0.5) * 1.0, r: L * 0.42, t: L * 0.05, th: 0.3, d: 0 };
         P.cn = { o: V(W * 0.5, H * 0.1, zf(0.3)), s: S * 0.38, sw: S * 0.35, r: L * 0.1, t: L * 0.03 };
         P.vt.push({ o: V(W * 0.55, H * 0.35, zf(0.78)), h: L * 0.12, sw: L * 0.1, r: L * 0.13, t: L * 0.05, cant: 20, pair: 1 });
@@ -458,6 +475,15 @@ var SF = window.SF || (window.SF = {});
         P.balloon = 1; P.noFlame = 1;
         break;
     }
+    // фюзеляж чуть полнее: силуэт мягче и выразительнее, кабина поднимается вместе с ним
+    if (P.st && !P.flying) {
+      var fat = L < 30 ? 1.6 : 1.12;
+      P.st.forEach(function (st) { st.w *= fat; st.h *= fat; st.y *= fat; });
+      var nf = Math.sqrt(fat);
+      if (!P.nac && !P.pods.length) P.noz.forEach(function (n) { n.r *= nf; n.x *= fat; n.y *= fat; });
+      P.intakes.forEach(function (it) { it.x *= fat; it.y *= fat; it.w *= nf; it.h *= nf; });
+      if (P.canopy && H) { P.canopy.y *= fat; P.canopy.w *= 1 + (fat - 1) * 0.8; P.canopy.h *= 1 + (fat - 1) * 0.6; P.canopy.l *= 1 + (fat - 1) * 0.3; }
+    }
     P.W = W; P.H = H;
     return P;
   }
@@ -482,18 +508,18 @@ var SF = window.SF || (window.SF = {});
     }
 
     if (P.flying) buildFlyingWing(acc, P, m);
-    else loft(acc, P.st, P.sides || 8, 'b');
+    else loft(acc, P.st, P.sides || 18, 'b', true, P.sides ? 1 : 0.85);
 
     if (P.body) {
       if (P.body.wedge) {
-        box(acc, 0, P.body.y, (P.body.z1 + P.body.z2) / 2, P.body.w, P.body.h, P.body.z1 - P.body.z2, 'b', 0.6);
-      } else box(acc, 0, P.body.y, (P.body.z1 + P.body.z2) / 2, P.body.w, P.body.h, P.body.z1 - P.body.z2, 'b', 0.85);
+        rbox(acc, 0, P.body.y, (P.body.z1 + P.body.z2) / 2, P.body.w, P.body.h, P.body.z1 - P.body.z2, 'b', 0.6);
+      } else rbox(acc, 0, P.body.y, (P.body.z1 + P.body.z2) / 2, P.body.w, P.body.h, P.body.z1 - P.body.z2, 'b', 0.85);
     }
     if (P.nac) {
-      [1, -1].forEach(function (s) { box(acc, s * P.nac.x, P.nac.y, (P.nac.z1 + P.nac.z2) / 2, P.nac.w, P.nac.h, P.nac.z1 - P.nac.z2, 'b', 1); });
-      box(acc, 0, P.nac.y + P.nac.h * 0.2, (P.nac.z1 + P.nac.z2) / 2, P.nac.x * 2, P.nac.h * 0.5, (P.nac.z1 - P.nac.z2) * 0.9, 'b', 1);
+      [1, -1].forEach(function (s) { rbox(acc, s * P.nac.x, P.nac.y, (P.nac.z1 + P.nac.z2) / 2, P.nac.w, P.nac.h, P.nac.z1 - P.nac.z2, 'b', 1); });
+      rbox(acc, 0, P.nac.y + P.nac.h * 0.2, (P.nac.z1 + P.nac.z2) / 2, P.nac.x * 2, P.nac.h * 0.5, (P.nac.z1 - P.nac.z2) * 0.9, 'b', 1);
     }
-    if (P.cft) [1, -1].forEach(function (s) { box(acc, s * W * 0.75, H * 0.05, P.zf(0.55), W * 0.35, H * 0.5, L * 0.32, 'b', 0.7); });
+    if (P.cft) [1, -1].forEach(function (s) { rbox(acc, s * W * 0.75, H * 0.05, P.zf(0.55), W * 0.35, H * 0.5, L * 0.32, 'b', 0.7); });
     if (P.stinger) cyl(acc, 0, 0, P.zf(1.02), W * 0.18, L * 0.12, 'b', 6, W * 0.25);
 
     // крыло
@@ -529,7 +555,7 @@ var SF = window.SF || (window.SF = {});
     P.intakes.forEach(function (it) {
       var xs = it.pair ? [it.x, -it.x] : [it.x];
       xs.forEach(function (x) {
-        box(acc, x, it.y, it.z, it.w, it.h, it.l, 'b', it.rake ? 1 : 0.95);
+        rbox(acc, x, it.y, it.z, it.w, it.h, it.l, 'b', it.rake ? 1 : 0.95);
         var q = new THREE.Mesh(new THREE.PlaneGeometry(it.w * 0.8, it.h * 0.8), MAT.dark);
         q.position.set(x, it.y, it.z + it.l / 2 + 0.02); g.add(q);
       });
@@ -540,10 +566,10 @@ var SF = window.SF || (window.SF = {});
         var cnt = pd.n || 1;
         for (var k = 0; k < cnt; k++) {
           var x = s * (pd.x + (cnt > 1 ? (k - (cnt - 1) / 2) * pd.sep : 0));
-          if (pd.box) box(acc, x, pd.y, pd.z, pd.r * 2.2, pd.r * 2, pd.len, 'b', 1);
-          else cyl(acc, x, pd.y, pd.z, pd.r, pd.len, 'b', 8, pd.fan ? pd.r * 1.05 : pd.r * 0.9);
+          if (pd.box) rbox(acc, x, pd.y, pd.z, pd.r * 2.2, pd.r * 2, pd.len, 'b', 1);
+          else cyl(acc, x, pd.y, pd.z, pd.r, pd.len, 'b', 20, pd.fan ? pd.r * 1.05 : pd.r * 0.9);
           if (!pd.prop) {
-            var inl = new THREE.Mesh(new THREE.CircleGeometry(pd.r * 0.82, 8), MAT.dark);
+            var inl = new THREE.Mesh(new THREE.CircleGeometry(pd.r * 0.82, 20), MAT.dark);
             inl.position.set(x, pd.y, pd.z + pd.len / 2 + 0.02); g.add(inl);
             P.noz.push({ x: x, y: pd.y, z: pd.z - pd.len / 2, r: pd.r * 0.7, pod: 1, small: !pd.fan });
           }
@@ -555,16 +581,16 @@ var SF = window.SF || (window.SF = {});
     var flames = [];
     P.noz.forEach(function (n) {
       var len = n.r * 1.6;
-      var noz = new THREE.Mesh(new THREE.CylinderGeometry(n.r * (n.sq ? 1 : 0.92), n.r * 1.05, len, n.sq ? 4 : 8, 1, true), MAT.dark);
+      var noz = new THREE.Mesh(new THREE.CylinderGeometry(n.r * (n.sq ? 1 : 0.92), n.r * 1.05, len, n.sq ? 4 : 20, 1, true), MAT.noz);
       noz.rotation.x = Math.PI / 2; if (n.sq) noz.rotation.y = Math.PI / 4;
       noz.position.set(n.x, n.y, n.z - len * 0.35); g.add(noz);
-      var inner = new THREE.Mesh(new THREE.CircleGeometry(n.r * 0.85, 8), MAT.tire);
+      var inner = new THREE.Mesh(new THREE.CircleGeometry(n.r * 0.85, 20), MAT.tire);
       inner.position.set(n.x, n.y, n.z - len * 0.2); inner.rotation.y = Math.PI; g.add(inner);
       if (!P.noFlame && !n.small && spec.ab) {
         var fl = new THREE.Group();
-        var c1 = new THREE.Mesh(new THREE.ConeGeometry(n.r * 0.85, n.r * 5, 8, 1, true), MAT.flame);
+        var c1 = new THREE.Mesh(new THREE.ConeGeometry(n.r * 0.85, n.r * 5, 14, 1, true), MAT.flame);
         c1.rotation.x = -Math.PI / 2; c1.position.z = -n.r * 2.5; fl.add(c1);
-        var c2 = new THREE.Mesh(new THREE.ConeGeometry(n.r * 0.5, n.r * 3, 6, 1, true), MAT.flameCore);
+        var c2 = new THREE.Mesh(new THREE.ConeGeometry(n.r * 0.5, n.r * 3, 12, 1, true), MAT.flameCore);
         c2.rotation.x = -Math.PI / 2; c2.position.z = -n.r * 1.5; fl.add(c2);
         fl.position.set(n.x, n.y, n.z - len * 0.85);
         fl.visible = false; g.add(fl); flames.push(fl);
@@ -594,9 +620,13 @@ var SF = window.SF || (window.SF = {});
     // кабина
     if (P.canopy) {
       var c = P.canopy;
-      var cg = new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
-      var cm = new THREE.Mesh(cg, c.gold ? new THREE.MeshPhongMaterial({ color: 0x8a7a3a, specular: 0xffeeaa, shininess: 80, flatShading: true }) : MAT.glass);
+      var cg = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+      var cm = new THREE.Mesh(cg, c.gold ? new THREE.MeshPhongMaterial({ color: 0x8a7a3a, specular: 0xffeeaa, shininess: 90 }) : MAT.glass);
       cm.scale.set(c.w / 2, c.h, c.l / 2); cm.position.set(0, c.y, c.z); g.add(cm);
+      var rim = new THREE.Mesh(new THREE.TorusGeometry(1, 0.035, 4, 28), MAT.dark);
+      rim.rotation.x = Math.PI / 2; rim.scale.set(c.w / 2 * 1.01, c.l / 2 * 1.01, 1 / Math.max(0.3, c.w)); rim.position.set(0, c.y + 0.02, c.z); g.add(rim);
+      var bow = new THREE.Mesh(new THREE.TorusGeometry(1, 0.04, 4, 20, Math.PI), MAT.dark);
+      bow.scale.set(c.w / 2 * 0.98, c.h * 0.98, 1); bow.position.set(0, c.y, c.z + c.l * 0.12); g.add(bow);
       if (c.facet) { cm.geometry = new THREE.SphereGeometry(1, 4, 2, Math.PI / 4, Math.PI * 2, 0, Math.PI / 2); }
     }
     if (P.windows) {
@@ -661,7 +691,7 @@ var SF = window.SF || (window.SF = {});
       var st = new THREE.Mesh(new THREE.BoxGeometry(0.18 * (big ? 2 : 1), h, 0.18 * (big ? 2 : 1)), MAT.metal);
       st.position.set(x, -h / 2, z); gear.add(st);
       var wr = big ? 0.75 : 0.42;
-      var wh = new THREE.Mesh(new THREE.CylinderGeometry(wr, wr, big ? 0.6 : 0.3, 10), MAT.tire);
+      var wh = new THREE.Mesh(new THREE.CylinderGeometry(wr, wr, big ? 0.6 : 0.3, 16), MAT.tire);
       wh.rotation.z = Math.PI / 2; wh.position.set(x, -h + wr * 0.6, z); gear.add(wh);
     }
     leg(0, noseZ, gearH, L > 30);
@@ -672,8 +702,8 @@ var SF = window.SF || (window.SF = {});
     // навигационные огни
     if (P.wing) {
       var tipX = P.wing.o.x + P.wing.s, tipZ = P.wing.o.z - P.wing.sw;
-      var nr = new THREE.Mesh(new THREE.SphereGeometry(0.18, 4, 3), MAT.navR); nr.position.set(tipX, P.wing.o.y, tipZ); g.add(nr);
-      var ngn = new THREE.Mesh(new THREE.SphereGeometry(0.18, 4, 3), MAT.navG); ngn.position.set(-tipX, P.wing.o.y, tipZ); g.add(ngn);
+      var nr = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), MAT.navR); nr.position.set(tipX, P.wing.o.y, tipZ); g.add(nr);
+      var ngn = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), MAT.navG); ngn.position.set(-tipX, P.wing.o.y, tipZ); g.add(ngn);
     }
 
     // точки подвески
@@ -743,10 +773,10 @@ var SF = window.SF || (window.SF = {});
       acc.quad(V(a.x, hTop(a.x, a.y) * 0.25, a.y), V(b.x, hTop(b.x, b.y) * 0.25, b.y), V(b.x, hBot(b.x, b.y) * 0.5, b.y), V(a.x, hBot(a.x, a.y) * 0.5, a.y), 'w');
     }
     // центральный горб (кабина + двигатели)
-    var hump = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    var hump = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
     acc.geo(hump, mtx(V(0, hTop(0, 0) * 0.7, L * 0.05), null, V(L * 0.11, H * 0.5, L * 0.42)), 'b');
     [1, -1].forEach(function (s) {
-      acc.geo(new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), mtx(V(s * L * 0.16, hTop(L * 0.16, -L * 0.05) * 0.7, -L * 0.05), null, V(L * 0.07, H * 0.32, L * 0.3)), 'b');
+      acc.geo(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mtx(V(s * L * 0.16, hTop(L * 0.16, -L * 0.05) * 0.7, -L * 0.05), null, V(L * 0.07, H * 0.32, L * 0.3)), 'b');
     });
   }
 
@@ -804,7 +834,11 @@ var SF = window.SF || (window.SF = {});
         else { tmp.copy(ny < -0.2 ? sc[1] : sc[0]); if (skin.id === 'redstar' && role === 'w' && ny > 0) tmp.copy(Math.abs(cx) > 3 ? sc[1] : sc[0]); }
       } else if (camoCols) { var v3 = vnoise(cx * 0.2 + 7, cz * 0.2); tmp.copy(camoCols[v3 < 0.4 ? 0 : v3 < 0.68 ? 1 : 2]); }
       else { tmp.copy(role === 'w' ? c2 : c1); if (ny < -0.5) tmp.multiplyScalar(0.92); }
-      for (var k = 0; k < 3; k++) { col[i + k * 3] = tmp.r; col[i + k * 3 + 1] = tmp.g; col[i + k * 3 + 2] = tmp.b; }
+      for (var k = 0; k < 3; k++) {
+        // мягкая светотень окраски: низ светлее, верх чуть темнее — форма читается лучше
+        var vy = nrm[i + k * 3 + 1], sh = role === 'd' ? 1 : 1 + (vy < 0 ? -vy * 0.16 : -vy * 0.05);
+        col[i + k * 3] = Math.min(1, tmp.r * sh); col[i + k * 3 + 1] = Math.min(1, tmp.g * sh); col[i + k * 3 + 2] = Math.min(1, tmp.b * sh);
+      }
     }
     geo.attributes.color.needsUpdate = true;
     // перекраска стреловидных консолей
@@ -918,27 +952,27 @@ var SF = window.SF || (window.SF = {});
       if (wid === 'kh32' || wid === 'kinzhal') len = 7;
       var r = k === 'ir' ? 0.07 : k === 'cruise' || k === 'ship' ? 0.22 : 0.11;
       if (wid === 'kh32' || wid === 'kinzhal') r = 0.4;
-      var body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), MAT.missile); body.rotation.x = Math.PI / 2; g.add(body);
-      var nose = new THREE.Mesh(new THREE.ConeGeometry(r, r * 4, 6), k === 'ir' ? MAT.yellow : MAT.missile); nose.rotation.x = Math.PI / 2; nose.position.z = len / 2 + r * 2; g.add(nose);
+      var body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), MAT.missile); body.rotation.x = Math.PI / 2; g.add(body);
+      var nose = new THREE.Mesh(new THREE.ConeGeometry(r, r * 4, 12), k === 'ir' ? MAT.yellow : MAT.missile); nose.rotation.x = Math.PI / 2; nose.position.z = len / 2 + r * 2; g.add(nose);
       var fin = new THREE.Mesh(new THREE.BoxGeometry(r * 6, 0.03, r * 4), MAT.missile); fin.position.z = -len / 2 + r * 2; g.add(fin);
       var fin2 = fin.clone(); fin2.rotation.z = Math.PI / 2; g.add(fin2);
       if (k === 'cruise' || k === 'ship') { var wg = new THREE.Mesh(new THREE.BoxGeometry(len * 0.6, 0.04, 0.4), MAT.missile); g.add(wg); }
       g.userData.len = len;
     } else if (k === 'bomb' || k === 'gbomb' || k === 'cluster') {
       var r2 = Math.min(0.55, 0.12 + Math.cbrt(w.mass) * 0.025), len2 = r2 * 7;
-      var mb = new THREE.Mesh(new THREE.CylinderGeometry(r2, r2 * 0.7, len2, 8), k === 'gbomb' ? MAT.bombGray : MAT.bomb); mb.rotation.x = -Math.PI / 2; g.add(mb);
-      var nn = new THREE.Mesh(new THREE.SphereGeometry(r2, 8, 4), k === 'gbomb' ? MAT.bombGray : MAT.bomb); nn.position.z = len2 / 2; nn.scale.z = 1.6; g.add(nn);
+      var mb = new THREE.Mesh(new THREE.CylinderGeometry(r2, r2 * 0.7, len2, 14), k === 'gbomb' ? MAT.bombGray : MAT.bomb); mb.rotation.x = -Math.PI / 2; g.add(mb);
+      var nn = new THREE.Mesh(new THREE.SphereGeometry(r2, 14, 8), k === 'gbomb' ? MAT.bombGray : MAT.bomb); nn.position.z = len2 / 2; nn.scale.z = 1.6; g.add(nn);
       var f1 = new THREE.Mesh(new THREE.BoxGeometry(r2 * 2.6, 0.03, r2 * 1.5), MAT.bomb); f1.position.z = -len2 / 2; g.add(f1);
       var f2 = f1.clone(); f2.rotation.z = Math.PI / 2; g.add(f2);
-      if (k === 'gbomb') { var seek = new THREE.Mesh(new THREE.ConeGeometry(r2 * 0.6, r2 * 1.5, 6), MAT.metal); seek.rotation.x = Math.PI / 2; seek.position.z = len2 / 2 + r2 * 1.4; g.add(seek); }
+      if (k === 'gbomb') { var seek = new THREE.Mesh(new THREE.ConeGeometry(r2 * 0.6, r2 * 1.5, 12), MAT.metal); seek.rotation.x = Math.PI / 2; seek.position.z = len2 / 2 + r2 * 1.4; g.add(seek); }
       g.userData.len = len2;
     } else if (k === 'rocket') {
-      var pod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 2, 8), MAT.metal); pod.rotation.x = Math.PI / 2; g.add(pod);
-      var pc = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, 8), MAT.metal); pc.rotation.x = Math.PI / 2; pc.position.z = 1.3; g.add(pc);
+      var pod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 2, 14), MAT.metal); pod.rotation.x = Math.PI / 2; g.add(pod);
+      var pc = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, 14), MAT.metal); pc.rotation.x = Math.PI / 2; pc.position.z = 1.3; g.add(pc);
     } else if (k === 'tank') {
-      var tk = new THREE.Mesh(new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.38, 3, 2, 8) : new THREE.CylinderGeometry(0.38, 0.38, 3.6, 8), MAT.metal); tk.rotation.x = Math.PI / 2; g.add(tk);
+      var tk = new THREE.Mesh(new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.38, 3, 4, 14) : new THREE.CylinderGeometry(0.38, 0.38, 3.6, 8), MAT.metal); tk.rotation.x = Math.PI / 2; g.add(tk);
     } else if (k === 'pod') {
-      var pd = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 2.5, 6), MAT.dark); pd.rotation.x = Math.PI / 2; g.add(pd);
+      var pd = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 2.5, 12), MAT.dark); pd.rotation.x = Math.PI / 2; g.add(pd);
     } else return null;
     return g;
   };
