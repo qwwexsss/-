@@ -360,7 +360,7 @@ SF.Game = SF.Game || {};
         var pos = ac.pos.clone().addScaledVector(ac.up, -2.5);
         if (ac.mesh.userData.P.bay) { var bz = ac.mesh.userData.P.bay.z; pos.addScaledVector(ac.fwd, bz); }
         var b = { wid: wid, def: def, owner: ac, side: ac.side, pos: pos, vel: ac.vel.clone(), mesh: mesh, t: 0, target: target || null, acc: ac.isPlayer ? ac.mods.bombAcc * (ac.tpod ? 1.3 : 1) : 1 };
-        var spread = 1.2 / (b.acc || 1); b.vel.x += (Math.random() - 0.5) * spread; b.vel.z += (Math.random() - 0.5) * spread;
+        var spread = target && ac.isPlayer ? 0 : 1.2 / (b.acc || 1); b.vel.x += (Math.random() - 0.5) * spread; b.vel.z += (Math.random() - 0.5) * spread;
         if (def.kind === 'cluster') b.cluster = true;
         self.bombs.push(b);
         if (ac.isPlayer) { if (!self.lastBomb || self.lastBomb.ally) self.lastBomb = b; self.stats.bombs++; SF.Audio.release(); if (self.time - (self._bombCall || -99) > 8) { self._bombCall = self.time; self.radio('self', 'bombs'); } }
@@ -378,12 +378,12 @@ SF.Game = SF.Game || {};
         b.vel.multiplyScalar(Math.exp(-0.015 * dt));
         if (this.world.wind) b.pos.addScaledVector(this.world.wind, dt * 0.6);
         // управляемые бомбы
-        if (b.def.kind === 'gbomb' && b.target && b.target.alive && b.t > 0.8) {
+        if (b.target && b.target.alive && b.t > (b.owner && b.owner.isPlayer ? 0.3 : 0.8) && (b.def.kind === 'gbomb' || (b.owner && b.owner.isPlayer))) {
           var imp = this.predictImpact(b.pos, b.vel, 1, true);
           var ex = b.target.pos.x + (b.target.vel ? b.target.vel.x * imp.t : 0) - imp.x, ez = b.target.pos.z + (b.target.vel ? b.target.vel.z * imp.t : 0) - imp.z;
           var tt = Math.max(1, imp.t);
           var ax = ex / (tt * tt) * 2.2, az = ez / (tt * tt) * 2.2;
-          var amax = 7 * (b.def.glide || 1) * b.acc;
+          var amax = b.owner && b.owner.isPlayer ? 40 : 7 * (b.def.glide || 1) * b.acc;
           var al = Math.sqrt(ax * ax + az * az); if (al > amax) { ax *= amax / al; az *= amax / al; }
           b.vel.x += ax * dt; b.vel.z += az * dt;
           if (b.def.glide > 1.5) b.vel.y += G * dt * 0.35; // планирующие
