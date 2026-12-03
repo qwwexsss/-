@@ -73,7 +73,7 @@ SF.Game = SF.Game || {};
         if (m.t > def.life) { this.missileDetonate(m, null); continue; }
         // скорость
         if (m.t < m.burn) m.speed += (def.speed * 1.05 - m.speed) * Math.min(1, dt * 1.6);
-        else m.speed -= ({ cruise: 0, ship: 0, agm: 2.5, arm: 5 }[def.kind] != null ? { cruise: 0, ship: 0, agm: 2.5, arm: 5 }[def.kind] : 18) * dt;
+        else { var dens = Math.exp(-Math.max(0, m.pos.y) / 9000); m.speed -= ({ cruise: 0, ship: 0, agm: 2.5, arm: 5 }[def.kind] != null ? { cruise: 0, ship: 0, agm: 2.5, arm: 5 }[def.kind] : 8 + 22 * dens) * dt; }
         if (m.speed < 110 && def.kind !== 'cruise' && def.kind !== 'ship' && def.kind !== 'agm') { m.dir.y -= dt * 0.3; m.dir.normalize(); }
         // наведение
         var t = m.target;
@@ -106,7 +106,7 @@ SF.Game = SF.Game || {};
               var alt = t.pos.y - this.world.ground(t.pos.x, t.pos.z);
               var pLose = 0;
               if (asp < 0.3 && t.speed > 60) pLose += alt < 600 ? 0.35 : 0.18;
-              pLose += (t.ecm || 0) * 0.15;
+              pLose += SF.ecmOf(t) * 0.15;
               if (Math.random() < pLose) { m.target = null; if (t.isPlayer) this.hint('Ракета потеряла цель'); }
             }
           }
@@ -170,8 +170,19 @@ SF.Game = SF.Game || {};
         if (dist > 4500) continue;
         var match = (type === 'flare' && m.def.kind === 'ir') || (type === 'chaff' && m.def.kind === 'radar');
         if (!match) continue;
-        var p = type === 'flare' ? 0.33 : 0.27;
-        p += (ac.ecm || 0) * 0.3;
+        // ракурс: cos угла между вектором скорости цели и линией ракета→цель (1 — ракета в хвосте)
+        var los = tv.copy(ac.pos).sub(m.pos).normalize();
+        var rear = ac.vel.lengthSq() > 1 ? tv2.copy(ac.vel).normalize().dot(los) : 0;
+        var p;
+        if (type === 'flare') {
+          p = 0.22 + 0.22 * (1 - Math.max(0, rear)); // в хвост ловушки работают хуже: головка видит сопло
+          if (ac.ab) p *= 0.45; else if ((ac.throttle || 1) < 0.5) p *= 1.5; // форсаж «перебивает» ловушку
+          if (m.def.irccm) p *= m.def.irccm;
+        } else {
+          var beam = 1 - Math.abs(rear);
+          p = 0.06 + 0.5 * beam * beam; // диполи эффективны на траверзе (доплер)
+          p += SF.ecmOf(ac) * 0.25;
+        }
         if (Math.random() < p) m.target = decoy;
       }
       return true;
@@ -435,7 +446,7 @@ SF.Game = SF.Game || {};
       for (var i = 0; i < this.entities.length; i++) {
         var e = this.entities[i];
         if (!e.alive || e.kind !== 'air' || e.side === unit.side || e.side === 'neutral' || e.isMissileTarget) continue;
-        var det = range * Math.sqrt(Math.max(0.01, e.rcs || 1)) * (1 - Math.min(0.6, e.ecm || 0));
+        var det = range * Math.sqrt(Math.max(0.01, e.rcs || 1)) * (1 - Math.min(0.6, SF.ecmOf(e)));
         det = Math.min(range, det);
         var d = e.pos.distanceTo(unit.pos);
         if (d > det) continue;

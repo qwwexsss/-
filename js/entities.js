@@ -438,14 +438,33 @@ var SF = window.SF || (window.SF = {});
     var speedT = ac.vmaxU * this.cruise;
     // угроза ракет
     var threat = g.incomingFor(ac);
-    if (threat && this.evade < -2 && ac.spec.cls !== 'strategic' && ac.spec.cls !== 'stealthb' && ac.spec.cls !== 'special') {
-      this.evade = 2.5 + Math.random() * 2;
-      this.evadeDir = new THREE.Vector3().crossVectors(threat.vel, UP).normalize().multiplyScalar(Math.random() < 0.5 ? 1 : -1);
-      this.evadeDir.y = -0.15;
+    // замечает ли пилот пуск: опытный почти всегда, новичок — не всегда
+    if (threat && !threat._seenBy) threat._seenBy = {};
+    var noticed = threat && (threat._seenBy[ac.id] != null ? threat._seenBy[ac.id] : (threat._seenBy[ac.id] = Math.random() < 0.45 + ac.skill * 0.55));
+    if (threat && noticed && this.evade < -1.5 && ac.spec.cls !== 'strategic' && ac.spec.cls !== 'stealthb' && ac.spec.cls !== 'special') {
+      var md = threat.pos.distanceTo(ac.pos);
+      this.evade = Math.min(6, 1.5 + md / 900);
+      var side = Math.random() < 0.5 ? 1 : -1;
+      if (threat.def.kind === 'radar' || threat.def.kind === 'arm') {
+        // радарная ракета: выход на траверз (notch) со снижением
+        this.evadeDir = new THREE.Vector3().crossVectors(threat.vel, UP).normalize().multiplyScalar(side);
+        this.evadeDir.y = ac.pos.y > 1500 ? -0.35 : 0.05; this.evadeAB = 0;
+      } else {
+        // ИК-ракета: резкий разворот на ракету, газ на минимум
+        this.evadeDir = new THREE.Vector3().copy(threat.pos).sub(ac.pos).normalize().add(new THREE.Vector3().crossVectors(threat.vel, UP).normalize().multiplyScalar(side * 0.8)).normalize();
+        this.evadeDir.y = -0.2; this.evadeAB = -1;
+      }
     }
-    if (threat && Math.random() < dt * 1.5 * ac.skill) g.dropCM(ac, threat.def.kind === 'ir' ? 'flare' : 'chaff');
+    if (threat && noticed && Math.random() < dt * (1 + 2 * ac.skill)) g.dropCM(ac, threat.def.kind === 'ir' ? 'flare' : 'chaff');
+    // выход из боя при тяжёлых повреждениях: уходит домой, отстреливая ловушки, потом может вернуться
+    if (!this.hurt && ac.hp < ac.maxHp * 0.35 && (this.mode === 'cap' || this.mode === 'intercept' || this.mode === 'escort' || this.cmd === 'engage') && !ac.isPlayer && ac.group !== 'wing') {
+      this.hurt = 1; this.fleeT = 25 + Math.random() * 20; this.prevMode = this.mode; this.mode = 'flee'; this.cmd = null;
+      var hm = ac.home || g.homeFor(ac.side); this.fleeDir = hm ? new THREE.Vector3(hm.x - ac.pos.x, 0, hm.z - ac.pos.z).normalize() : ac.fwd.clone();
+      if (ac.side === 'red' && Math.random() < 0.6) g.radioText('awacs', 'Повреждённый бандит выходит из боя, уходит на свою базу — можно добить.');
+    }
+    if (this.mode === 'flee' && this.hurt === 1) { this.fleeT -= dt; if (Math.random() < dt * 0.5) g.dropCM(ac, 'flare'); if (this.fleeT < 0) { this.hurt = 2; this.mode = this.prevMode || 'cap'; } }
     var mode = this.cmd || this.mode;
-    if (this.evade > 0 && this.evadeDir) { d.copy(this.evadeDir); speedT = ac.vmaxU; }
+    if (this.evade > 0 && this.evadeDir) { d.copy(this.evadeDir); speedT = this.evadeAB < 0 ? ac.vmaxU * 0.55 : ac.vmaxU; }
     else switch (mode) {
       case 'route': this.doRoute(d); speedT = ac.vmaxU * this.cruise; break;
       case 'formation': speedT = this.doFormation(d, dt); break;
@@ -581,6 +600,8 @@ var SF = window.SF || (window.SF = {});
       return e;
     }
     var det = Math.max(ac.radar, 18000) * (ac.game.world.weather.vis || 1);
+    // наведение на источник помех: включённая РЭБ игрока видна издалека
+    var P = g.player; if (P && P.alive && P.ecmOn && ac.side !== P.side && ac.pos.distanceTo(P.pos) < 70000 && Math.random() < 0.6) return P;
     return g.nearestEnemyAir(ac, det);
   };
 
@@ -606,7 +627,17 @@ var SF = window.SF || (window.SF = {});
     var dist = rel.length();
     var tgo = dist / Math.max(200, ac.speed + 300);
     var lead = tv2.copy(t.pos).addScaledVector(t.vel, Math.min(2.5, tgo * 0.6));
+    // пара: второй заходит «вилкой» с другого борта
+    if (dist > 2500 && ac.group) {
+      var mates = g.groups[ac.group] || [], self = this, second = false;
+      for (var mi = 0; mi < mates.length; mi++) { var mt = mates[mi]; if (mt !== ac && mt.alive && mt.ai && mt.ai.target === t && mt.id < ac.id) { second = true; break; } }
+      if (second) { var rgt = tv3.crossVectors(rel, UP).normalize(); lead.addScaledVector(rgt, (ac.id % 2 ? 1 : -1) * Math.min(2200, (dist - 2500) * 0.35)); }
+    }
+    // запас высоты: на подходе набирает высоту над целью
+    if (dist > 7000 && ac.spec.cls !== 'attacker') lead.y = Math.max(lead.y, Math.min(t.pos.y + 1200, 11000));
     d.copy(lead).sub(ac.pos).normalize();
+    // после пуска радарной ракеты — «крэнк»: отворот на 45° с подсветкой цели
+    if (this.crankT > 0 && dist > 4000) { this.crankT -= dt; d.applyAxisAngle(UP, this.crankSide * 0.8); }
     // если слишком близко — проскочить и развернуться
     if (dist < 250 && rel.dot(ac.fwd) < 0) { d.copy(ac.fwd).addScaledVector(UP, 0.3).normalize(); }
     var ang = ac.fwd.angleTo(tv3.copy(t.pos).sub(ac.pos));
@@ -624,7 +655,7 @@ var SF = window.SF || (window.SF = {});
       var id = ac.slots[i], w = SF.WEAPONS[id];
       if (!ac.ammo[id]) continue;
       if (w.kind === 'radar' && dist < w.range * 0.75 && dist > 3000 && ang < 35 * DEG && t.kind === 'air') {
-        g.fireMissile(ac, id, t); this.fireCd = (9 + Math.random() * 8) / diff; return;
+        g.fireMissile(ac, id, t); this.fireCd = (9 + Math.random() * 8) / diff; this.crankT = 6 + Math.random() * 4; this.crankSide = Math.random() < 0.5 ? 1 : -1; return;
       }
       if (w.kind === 'ir' && dist < w.range * 0.85 && dist > 500 && ang < 22 * DEG && t.kind === 'air') {
         g.fireMissile(ac, id, t); this.fireCd = (6 + Math.random() * 6) / diff; return;

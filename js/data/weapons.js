@@ -17,8 +17,8 @@ var SF = window.SF || (window.SF = {});
 
 SF.WEAPONS = {
   // --- воздух-воздух, ИК
-  aim9x:  { name: 'AIM-9X', kind: 'ir', range: 4200, speed: 620, turn: 2.6, dmg: 75, mass: 85, cone: 35, life: 9 },
-  r73:    { name: 'Р-73', kind: 'ir', range: 4000, speed: 600, turn: 2.8, dmg: 75, mass: 105, cone: 40, life: 9 },
+  aim9x:  { name: 'AIM-9X', kind: 'ir', irccm: 0.6, range: 4200, speed: 620, turn: 2.6, dmg: 75, mass: 85, cone: 35, life: 9 },
+  r73:    { name: 'Р-73', kind: 'ir', irccm: 0.8, range: 4000, speed: 600, turn: 2.8, dmg: 75, mass: 105, cone: 40, life: 9 },
   iris:   { name: 'IRIS-T', kind: 'ir', range: 4300, speed: 640, turn: 2.7, dmg: 75, mass: 87, cone: 38, life: 9 },
   micair: { name: 'MICA IR', kind: 'ir', range: 5000, speed: 640, turn: 2.4, dmg: 72, mass: 112, cone: 33, life: 10 },
   pl10:   { name: 'PL-10', kind: 'ir', range: 4300, speed: 630, turn: 2.8, dmg: 75, mass: 89, cone: 40, life: 9 },

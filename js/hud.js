@@ -451,7 +451,7 @@ var SF = window.SF || (window.SF = {});
       var w = p.weapon();
       if (p.spec.gun) lines.push([(p.spec.gun.name || 'Пушка') + ': ' + p.gunAmmo, p.gunAmmo > 0 ? COL.hud : COL.red]);
       p.slots.forEach(function (id, i) { var d = SF.WEAPONS[id]; lines.push([(i === p.sel ? '▶ ' : '   ') + (i + 1) + '. ' + d.name + ' — ' + p.ammo[id] + (i === p.sel ? '  [' + (SF.WKIND[d.kind] || '') + ']' : ''), i === p.sel ? COL.yel : (p.ammo[id] ? COL.dim : 'rgba(255,80,80,0.6)')]); });
-      lines.push(['Ловушки ' + p.flares + ' (Z) · Диполи ' + p.chaff + ' (X)' + (p.ecm ? ' · РЭБ ' + Math.round(p.ecm * 100) + '%' : ''), COL.dim]);
+      lines.push(['Ловушки ' + p.flares + ' (Z) · Диполи ' + p.chaff + ' (X)' + (p.ecm ? ' · РЭБ ' + (p.ecmOn ? 'ВКЛ ' + Math.round(p.ecm * 100) + '%' : 'выкл') + ' (U)' : ''), COL.dim]);
       this.plate(ctx, x - 10, y - lines.length * 17 - 12, 340, lines.length * 17 + 18);
       lines.forEach(function (l, i) { ctx.fillStyle = l[1]; ctx.fillText(l[0], x, y - (lines.length - i) * 17 + 4); });
       // правая панель: тяга, топливо, повреждения

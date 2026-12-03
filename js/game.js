@@ -5,6 +5,7 @@ SF.Game = SF.Game || {};
 (function () {
   var DEG = Math.PI / 180;
   var tv = new THREE.Vector3(), tv2 = new THREE.Vector3(), tq = new THREE.Quaternion();
+  SF.ecmOf = function (ac) { return !ac ? 0 : ac.isPlayer ? (ac.ecmOn ? ac.ecm || 0 : 0) : (ac.ecm || 0); };
   SF.real = function () { var s = SF.Save && SF.Save.data && SF.Save.data.settings; return !s || s.realism !== 'arcade'; };
   var UP = new THREE.Vector3(0, 1, 0);
 
@@ -12,13 +13,13 @@ SF.Game = SF.Game || {};
     thrUp: ['KeyW'], thrDown: ['KeyS'], rollL: ['KeyA'], rollR: ['KeyD'], pitchUp: ['ArrowDown'], pitchDown: ['ArrowUp'],
     yawL: ['KeyQ', 'ArrowLeft'], yawR: ['KeyE', 'ArrowRight'], ab: ['ShiftLeft', 'ShiftRight'], gun: ['Space'], fire: ['Enter', 'ControlRight'],
     gear: ['KeyG'], flaps: ['KeyF'], cam: ['KeyC'], lock: ['KeyR'], map: ['KeyM'], info: ['Tab'], bay: ['KeyB'], salvo: ['KeyN'],
-    flare: ['KeyZ'], chaff: ['KeyX'], wcam: ['KeyV'], next: ['KeyH'], eject: ['KeyJ'], cmd: ['KeyT'], time: ['KeyK'], end: ['Backspace']
+    flare: ['KeyZ'], chaff: ['KeyX'], ecm: ['KeyU'], wcam: ['KeyV'], next: ['KeyH'], eject: ['KeyJ'], cmd: ['KeyT'], time: ['KeyK'], end: ['Backspace']
   };
   SF.KEY_NAMES = {
     thrUp: 'Увеличить тягу', thrDown: 'Уменьшить тягу', rollL: 'Крен влево', rollR: 'Крен вправо', pitchUp: 'Тангаж: нос вверх', pitchDown: 'Тангаж: нос вниз',
     yawL: 'Рыскание влево', yawR: 'Рыскание вправо', ab: 'Форсаж', gun: 'Пушка', fire: 'Выбранное оружие', gear: 'Шасси', flaps: 'Закрылки / сопла (СВВП)',
     cam: 'Смена камеры', lock: 'Захват цели', map: 'Карта', info: 'Доп. информация', bay: 'Бомбовый отсек', salvo: 'Серия сброса', flare: 'Тепловые ловушки',
-    chaff: 'Дипольные отражатели', wcam: 'Камера оружия', next: 'Следующее оружие', eject: 'Катапультирование (2×)', cmd: 'Команды ведомым', time: 'Ускорение времени', end: 'Завершить миссию'
+    chaff: 'Дипольные отражатели', ecm: 'РЭБ вкл/выкл', wcam: 'Камера оружия', next: 'Следующее оружие', eject: 'Катапультирование (2×)', cmd: 'Команды ведомым', time: 'Ускорение времени', end: 'Завершить миссию'
   };
 
   var RADIO = {
@@ -132,6 +133,7 @@ SF.Game = SF.Game || {};
       if (a === 'next') { p.selectNext(); this.lockTarget = null; SF.Audio.ui(); }
       if (a === 'flare') { if (this.dropCM(p, 'flare')) { this.dropCM(p, 'flare'); } else this.hint('Ловушки закончились'); }
       if (a === 'chaff') { if (!this.dropCM(p, 'chaff')) this.hint('Диполи закончились'); }
+      if (a === 'ecm') { if (!p.ecm) this.hint('На самолёте нет станции РЭБ'); else { p.ecmOn = !p.ecmOn; SF.Audio.ui(); this.hint(p.ecmOn ? 'РЭБ ВКЛ: ракетам труднее, но вас видно издалека' : 'РЭБ выключена'); } }
       if (a === 'fire') this.playerFire();
       if (p.grounded && p.onCarrier && a === 'ab' && p.speed < 5 && !p.catapult) { p.catapult = true; p.throttle = 1; this.hint('Катапульта!'); SF.Audio.thump(); }
     },

@@ -508,7 +508,7 @@ var SF = window.SF || (window.SF = {});
       t.innerHTML =
         '<div class="tthr" id="tthr"><div class="tthr-ab">ФОРС</div><i id="tthrfill"></i><b id="tthrknob"></b><span id="tthrval">0%</span></div>' +
         '<div class="stick" id="tstick"><i></i></div>' +
-        '<div class="ttop">' + [['cam', '◉', 'Камера'], ['map', '▦', 'Карта'], ['gear', '⊥', 'Шасси'], ['flaps', '≋', 'Закр.'], ['bay', '▭', 'Отсек'], ['salvo', '⋮', 'Серия'], ['pause', 'II', 'Пауза']].map(function (b) { return '<button class="tsm" data-t="' + b[0] + '"><span>' + b[1] + '</span><small>' + b[2] + '</small></button>'; }).join('') + '</div>' +
+        '<div class="ttop">' + [['cam', '◉', 'Камера'], ['map', '▦', 'Карта'], ['gear', '⊥', 'Шасси'], ['flaps', '≋', 'Закр.'], ['bay', '▭', 'Отсек'], ['salvo', '⋮', 'Серия'], ['ecm', '≈', 'РЭБ'], ['pause', 'II', 'Пауза']].map(function (b) { return '<button class="tsm" data-t="' + b[0] + '"><span>' + b[1] + '</span><small>' + b[2] + '</small></button>'; }).join('') + '</div>' +
         '<div class="tact">' +
         '<button class="tb tfire" data-t="fire"><span>ПУСК</span></button>' +
         '<button class="tb tgun" data-t="gun"><span>ПУШКА</span></button>' +
