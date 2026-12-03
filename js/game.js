@@ -49,7 +49,9 @@ SF.Game = SF.Game || {};
     agm: ['Ракета по наземной цели, пуск!', 'Пуск по цели, наведение есть!'],
     wing_kill: ['Сбил одного! Минус один!', 'Есть! Мой готов!', 'Противник падает, это я его!'],
     wing_spot: ['Ведущий, бандит у вас на шести!', 'Сзади противник, разворачивайся!', 'Тебя догоняют, ведущий, манёвр!'],
-    ground_thanks: ['Спасибо, небо! Отличная работа!', 'Вот это удар! Продвигаемся!', 'Прямо в точку, благодарим!']
+    ground_thanks: ['Спасибо, небо! Отличная работа!', 'Вот это удар! Продвигаемся!', 'Прямо в точку, благодарим!'],
+    ground_loss: ['Потеряли машину! Небо, нам нужна помощь!', 'У нас потери! Танки бьют прямой наводкой!', 'Ещё одна машина горит! Где поддержка?!', 'Нас выбивают по одному, работайте по танкам!'],
+    ground_shelled: ['Нас накрывает артиллерия!', 'Разрывы по позиции! Найдите батарею!']
   };
   SF.RADIO = RADIO;
 
@@ -286,6 +288,7 @@ SF.Game = SF.Game || {};
           var bom = e.spec && (e.spec.cls === 'strategic' || e.spec.cls === 'medium' || e.spec.cls === 'stealthb');
           if (e.ai && e.ai.leader === this.player) this.radio('lead', 'wing_lost'); else this.radio('awacs', bom ? 'bomber_lost' : 'ally_lost');
         }
+        else if (e.kind === 'ground' && !(killer && killer.isPlayer) && this.time - (this._glossT || -99) > 14) { this._glossT = this.time; this.radio('ground', 'ground_loss'); }
       }
       if (this.mission.onDestroyed) this.mission.onDestroyed(this, e, killer);
     },

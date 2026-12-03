@@ -745,7 +745,8 @@ var SF = window.SF || (window.SF = {});
     this.cd = 3 + Math.random() * 4;
     this.aaaCd = Math.random();
     this.active = o.active !== false; // РЛС включена
-    this.fight = o.fight || 0; // наземный бой: урон/с по противнику рядом
+    this.fight = o.fight || 0; // наземный бой: множитель огневой мощи
+    this.fightRange = o.fightRange || 0; this.advance = !!o.advance; this.advSpeed = o.advSpeed || 0;
     this.rcs = 1;
     this.placeY();
     this.sync();
@@ -832,17 +833,50 @@ var SF = window.SF || (window.SF = {});
         if (def.ciws) g.ciwsAgainstMissiles(this, 1500);
       }
     }
-    // наземный бой
+    // наземный бой: огневая мощь по типу, дальность, наступление
     if (this.fight) {
-      this.fightCd = (this.fightCd || Math.random() * 2) - dt;
+      var gf = GFIRE[this.type] || GFIRE.def, rng = this.fightRange || gf.r;
+      this.fightCd = (this.fightCd == null ? Math.random() * gf.cd : this.fightCd) - dt;
       if (this.fightCd < 0) {
-        this.fightCd = 1.2 + Math.random() * 1.5;
-        var en = g.nearestEnemyGround(this, this.fightRange || 1600);
-        if (en) {
-          en.damage(this.fight * (0.6 + Math.random() * 0.8), this, 'Наземный бой');
-          g.groundShot(this, en);
+        this.fightCd = gf.cd * (0.8 + Math.random() * 0.5);
+        var en = g.nearestEnemyGround(this, Math.max(rng, this.advance ? 3500 : 0), gf.ship);
+        this.foe = en;
+        if (en && en.pos.distanceTo(this.pos) < rng) {
+          var hitP = gf.acc * (en.speed > 2 ? 0.7 : 1);
+          if (Math.random() < hitP) en.damage(gf.dmg * this.fight * (SF.GROUND_DMG || 1) * (0.7 + Math.random() * 0.6), this, 'Наземный бой');
+          g.groundShot(this, en, gf.splash);
         }
+      }
+      // наступление: подойти к противнику на дистанцию огня и встать
+      if (this.advance && !this.route) {
+        var fo = this.foe && this.foe.alive ? this.foe : null;
+        if (fo) {
+          var dd = fo.pos.distanceTo(this.pos);
+          if (dd > rng * 0.75) { this.hdgTo(fo.pos, dt); this.speed = this.advSpeed || 3.5; }
+          else this.speed = 0;
+        } else this.speed = 0;
       }
     }
   };
+  U.hdgTo = function (p, dt) {
+    var want = Math.atan2(p.x - this.pos.x, p.z - this.pos.z), diff = want - this.hdg;
+    while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+    this.hdg += Math.max(-0.5 * dt, Math.min(0.5 * dt, diff));
+  };
+  // огневая мощь наземных средств: урон за выстрел, дальность, перезарядка, точность
+  var GFIRE = {
+    tank: { dmg: 16, r: 2400, cd: 5, acc: 0.6, splash: 1 },
+    apc: { dmg: 6, r: 1500, cd: 3.5, acc: 0.55 },
+    infantry: { dmg: 3, r: 900, cd: 3, acc: 0.5 },
+    artillery: { dmg: 22, r: 7000, cd: 9, acc: 0.45, splash: 2, ship: 1 },
+    launcher: { dmg: 30, r: 9000, cd: 16, acc: 0.5, splash: 3, ship: 1 },
+    aaa: { dmg: 5, r: 1600, cd: 2.5, acc: 0.5 },
+    bunker: { dmg: 12, r: 2500, cd: 4, acc: 0.55, splash: 1, ship: 1 },
+    boat: { dmg: 6, r: 1500, cd: 3, acc: 0.5, ship: 1 },
+    frigate: { dmg: 25, r: 9000, cd: 8, acc: 0.5, splash: 2 },
+    destroyer: { dmg: 30, r: 10000, cd: 8, acc: 0.5, splash: 2 },
+    cruiser: { dmg: 40, r: 12000, cd: 8, acc: 0.5, splash: 2 },
+    def: { dmg: 4, r: 1200, cd: 4, acc: 0.5 }
+  };
+  SF.GFIRE = GFIRE; SF.GROUND_DMG = 0.6;
 })();

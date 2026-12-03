@@ -497,16 +497,24 @@ SF.Game = SF.Game || {};
         if (e.pos.distanceTo(unit.pos) < r && Math.random() < 0.08) { e.damage(999, unit, 'ЗАК'); }
       }
     },
-    nearestEnemyGround: function (u, range) {
+    nearestEnemyGround: function (u, range, ships) {
       var best = null, bd = range * range;
       for (var i = 0; i < this.entities.length; i++) {
         var e = this.entities[i];
-        if (!e.alive || e.kind !== 'ground' || e.side === u.side || e.side === 'neutral' || e.def.marker) continue;
+        if (!e.alive || !(e.kind === 'ground' || ships && e.kind === 'ship') || e.side === u.side || e.side === 'neutral' || e.def.marker) continue;
+        if (u.kind === 'ship' && e.kind === 'ground' && !SF.GFIRE[u.type]) continue;
         var d = e.pos.distanceToSquared(u.pos); if (d < bd) { bd = d; best = e; }
       }
       return best;
     },
-    groundShot: function (a, b) {
+    groundShot: function (a, b, splash) {
+      if (splash >= 2) {
+        // артиллерия: вспышка у орудия и разрыв у цели через время полёта
+        var dc = a.pos.distanceTo(this.camera.position), db = b.pos.distanceTo(this.camera.position);
+        if (dc < 9000) this.fx.explosion(a.pos.clone().setY(a.pos.y + 4), 3, { silent: 1, debris: 0 });
+        if (db < 9000) { var bp = b.pos.clone(), sz = splash >= 3 ? 9 : 7, self = this, wat = b.kind === 'ship'; setTimeoutGame(this, function () { for (var k = 0; k < (splash >= 3 ? 4 : 1); k++) self.fx.explosion(bp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 70, 1, (Math.random() - 0.5) * 70)), sz, { ground: !wat, water: wat, silent: db > 2500, debris: 0 }); }, Math.min(8, a.pos.distanceTo(b.pos) / 500)); }
+        return;
+      }
       if (a.pos.distanceTo(this.camera.position) > 6000) return;
       var from = a.pos.clone(); from.y += 2;
       var dir = b.pos.clone().setY(b.pos.y + 1).sub(from); var len = dir.length(); dir.normalize();
