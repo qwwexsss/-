@@ -341,7 +341,7 @@ var SF = window.SF || (window.SF = {});
         mg.box(0x346e6b, 0.12, 0.05, 1.3, 0.6, -0.17, -0.35);
       }
       // ---------- пилот: колени, руки ----------
-      var suit = SUIT[spec.nation] || SUIT.us, glove = ru ? 0x2a2622 : 0x3a3a34, gsuit = ru ? 0x6b6a4e : 0x58603f;
+      var suit = SUIT[spec.nation] || SUIT.us, glove = ru ? 0x5a4232 : 0x8a7c5a, gsuit = ru ? 0x6b6a4e : 0x58603f;
       var seatX = heavy ? 0 : 0;
       [-1, 1].forEach(function (sd) {
         mg.strut(gsuit, new THREE.Vector3(seatX + sd * 0.11, -0.86, 0.12), new THREE.Vector3(seatX + sd * 0.13, -0.66, -0.4), 0.075);
@@ -452,7 +452,7 @@ var SF = window.SF || (window.SF = {});
       var mgS = new Mg(), mgT = new Mg();
       var gripC = 0x161718;
       if (S.stick === 'side') {
-        stickG.position.set(0.4, -0.55, -0.3);
+        stickG.position.set(0.33, -0.38, -0.52);
         mgS.box(gripC, 0.045, 0.11, 0.055, 0, 0.06, 0, 0.25, 0, 0);
         mgS.box(0x2a2c2e, 0.03, 0.02, 0.03, 0, 0.12, -0.01);
         mgS.box(0x3a2a20, 0.02, 0.03, 0.02, 0, 0.07, -0.035);
@@ -474,7 +474,7 @@ var SF = window.SF || (window.SF = {});
           mgS.add(new THREE.SphereGeometry(0.05, 10, 8), glove, 0.17, 0.26, 0.04, 0, 0, 0, 0.9, 1.2, 1.1);
         }
       } else {
-        stickG.position.set(0, -0.9, -0.36);
+        stickG.position.set(0, -0.74, -0.5);
         mgS.cyl(0x26292c, 0.014, 0.02, 0.34, 8, 0, 0.17, 0);
         mgS.cyl(0x101112, 0.06, 0.07, 0.05, 10, 0, 0.0, 0);
         mgS.box(gripC, 0.045, 0.13, 0.06, 0, 0.4, 0.01, 0.3, 0, 0);
@@ -490,7 +490,7 @@ var SF = window.SF || (window.SF = {});
         mgT.box(0x26292c, 0.24, 0.03, 0.04, 0, 0.1, 0.02);
         mgT.add(new THREE.SphereGeometry(0.05, 10, 8), glove, -0.02, 0.1, 0.05, 0, 0, 0, 1.4, 0.9, 1.1);
       } else {
-        thrG.position.set(-0.4, -0.53, -0.38);
+        thrG.position.set(-0.4, -0.4, -0.52);
         mgT.box(0x26292c, 0.03, 0.08, 0.03, 0, -0.03, 0);
         mgT.box(gripC, 0.06, 0.09, 0.1, 0, 0.04, 0, 0, 0, -0.15);
         mgT.add(new THREE.SphereGeometry(0.052, 10, 8), glove, -0.01, 0.06, 0.02, 0, 0, 0, 1.1, 1.0, 1.25);
@@ -596,9 +596,9 @@ var SF = window.SF || (window.SF = {});
       var p = game.player, ctl = game.ctl || {};
       // ручка и РУД двигаются вместе с органами управления
       var pi = ctl.pitch != null ? ctl.pitch : p.ctrlPitch || 0, ro = ctl.roll != null ? ctl.roll : p.ctrlRoll || 0;
-      if (this.stickType === 'side') { this.stickG.rotation.set(pi * 0.08, 0, -ro * 0.08); }
+      if (this.stickType === 'side') { this.stickG.rotation.set(pi * 0.16, 0, -ro * 0.16); }
       else if (this.stickType === 'yoke') { this.stickG.position.z = this.stickBase.z + pi * 0.06; this.stickG.rotation.set(0, 0, -ro * 0.5); }
-      else { this.stickG.rotation.set(pi * 0.28, 0, -ro * 0.25); }
+      else { this.stickG.rotation.set(pi * 0.3, 0, -ro * 0.3); }
       this.thrG.position.z = this.thrBase.z + 0.07 - p.throttle * 0.15 - (p.ab ? 0.03 : 0);
       var inc = game.incomingFor ? game.incomingFor(p) : null;
       this.mc.material.color.setHex((inc || p.parts.engine < 50 || p.parts.fuel < 60) && (game.time * 3 % 1) < 0.6 ? 0xffaa20 : 0x3a2010);

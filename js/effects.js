@@ -54,6 +54,91 @@ var SF = window.SF || (window.SF = {});
   }
   Pool.prototype.add = function (o) { if (this.p.length >= this.max) this.p.shift(); this.p.push(o); };
 
+  SF.softTex = softTex;
+
+  // ===== конденсационные жгуты с законцовок крыла (на перегрузке) =====
+  var VX_VS = '#include <common>\n#include <fog_pars_vertex>\n#include <logdepthbuf_pars_vertex>\nattribute float va; attribute float vs; varying float vA; varying float vS;\n' +
+    'void main(){ vA = va; vS = vs; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;\n#include <logdepthbuf_vertex>\n#include <fog_vertex>\n}';
+  var VX_FS = '#include <common>\n#include <fog_pars_fragment>\n#include <logdepthbuf_pars_fragment>\nuniform vec3 col; varying float vA; varying float vS;\n' +
+    'void main(){\n#include <logdepthbuf_fragment>\n float e = 1.0 - abs(vS); float a = vA * e * e; if (a < 0.004) discard; gl_FragColor = vec4(col, a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n#include <fog_fragment>\n}';
+  SF.Vortex = function (scene) {
+    var N = this.N = 56;
+    this.samples = [];
+    var geo = new THREE.BufferGeometry(), V = 2 * N * 2;
+    this.pos = new THREE.BufferAttribute(new Float32Array(V * 3), 3); this.pos.setUsage(THREE.DynamicDrawUsage);
+    this.al = new THREE.BufferAttribute(new Float32Array(V), 1); this.al.setUsage(THREE.DynamicDrawUsage);
+    var sd = new Float32Array(V); for (var i = 0; i < V; i++) sd[i] = i % 2 ? 1 : -1;
+    geo.setAttribute('position', this.pos); geo.setAttribute('va', this.al); geo.setAttribute('vs', new THREE.BufferAttribute(sd, 1));
+    var idx = [];
+    for (var side = 0; side < 2; side++) for (var j = 0; j < N - 1; j++) { var b = (side * N + j) * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+    geo.setIndex(idx);
+    this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { col: { value: new THREE.Color(0xf4f8ff) } }]), vertexShader: VX_VS, fragmentShader: VX_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true }));
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; scene.add(this.mesh);
+    this.acc = 0;
+  };
+  var vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+  SF.Vortex.prototype.update = function (p, dt, cam) {
+    var P = p.mesh && p.mesh.userData.P, w = P && P.wing;
+    var S = this.samples;
+    for (var i = S.length - 1; i >= 0; i--) { S[i].t += dt; if (S[i].t > 1.4) S.splice(i, 1); }
+    var k = 0;
+    if (w && p.alive && !p.grounded && !p.dead) {
+      var AE = SF.AERO && (SF.AERO[p.spec.cls] || SF.AERO.def), aS = AE ? AE.aS : 0.4;
+      var hum = Math.max(0.35, 1 - Math.max(0, p.pos.y) / 9000);
+      k = Math.max(0, Math.min(1, (p.g - 3.2) / 4)) * 0.8 + Math.max(0, Math.min(1, ((p.alpha || 0) / aS - 0.5) / 0.4)) * 0.5;
+      k *= hum * Math.min(1, Math.max(0, (p.speed - p.stallU) / p.stallU));
+    }
+    this.acc += dt;
+    if (this.acc >= 0.02) {
+      this.acc = 0;
+      if (k > 0.03 || (S.length && S[S.length - 1].a > 0.03)) {
+        var sx = w.o.x + w.s, sy = w.o.y + w.s * Math.tan((w.d || 0) * Math.PI / 180), sz = w.o.z - w.sw - w.t * 0.3;
+        S.push({ L: vA.set(sx, sy, sz).applyQuaternion(p.q).add(p.pos).clone(), R: vA.set(-sx, sy, sz).applyQuaternion(p.q).add(p.pos).clone(), a: Math.min(0.55, k * 0.6), t: 0 });
+        if (S.length > this.N) S.shift();
+      }
+    }
+    var n = Math.min(S.length, this.N), pa = this.pos.array, aa = this.al.array, cp = cam.position, width = Math.max(0.12, (p.radius || 8) * 0.012);
+    for (var side = 0; side < 2; side++) {
+      for (var j = 0; j < this.N; j++) {
+        var b = (side * this.N + j) * 2;
+        if (j >= n) { aa[b] = aa[b + 1] = 0; if (n) { var q0 = S[n - 1][side ? 'R' : 'L']; pa.set([q0.x, q0.y, q0.z, q0.x, q0.y, q0.z], b * 3); } continue; }
+        var sm = S[n - 1 - j], pt = side ? sm.R : sm.L, nx = S[Math.max(0, n - 2 - j)], pn = (j < n - 1 ? (side ? nx.R : nx.L) : pt);
+        vB.subVectors(j < n - 1 ? pn : pt, pt); if (vB.lengthSq() < 1e-6) vB.copy(p.fwd);
+        vC.subVectors(cp, pt); vB.cross(vC); var l = vB.length(); if (l > 1e-6) vB.multiplyScalar(width * (1 + sm.t * 2.5) / l);
+        pa[b * 3] = pt.x + vB.x; pa[b * 3 + 1] = pt.y + vB.y; pa[b * 3 + 2] = pt.z + vB.z;
+        pa[b * 3 + 3] = pt.x - vB.x; pa[b * 3 + 4] = pt.y - vB.y; pa[b * 3 + 5] = pt.z - vB.z;
+        var fade = sm.a * Math.max(0, 1 - sm.t / 1.4) * Math.min(1, j / 2 + 0.3);
+        aa[b] = aa[b + 1] = fade;
+      }
+    }
+    this.pos.needsUpdate = true; this.al.needsUpdate = true;
+    this.mesh.visible = n > 1;
+  };
+
+  // ===== пар над крылом на больших углах атаки (облачко «сидит» на крыле) =====
+  SF.wingVapor = function (p, dt) {
+    var P = p.mesh && p.mesh.userData.P, w = P && P.wing; if (!w) return;
+    var ud = p.mesh.userData;
+    if (!ud.vapor) {
+      var mat = new THREE.MeshBasicMaterial({ map: softTex(), color: 0xf6f9ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: true });
+      ud.vapor = [];
+      [1, -1].forEach(function (s) {
+        var c = (w.r + w.t) / 2, m = new THREE.Mesh(new THREE.PlaneGeometry(w.s * 0.85, c * 1.1), mat);
+        m.rotation.x = -Math.PI / 2; m.position.set(s * (w.o.x + w.s * 0.48), w.o.y + w.th * 0.5 + 0.25 + w.s * 0.48 * Math.tan((w.d || 0) * Math.PI / 180), w.o.z - w.sw * 0.48 - c * 0.15);
+        m.renderOrder = 3; m.userData.base = m.position.y;
+        p.mesh.add(m); ud.vapor.push(m);
+      });
+      ud.vaporMat = mat;
+    }
+    var AE = SF.AERO && (SF.AERO[p.spec.cls] || SF.AERO.def), aS = AE ? AE.aS : 0.4;
+    var hum = Math.max(0.3, 1 - Math.max(0, p.pos.y) / 8000);
+    var k = Math.max(0, Math.min(1, ((p.alpha || 0) / aS - 0.45) / 0.4)) * Math.min(1, Math.max(0, (p.speed / p.vmaxU - 0.25) / 0.25)) * hum;
+    if (!p.alive || p.grounded) k = 0;
+    var o = ud.vaporMat.opacity; o += (k * 0.75 - o) * Math.min(1, dt * 8);
+    ud.vaporMat.opacity = o * (0.85 + Math.random() * 0.3);
+    ud.vapor.forEach(function (m) { m.visible = o > 0.01; var f = 0.9 + Math.random() * 0.2; m.scale.set(f, 0.8 + o * 0.5 * f, 1); m.position.y = m.userData.base + o * 0.3; });
+  };
+
   SF.Effects = function (scene, quality) {
     this.scene = scene;
     this.q = (quality === 'low' ? 0.5 : quality === 'high' ? 1.3 : 1) * (SF.isMobile ? 0.75 : 1);

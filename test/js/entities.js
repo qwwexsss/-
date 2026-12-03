@@ -615,14 +615,6 @@ var SF = window.SF || (window.SF = {});
       this.game.fx.trail(tv1, 3 + this.radius * 0.15, dmg > 0.7 ? SF.COL.dark : SF.COL.gray, 3);
       if (dmg > 0.75 || (this.isPlayer && this.parts.engine < 20)) this.game.fx.fireTrail(tv1, 2 + this.radius * 0.1);
     }
-    // инверсионный след / вихри на перегрузке
-    if (this.isPlayer && this.g > 6 && Math.random() < 0.5 && this.mesh.userData.P.wing) {
-      var P = this.mesh.userData.P, w = P.wing;
-      [1, -1].forEach(function (s) {
-        tv2.set(s * (w.o.x + w.s), w.o.y, w.o.z - w.sw).applyQuaternion(this.q).add(this.pos);
-        this.game.fx.puff(tv2, null, 0.6, 0.6, 1.2, SF.COL.white, SF.COL.white, { drag: 0 });
-      }, this);
-    }
     this.sync();
   };
 

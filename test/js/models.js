@@ -1175,39 +1175,223 @@ var SF = window.SF || (window.SF = {});
   };
 
   // ---------- подвесное вооружение (визуально) ----------
+  // Детальные модели: огивальные обтекатели, стекло головок самонаведения, маркировочные полосы
+  // (жёлтая — БЧ, коричневая — двигатель), трапециевидное оперение, рули, решётчатые рули Р-77, кольцевой стабилизатор ФАБ.
+  // Каждая модель — один меш с цветами вершин (мало вызовов отрисовки), геометрия кэшируется по типу.
+  var STORE_CACHE = {}, STORE_MAT = null;
+  var RU_W = { r73: 1, r77: 1, r27er: 1, r37m: 1, r33: 1, r40: 1, kh31p: 1, kh29: 1, kh38: 1, kh35: 1, kh31a: 1, kh32: 1, kinzhal: 1, kh101: 1, kh555: 1, kh59: 1, fab250: 1, fab500: 1, fab3000: 1, kab500: 1, kab1500: 1, upab: 1, rbk500: 1, s8: 1, s13: 1 };
+  function storeMat() {
+    if (!STORE_MAT) STORE_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.22, roughness: 0.48, envMapIntensity: 0.7 });
+    return STORE_MAT;
+  }
+  // профиль вращения [r, z] → геометрия вдоль +Z
+  function latheZ(pts, seg) {
+    if (pts[0][1] > pts[pts.length - 1][1]) pts = pts.slice().reverse(); // нормали наружу: профиль снизу вверх
+    var v = pts.map(function (q) { return new THREE.Vector2(Math.max(0.0001, q[0]), q[1]); });
+    var g = new THREE.LatheGeometry(v, seg || 16); g.rotateX(Math.PI / 2); return g;
+  }
+  // трапециевидная плоскость: корневая хорда c, концевая t, размах sp, стреловидность передней кромки sw (смещение по z)
+  function finGeo(c, t, sp, sw, th) {
+    var sh = new THREE.Shape();
+    sh.moveTo(0, c / 2); sh.lineTo(sp, c / 2 - sw); sh.lineTo(sp, c / 2 - sw - t); sh.lineTo(0, -c / 2); sh.closePath();
+    var g = new THREE.ExtrudeGeometry(sh, { depth: th || 0.012, bevelEnabled: false });
+    g.translate(0, 0, -(th || 0.012) / 2); // плоскость XY, толщина по Z → разворачиваем: размах по X, хорда по Z
+    g.rotateX(Math.PI / 2); // y→z(хорда), z→-y(толщина)
+    return g;
+  }
+  function fins(m, col, n, r, zc, c, t, sp, sw, roll, th) {
+    for (var i = 0; i < n; i++) {
+      var a = (roll || 0) + i * Math.PI * 2 / n;
+      var g = finGeo(c, t, sp, sw, th); g.translate(r * 0.92, 0, 0);
+      m.add(g, col, 0, 0, zc, 0, 0, a);
+    }
+  }
+  function band(m, col, r, z, w) { m.add(new THREE.CylinderGeometry(r * 1.015, r * 1.015, w, 16, 1, true), col, 0, 0, z, Math.PI / 2, 0, 0); }
+  function gridFins(m, col, r, z) {
+    for (var i = 0; i < 4; i++) {
+      var a = Math.PI / 4 + i * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a), w = r * 2.4, h = r * 1.5, d = r * 0.5, o = r + h * 0.55;
+      var x = ca * o, y = sa * o;
+      // рамка и решётка
+      m.box(col, w, 0.01, d, x + sa * 0, y, z, 0, 0, a + Math.PI / 2);
+      [-1, 1].forEach(function (sd) { m.box(col, 0.012, h, d, x - sa * sd * w / 2 * 0 + ca * 0, y, z, 0, 0, a); });
+      for (var k = -1; k <= 1; k++) m.box(col, 0.008, h, d, x - sa * k * w * 0.3, y + ca * k * w * 0.3, z, 0, 0, a);
+      m.box(col, w, 0.008, d, x + ca * h * 0.45, y + sa * h * 0.45, z, 0, 0, a + Math.PI / 2);
+      m.box(col, w, 0.008, d, x - ca * h * 0.45, y - sa * h * 0.45, z, 0, 0, a + Math.PI / 2);
+    }
+  }
+  function buildStore(wid, w) {
+    var Mg = SF.MergeGeo, m = new Mg(), k = w.kind, ru = !!RU_W[wid], len = 3, glass = 0x1b2833, black = 0x1a1b1c;
+    var white = ru ? 0xc6cbcf : 0xe6e8e8, gray = 0x8d9399, olive = ru ? 0x5f6a55 : 0x5a6249, yel = 0xd8b23a, brn = 0x7a5530;
+    if (k === 'ir' || k === 'radar' || k === 'arm' || k === 'agm') {
+      len = k === 'ir' ? 2.9 : k === 'radar' ? 3.7 : k === 'agm' ? 2.5 : 4.2;
+      var r = k === 'ir' ? 0.065 : k === 'agm' ? 0.152 : k === 'arm' ? 0.127 : 0.09;
+      if (wid === 'aim54' || wid === 'r37m' || wid === 'r33' || wid === 'r40') { len = 4.1; r = 0.19; }
+      if (wid === 'r27er') { len = 4.7; r = 0.13; }
+      if (wid === 'aim7') { len = 3.7; r = 0.1; }
+      if (wid === 'kh29' || wid === 'kh38') { len = 3.9; r = 0.19; }
+      if (wid === 'kh31p') { len = 4.7; r = 0.18; }
+      if (wid === 'brim' || wid === 'aasm' || wid === 'jsm') { len = 1.9; r = 0.09; }
+      if (wid === 'meteor') { len = 3.65; r = 0.09; }
+      var L = len / 2, body = k === 'agm' && wid !== 'kh31p' ? olive : white, nl = k === 'ir' || k === 'agm' ? r * 1.6 : r * 4.2;
+      // корпус + обтекатель
+      var prof = [[0, -L], [r * 0.82, -L], [r, -L + r * 0.5], [r, L - nl]];
+      if (k === 'ir' || k === 'agm') { prof.push([r * 0.97, L - nl * 0.55], [r * 0.82, L - nl * 0.2]); }
+      else { for (var i = 1; i <= 6; i++) { var f = i / 6; prof.push([r * Math.cos(f * Math.PI / 2 * 0.98) * (1 - f * 0.06), L - nl + nl * Math.sin(f * Math.PI / 2)]); } }
+      m.add(latheZ(prof, 16), body);
+      if (k === 'ir' || k === 'agm') {
+        // стеклянный купол ГСН
+        var dome = new THREE.SphereGeometry(r * 0.83, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2); dome.rotateX(Math.PI / 2);
+        m.add(dome, glass, 0, 0, L - nl * 0.2);
+      } else {
+        m.add(latheZ([[0, L - r * 0.9], [r * 0.18, L - r * 0.6], [0.0001, L + 0.01]], 10), ru ? 0x8a8f86 : 0xd9d9d0);
+      }
+      // сопло
+      m.add(latheZ([[r * 0.55, -L - 0.06], [r * 0.7, -L + 0.02], [0, -L + 0.02]], 12), 0x3a3c3e);
+      // полосы: БЧ (жёлтая), двигатель (коричневая)
+      band(m, yel, r, L - nl - r * 2.2, 0.05);
+      band(m, brn, r, -L * 0.25, 0.05);
+      if (!ru) band(m, brn, r, -L * 0.25 - 0.09, 0.03);
+      // оперение по типу
+      if (wid === 'r77') { gridFins(m, gray, r, -L + r * 0.6); fins(m, white, 4, r, 0, r * 4, r * 2.5, r * 0.9, r * 0.4, Math.PI / 4, 0.01); }
+      else if (wid === 'r27er') { fins(m, white, 4, r, L * 0.45, r * 2.4, r * 0.4, r * 3.3, r * 0.8, Math.PI / 4); fins(m, white, 4, r, -L + r * 2, r * 4.5, r * 1.2, r * 2.4, r * 1.5, Math.PI / 4); }
+      else if (wid === 'r73') { fins(m, white, 4, r, L - nl - r * 1.5, r * 2.2, r * 0.6, r * 1.6, r * 0.9, Math.PI / 4); fins(m, white, 4, r, L - nl - r * 5.5, r * 1.4, r * 0.8, r * 1.4, r * 0.3, 0); fins(m, white, 4, r, -L + r * 2.5, r * 4, r * 1.6, r * 2.2, r * 1.8, Math.PI / 4); }
+      else if (k === 'ir') {
+        if (wid === 'aim9x' || wid === 'iris' || wid === 'aam5') fins(m, white, 4, r, L - nl - r * 1.2, r * 1.2, r * 0.6, r * 0.8, r * 0.3, Math.PI / 4);
+        else fins(m, white, 4, r, L - nl - r * 2, r * 2.4, r * 0.7, r * 1.9, r * 1.1, Math.PI / 4);
+        fins(m, white, 4, r, -L + r * 3, r * 5, r * 2, r * (wid === 'aim9x' ? 1.6 : 2.6), r * 2.5, Math.PI / 4);
+      } else if (k === 'radar') {
+        var big = r > 0.15;
+        fins(m, white, 4, r, L * 0.05, r * (big ? 6 : 5.5), r * 1.6, r * (big ? 1.9 : 1.4), r * 3, Math.PI / 4);
+        fins(m, white, 4, r, -L + r * 2.5, r * 4, r * 1.6, r * (big ? 1.8 : 1.7), r * 1.8, Math.PI / 4);
+        if (wid === 'meteor') m.add(new THREE.BoxGeometry(r * 1.4, r * 0.7, r * 5), gray, 0, -r * 1.05, -L * 0.2);
+      } else if (k === 'arm') {
+        fins(m, white, 4, r, L * 0.25, r * 4.5, r * 2, r * 1.6, r * 2, Math.PI / 4);
+        fins(m, white, 4, r, -L + r * 2.2, r * 3.4, r * 2, r * 1.6, r * 1.2, Math.PI / 4);
+      } else {
+        // ракета «воздух-поверхность»: длинные крылья малого размаха
+        fins(m, body, 4, r, -L * 0.1, len * 0.45, len * 0.25, r * 1.5, len * 0.2, Math.PI / 4);
+        fins(m, body, 4, r, -L + r * 1.2, r * 2.2, r * 1.2, r * 1.3, r * 0.6, Math.PI / 4);
+      }
+      // проушины подвески
+      m.box(gray, 0.03, 0.04, 0.05, 0, r + 0.015, L * 0.25); m.box(gray, 0.03, 0.04, 0.05, 0, r + 0.015, -L * 0.25);
+    } else if (k === 'ship' || k === 'cruise') {
+      len = k === 'cruise' ? 5.5 : 4.4; var rc = 0.22;
+      if (wid === 'kh32' || wid === 'kinzhal') { len = 7; rc = 0.4; }
+      if (wid === 'jassm' || wid === 'lrasm' || wid === 'storm') { len = 4.3; rc = 0.28; }
+      var Lc = len / 2, cc = wid === 'jassm' || wid === 'lrasm' ? 0x3d4146 : (ru ? 0xb8bcbf : 0xd8dadb);
+      if (wid === 'jassm' || wid === 'lrasm' || wid === 'storm') {
+        // стелс-корпус: трапециевидное сечение
+        var sh = new THREE.Shape(); sh.moveTo(-rc * 1.2, -rc * 0.6); sh.lineTo(rc * 1.2, -rc * 0.6); sh.lineTo(rc * 0.7, rc * 0.6); sh.lineTo(-rc * 0.7, rc * 0.6); sh.closePath();
+        var eg = new THREE.ExtrudeGeometry(sh, { depth: len * 0.8, bevelEnabled: false }); eg.translate(0, 0, -len * 0.45);
+        m.add(eg, cc);
+        var nose = new THREE.ConeGeometry(rc * 1.1, len * 0.2, 4); nose.rotateX(Math.PI / 2); nose.rotateZ(Math.PI / 4);
+        m.add(nose, cc, 0, 0, len * 0.35 + len * 0.1, 0, 0, 0, 1, 0.55, 1);
+        m.add(new THREE.SphereGeometry(rc * 0.35, 10, 6), glass, 0, -rc * 0.2, len * 0.4);
+      } else {
+        m.add(latheZ([[0, -Lc], [rc * 0.7, -Lc], [rc, -Lc + rc], [rc, Lc - rc * 2.5], [rc * 0.85, Lc - rc * 1.2], [rc * 0.45, Lc - rc * 0.3], [0, Lc]], 16), cc);
+        band(m, yel, rc, Lc - rc * 4, 0.06);
+        if (k === 'ship') m.add(latheZ([[0, Lc - rc * 1.25], [rc * 0.86, Lc - rc * 1.2], [rc * 0.7, Lc - rc * 0.6], [0, Lc - rc * 0.2]], 12), 0x5c5a52);
+      }
+      // крылья и оперение
+      fins(m, cc, 2, rc, -Lc * 0.05, len * 0.13, len * 0.08, len * (k === 'cruise' ? 0.32 : 0.14), len * 0.03, 0, 0.02);
+      fins(m, cc, wid === 'jassm' || wid === 'storm' || wid === 'lrasm' ? 2 : 4, rc, -Lc + rc * 1.3, rc * 2.6, rc * 1.2, rc * 1.6, rc * 1.2, wid === 'jassm' || wid === 'storm' || wid === 'lrasm' ? Math.PI / 2 : Math.PI / 4);
+      if (k === 'cruise' && wid !== 'jassm' && wid !== 'storm') m.add(latheZ([[rc * 0.35, -Lc * 0.75], [rc * 0.5, -Lc * 0.6], [rc * 0.5, -Lc * 0.35], [rc * 0.3, -Lc * 0.25]], 10), 0x606468, 0, -rc * 1.05, 0); // воздухозаборник/двигатель
+    } else if (k === 'bomb' || k === 'gbomb' || k === 'cluster') {
+      var r2 = Math.min(0.55, 0.12 + Math.cbrt(w.mass) * 0.025), len2 = r2 * 7; len = len2;
+      var Lb = len2 / 2, ruB = ru, isFab = /^fab|^ofab/.test(wid), bc = k === 'gbomb' ? (ruB ? 0x7d8178 : 0x7c8186) : (ruB ? 0x6b7058 : 0x5b6449);
+      if (wid === 'gbu57') bc = 0x6e7378;
+      if (isFab) {
+        // ФАБ М-62: тупой нос с баллистическим кольцом, цилиндр, конус хвоста, коробчатый стабилизатор
+        m.add(latheZ([[0, Lb], [r2 * 0.5, Lb - 0.005], [r2 * 0.85, Lb - r2 * 0.3], [r2, Lb - r2 * 1.1], [r2, -Lb * 0.35], [r2 * 0.45, -Lb * 0.95], [0.0001, -Lb]], 18), bc);
+        m.add(new THREE.TorusGeometry(r2 * 0.72, r2 * 0.045, 6, 18), bc, 0, 0, Lb - r2 * 0.3);
+        for (var fi = 0; fi < 4; fi++) { var fa = Math.PI / 4 + fi * Math.PI / 2; m.box(bc, r2 * 0.95, 0.02, r2 * 1.5, Math.cos(fa) * r2 * 0.65, Math.sin(fa) * r2 * 0.65, -Lb + r2 * 0.55, 0, 0, fa); }
+        for (var fj = 0; fj < 4; fj++) { var fb = fj * Math.PI / 2; m.box(bc, r2 * 0.95, 0.015, r2 * 1.5, Math.cos(fb) * r2 * 1.02, Math.sin(fb) * r2 * 1.02, -Lb + r2 * 0.55, 0, 0, fb + Math.PI / 2); }
+        band(m, 0xb02a1e, r2, Lb - r2 * 1.6, 0.04); // красная полоса снаряжения
+      } else {
+        // Mk 80 / GBU: «низкое сопротивление» — огивальный нос, длинный конус хвоста
+        var prof2 = [[0, Lb + r2 * 1.4]];
+        for (var j = 1; j <= 6; j++) { var g2 = j / 6; prof2.push([r2 * Math.sin(g2 * Math.PI / 2), Lb + r2 * 1.4 - r2 * 2.4 * (1 - Math.cos(g2 * Math.PI / 2))]); }
+        prof2.push([r2, Lb - r2 * 1.2], [r2, -Lb * 0.25], [r2 * 0.55, -Lb], [0.0001, -Lb]);
+        m.add(latheZ(prof2, 18), bc);
+        band(m, yel, r2, Lb + r2 * 0.3, 0.05); band(m, yel, r2, Lb - r2 * 0.4, 0.05);
+        if (k === 'gbomb' && (wid === 'gbu12' || wid === 'kab500' || wid === 'kab1500')) {
+          // лазерная ГСН с кольцом-флюгером и рулями
+          m.add(latheZ([[r2 * 0.5, Lb + r2 * 1.2], [r2 * 0.42, Lb + r2 * 2.4], [r2 * 0.3, Lb + r2 * 2.8], [0, Lb + r2 * 2.85]], 12), 0x8a8e86);
+          m.add(new THREE.TorusGeometry(r2 * 0.52, 0.02, 4, 16), 0x55585a, 0, 0, Lb + r2 * 2.5);
+          fins(m, 0x8a8e86, 4, r2 * 0.45, Lb + r2 * 1.6, r2 * 1.1, r2 * 0.6, r2 * 0.6, r2 * 0.4, Math.PI / 4);
+          fins(m, bc, 4, r2 * 0.6, -Lb + r2 * 0.6, r2 * 3.2, r2 * 1.8, r2 * 1.5, r2 * 1.0, Math.PI / 4);
+        } else if (k === 'gbomb') {
+          // JDAM-подобный хвостовой комплект: обтекатель, стрейки, рули
+          m.add(latheZ([[r2, -Lb * 0.25], [r2 * 0.98, -Lb + r2 * 0.4], [r2 * 0.7, -Lb]], 14), 0x6b7074);
+          fins(m, 0x6b7074, 4, r2 * 0.8, -Lb + r2 * 0.4, r2 * 1.3, r2 * 0.9, r2 * 0.7, r2 * 0.25, Math.PI / 4);
+          fins(m, bc, 2, r2, Lb * 0.1, r2 * 3, r2 * 3, r2 * 0.18, 0, 0, 0.015);
+          if (wid === 'gbu39') fins(m, 0x8a8e86, 2, r2, 0, len2 * 0.6, len2 * 0.3, len2 * 0.35, len2 * 0.1, 0, 0.02); // складные крылья
+        } else {
+          // конический стабилизатор Mk 82
+          fins(m, bc, 4, r2 * 0.55, -Lb + r2 * 0.55, r2 * 2.2, r2 * 1.4, r2 * 0.85, r2 * 0.8, Math.PI / 4, 0.02);
+        }
+        if (k === 'cluster') { band(m, 0x2f2f2f, r2, 0, 0.03); band(m, 0x2f2f2f, r2, -Lb * 0.1, 0.03); }
+      }
+      m.box(0x4a4c4e, 0.04, 0.05, 0.08, 0, r2 + 0.02, Lb * 0.18); m.box(0x4a4c4e, 0.04, 0.05, 0.08, 0, r2 + 0.02, -Lb * 0.18);
+      len = len2;
+    } else if (k === 'rocket') {
+      // блок НАР: Б-8 / LAU — торец с трубами
+      var rp = wid === 's13' ? 0.21 : 0.26, lp = wid === 's13' ? 2.4 : 2.2, Lp = lp / 2, pc = ru ? 0x7d8070 : 0x9a9ea0;
+      m.add(latheZ([[0.0001, -Lp - 0.25], [rp * 0.6, -Lp - 0.15], [rp, -Lp + 0.05], [rp, Lp - 0.05], [rp * 0.98, Lp]], 18), pc);
+      m.add(new THREE.CircleGeometry(rp * 0.97, 18), 0x2a2b2c, 0, 0, Lp + 0.002);
+      var n = wid === 's13' ? 5 : wid === 'hydra' ? 7 : 20, ring = n > 7 ? [1, 7, 12] : [1, n - 1];
+      var tubes = [[0, 0]];
+      if (n === 20) { for (var t1 = 0; t1 < 7; t1++) tubes.push([Math.cos(t1 / 7 * 6.283) * rp * 0.42, Math.sin(t1 / 7 * 6.283) * rp * 0.42]); for (var t2 = 0; t2 < 12; t2++) tubes.push([Math.cos(t2 / 12 * 6.283) * rp * 0.78, Math.sin(t2 / 12 * 6.283) * rp * 0.78]); }
+      else for (var t3 = 0; t3 < n - 1; t3++) tubes.push([Math.cos(t3 / (n - 1) * 6.283) * rp * 0.6, Math.sin(t3 / (n - 1) * 6.283) * rp * 0.6]);
+      var tr = n === 20 ? rp * 0.13 : rp * 0.24;
+      tubes.forEach(function (tp) {
+        m.add(new THREE.CylinderGeometry(tr, tr, 0.03, 10, 1, true), 0x4a4c4c, tp[0], tp[1], Lp, Math.PI / 2, 0, 0);
+        m.add(new THREE.CircleGeometry(tr * 0.8, 10), 0x080808, tp[0], tp[1], Lp + 0.004);
+        // головки ракет чуть видны в трубах
+        m.add(new THREE.ConeGeometry(tr * 0.6, tr * 1.2, 8), 0xb8a06a, tp[0], tp[1], Lp - 0.05, Math.PI / 2, 0, 0);
+      });
+      band(m, 0x3a3c3e, rp, Lp - 0.15, 0.04); band(m, 0x3a3c3e, rp, -Lp + 0.2, 0.04);
+      m.box(0x4a4c4e, 0.05, 0.05, 0.6, 0, rp + 0.02, 0);
+      len = lp;
+    } else if (k === 'tank') {
+      var rt = 0.38, Lt = 2.0;
+      var prof3 = [[0, Lt]];
+      for (var q = 1; q <= 7; q++) { var h = q / 7; prof3.push([rt * Math.sin(h * Math.PI / 2), Lt - rt * 2.6 * (1 - Math.cos(h * Math.PI / 2))]); }
+      prof3.push([rt, -Lt * 0.3]); for (var q2 = 1; q2 <= 6; q2++) { var h2 = q2 / 6; prof3.push([rt * Math.cos(h2 * Math.PI / 2 * 0.92), -Lt * 0.3 - (Lt * 0.7) * Math.sin(h2 * Math.PI / 2)]); }
+      m.add(latheZ(prof3, 20), 0x9a9fa3);
+      fins(m, 0x9a9fa3, 3, rt * 0.4, -Lt * 0.85, 0.35, 0.18, 0.18, 0.1, -Math.PI / 2, 0.01);
+      band(m, 0x6a6e72, rt, 0.25, 0.02); band(m, 0x6a6e72, rt, -0.35, 0.02);
+      m.box(0x6a6e72, 0.06, 0.06, 0.9, 0, rt + 0.02, 0);
+      len = Lt * 2;
+    } else if (k === 'pod') {
+      var rq = 0.19, Lq = 1.25, pq = wid === 'tpod' ? 0x8a8f94 : 0x6e7378;
+      m.add(latheZ([[0.0001, -Lq - 0.1], [rq * 0.7, -Lq], [rq, -Lq + 0.15], [rq, Lq - 0.3], [rq * 0.96, Lq - 0.15]], 16), pq);
+      if (wid === 'tpod') {
+        // поворотная головка с окнами оптики
+        m.add(new THREE.SphereGeometry(rq * 0.98, 16, 10), pq, 0, 0, Lq - 0.15);
+        m.add(new THREE.CircleGeometry(rq * 0.45, 14), glass, 0, -rq * 0.42, Lq - 0.06, 0.6, 0, 0);
+        m.add(new THREE.CircleGeometry(rq * 0.22, 10), 0x30404a, rq * 0.42, -rq * 0.2, Lq - 0.1, 0.3, 0.9, 0);
+      } else {
+        m.add(latheZ([[rq * 0.96, Lq - 0.15], [rq * 0.6, Lq + 0.05], [0, Lq + 0.12]], 14), 0x2b2c2d);
+        m.add(latheZ([[0, -Lq - 0.1], [rq * 0.55, -Lq - 0.08], [0, -Lq - 0.25]], 10), 0x2b2c2d);
+        m.box(0x2b2c2d, 0.02, rq * 0.6, 0.4, 0, -rq * 1.15, -0.3);
+      }
+      m.box(0x4a4c4e, 0.05, 0.05, 0.8, 0, rq + 0.02, 0);
+      len = Lq * 2;
+    } else return null;
+    var mesh = m.mesh(storeMat());
+    mesh.geometry.userData.keep = true;
+    return { geo: mesh.geometry, len: len };
+  }
   SF.storeMesh = function (wid) {
     mats();
     var w = SF.WEAPONS[wid]; if (!w) return null;
+    var c = STORE_CACHE[wid];
+    if (c === undefined) { c = STORE_CACHE[wid] = buildStore(wid, w); }
+    if (!c) return null;
     var g = new THREE.Group();
-    var k = w.kind;
-    if (k === 'ir' || k === 'radar' || k === 'arm' || k === 'agm' || k === 'ship' || k === 'cruise') {
-      var len = k === 'ir' ? 2.9 : k === 'radar' ? 3.7 : k === 'cruise' ? 5.5 : k === 'ship' ? 4.4 : 3.5;
-      if (wid === 'aim54' || wid === 'r37m' || wid === 'r33' || wid === 'r40') len = 4.2;
-      if (wid === 'kh32' || wid === 'kinzhal') len = 7;
-      var r = k === 'ir' ? 0.07 : k === 'cruise' || k === 'ship' ? 0.22 : 0.11;
-      if (wid === 'kh32' || wid === 'kinzhal') r = 0.4;
-      var body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), MAT.missile); body.rotation.x = Math.PI / 2; g.add(body);
-      var nose = new THREE.Mesh(new THREE.ConeGeometry(r, r * 4, 12), k === 'ir' ? MAT.yellow : MAT.missile); nose.rotation.x = Math.PI / 2; nose.position.z = len / 2 + r * 2; g.add(nose);
-      var fin = new THREE.Mesh(new THREE.BoxGeometry(r * 6, 0.03, r * 4), MAT.missile); fin.position.z = -len / 2 + r * 2; g.add(fin);
-      var fin2 = fin.clone(); fin2.rotation.z = Math.PI / 2; g.add(fin2);
-      if (k === 'cruise' || k === 'ship') { var wg = new THREE.Mesh(new THREE.BoxGeometry(len * 0.6, 0.04, 0.4), MAT.missile); g.add(wg); }
-      g.userData.len = len;
-    } else if (k === 'bomb' || k === 'gbomb' || k === 'cluster') {
-      var r2 = Math.min(0.55, 0.12 + Math.cbrt(w.mass) * 0.025), len2 = r2 * 7;
-      var mb = new THREE.Mesh(new THREE.CylinderGeometry(r2, r2 * 0.7, len2, 14), k === 'gbomb' ? MAT.bombGray : MAT.bomb); mb.rotation.x = -Math.PI / 2; g.add(mb);
-      var nn = new THREE.Mesh(new THREE.SphereGeometry(r2, 14, 8), k === 'gbomb' ? MAT.bombGray : MAT.bomb); nn.position.z = len2 / 2; nn.scale.z = 1.6; g.add(nn);
-      var f1 = new THREE.Mesh(new THREE.BoxGeometry(r2 * 2.6, 0.03, r2 * 1.5), MAT.bomb); f1.position.z = -len2 / 2; g.add(f1);
-      var f2 = f1.clone(); f2.rotation.z = Math.PI / 2; g.add(f2);
-      if (k === 'gbomb') { var seek = new THREE.Mesh(new THREE.ConeGeometry(r2 * 0.6, r2 * 1.5, 12), MAT.metal); seek.rotation.x = Math.PI / 2; seek.position.z = len2 / 2 + r2 * 1.4; g.add(seek); }
-      g.userData.len = len2;
-    } else if (k === 'rocket') {
-      var pod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 2, 14), MAT.metal); pod.rotation.x = Math.PI / 2; g.add(pod);
-      var pc = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, 14), MAT.metal); pc.rotation.x = Math.PI / 2; pc.position.z = 1.3; g.add(pc);
-    } else if (k === 'tank') {
-      var tk = new THREE.Mesh(new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.38, 3, 4, 14) : new THREE.CylinderGeometry(0.38, 0.38, 3.6, 8), MAT.metal); tk.rotation.x = Math.PI / 2; g.add(tk);
-    } else if (k === 'pod') {
-      var pd = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 2.5, 12), MAT.dark); pd.rotation.x = Math.PI / 2; g.add(pd);
-    } else return null;
+    var mesh = new THREE.Mesh(c.geo, storeMat()); g.add(mesh);
+    g.userData.len = c.len;
     return g;
   };
 
