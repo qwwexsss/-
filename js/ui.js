@@ -524,7 +524,7 @@ var SF = window.SF || (window.SF = {});
       stick.addEventListener('touchmove', function (e) {
         for (var i = 0; i < e.changedTouches.length; i++) { var tt = e.changedTouches[i]; if (tt.identifier !== sid) continue; var dx = (tt.clientX - c0.x) / c0.R, dy = (tt.clientY - c0.y) / c0.R; var l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
           // мягкая кривая: точнее в центре
-          G.touch.roll = dx * Math.abs(dx) * 0.6 + dx * 0.4; G.touch.pitch = dy * Math.abs(dy) * 0.6 + dy * 0.4; knob.style.transform = 'translate(' + dx * c0.R * 0.6 + 'px,' + dy * c0.R * 0.6 + 'px)'; }
+          G.touch.roll = dx * Math.abs(dx) * 0.75 + dx * 0.25; G.touch.pitch = dy * Math.abs(dy) * 0.75 + dy * 0.25; knob.style.transform = 'translate(' + dx * c0.R * 0.6 + 'px,' + dy * c0.R * 0.6 + 'px)'; }
         e.preventDefault();
       }, { passive: false });
       stick.addEventListener('touchend', function () { G.touch.roll = 0; G.touch.pitch = 0; knob.style.transform = ''; });

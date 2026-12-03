@@ -327,12 +327,25 @@ var SF = window.SF || (window.SF = {});
       // CCIP
       var w = p.weapon();
       if (w && SF.isBombKind(w.def.kind) && !p.grounded) this.ccip(g, ctx, w);
+      else if (!p.grounded && p.fwd.y < -0.02 && p.altitude() < 3500) this.ccipDirect(g, ctx, w && w.def.kind === 'rocket' ? w.def : null);
       // ИК-захват
       if (w && w.def.kind === 'ir') { ctx.strokeStyle = g.irCand ? COL.yel : 'rgba(125,255,154,0.25)'; ctx.setLineDash([3, 6]); ctx.beginPath(); ctx.arc(cx, cy, Math.tan(Math.min(60, w.def.cone) * DEG) / Math.tan(g.camera.fov * DEG / 2) * Hh / 2, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
       // кнопки отсека
       ctx.font = '600 13px Rubik, Arial';
     },
 
+    // точка падения снарядов пушки / НАР по земле (CCIP)
+    ccipDirect: function (g, ctx, rk) {
+      var imp = g.directImpact(g.player, rk); if (!imp || imp.d > (rk ? 4000 : 2600)) return;
+      var s = this.project(g, new THREE.Vector3(imp.x, imp.y, imp.z)); if (!s) return;
+      var near = g.nearestEnemyGroundTo(imp, 30), col = near ? COL.yel : COL.hud;
+      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(s.x, s.y, rk ? 16 : 11, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s.x, s.y, 2, 0, 7); ctx.fill();
+      ctx.font = '600 11px Rubik, Arial'; ctx.textAlign = 'left';
+      ctx.fillText((rk ? 'НАР ' : 'ПУШКА ') + (imp.d / 1000).toFixed(1) + ' км', s.x + (rk ? 20 : 15), s.y + 4);
+      ctx.lineWidth = 1.5;
+    },
     ccip: function (g, ctx, w) {
       var p = g.player;
       var imp = g.predictImpact(p.pos, p.vel, 1, true);

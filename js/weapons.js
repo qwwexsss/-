@@ -212,6 +212,7 @@ SF.Game = SF.Game || {};
         var err = (1 - (acc || 0.4)) * 0.03;
         dir.x += (Math.random() - 0.5) * err; dir.y += (Math.random() - 0.5) * err; dir.z += (Math.random() - 0.5) * err; dir.normalize();
       } else {
+        dir = this.touchAssist(ac, dir, null);
         dir.x += (Math.random() - 0.5) * 0.004; dir.y += (Math.random() - 0.5) * 0.004; dir.z += (Math.random() - 0.5) * 0.004; dir.normalize();
       }
       var b = { pos: ac.pos.clone().addScaledVector(ac.fwd, ac.radius * 0.6), vel: dir.multiplyScalar(1000).addScaledVector(ac.vel, 1), life: 2.2, owner: ac, side: ac.side, dmg: heavy ? 11 : (ac.spec.gun && /30/.test(ac.spec.gun.name) ? 8 : 5.5), heavy: heavy };
@@ -240,6 +241,20 @@ SF.Game = SF.Game || {};
               e.damage(b.dmg, b.owner, 'Пушка');
               if (b.owner && b.owner.isPlayer) { this.stats.gunHits++; this.markHit(e); }
               this.fx.puff(b.pos, null, 0.3, 1.5, 3, SF.COL.yellow, SF.COL.orange, { fire: 1 });
+              hit = true; break;
+            }
+          }
+        }
+        // прямое попадание по технике (30-мм бронебойные у штурмовиков — особенно)
+        if (!hit && b.dmg > 0 && b.owner && b.owner.kind === 'air') {
+          for (var q = 0; q < ents.length; q++) {
+            var u = ents[q];
+            if (!u.alive || (u.kind !== 'ground' && u.kind !== 'ship') || u.side === b.side || (u.def && u.def.marker)) continue;
+            if (Math.abs(u.pos.x - b.pos.x) > 80 || Math.abs(u.pos.z - b.pos.z) > 80) continue;
+            if (segSphere(p0, b.pos, tv2.copy(u.pos).setY(u.pos.y + 2), u.radius + 1.5)) {
+              var wasA = u.alive; u.damage(b.dmg * (b.heavy ? 2.4 : 1.2), b.owner, 'Пушка');
+              if (b.owner.isPlayer) { if (u.side === 'blue') this.onFriendlyFire(u, wasA && !u.alive); else { this.stats.gunHits++; this.markHit(u); } }
+              this.fx.puff(b.pos, null, 0.3, 2, 4, SF.COL.yellow, SF.COL.orange, { fire: 1 });
               hit = true; break;
             }
           }
@@ -385,14 +400,44 @@ SF.Game = SF.Game || {};
       return { x: px, y: this.world.ground(px, pz), z: pz, t: t };
     },
 
+    // точка встречи пушечных снарядов (rk=null) или НАР с землёй
+    directImpact: function (ac, rk) {
+      var sp = rk ? rk.speed : 1000, gk = rk ? 0.6 : 0.5;
+      var vx = ac.fwd.x * sp + ac.vel.x, vy = ac.fwd.y * sp + ac.vel.y - (rk ? 0.005 * sp : 0), vz = ac.fwd.z * sp + ac.vel.z;
+      var x = ac.pos.x, y = ac.pos.y, z = ac.pos.z;
+      for (var t = 0; t < 6; t += 0.04) {
+        vy -= G * gk * 0.04; x += vx * 0.04; y += vy * 0.04; z += vz * 0.04;
+        var gy = this.world.ground(x, z);
+        if (y <= gy) return { x: x, y: gy, z: z, t: t, d: Math.hypot(x - ac.pos.x, y - ac.pos.y, z - ac.pos.z) };
+      }
+      return null;
+    },
+    nearestEnemyGroundTo: function (p, r) {
+      var best = null, bd = r * r;
+      for (var i = 0; i < this.entities.length; i++) {
+        var e = this.entities[i];
+        if (!e.alive || (e.kind !== 'ground' && e.kind !== 'ship') || e.side === 'blue' || e.side === 'neutral' || e.def.marker) continue;
+        var dx = e.pos.x - p.x, dz = e.pos.z - p.z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = e; }
+      }
+      return best;
+    },
+    // помощь прицеливания на сенсорном управлении: снаряды «доворачивают» к цели рядом с точкой падения
+    touchAssist: function (ac, dir, rk) {
+      if (!ac.isPlayer || !SF.HUD.touch) return dir;
+      var imp = this.directImpact(ac, rk); if (!imp) return dir;
+      var e = this.nearestEnemyGroundTo(imp, rk ? 40 : 28); if (!e) return dir;
+      // сдвигаем направление на величину промаха, видимую из кабины
+      var off = tv3.set(e.pos.x - imp.x, e.pos.y - imp.y, e.pos.z - imp.z).multiplyScalar(1 / Math.max(300, imp.d));
+      return dir.clone().add(off.multiplyScalar(0.85)).normalize();
+    },
     // ---------------- НАР ----------------
     fireRockets: function (ac, wid) {
       var def = SF.WEAPONS[wid];
       if (!ac.ammo[wid]) return;
       ac.ammo[wid]--;
-      var n = Math.min(def.salvo, 6);
+      var n = Math.min(def.salvo, 6), base = this.touchAssist(ac, ac.fwd.clone(), def);
       for (var i = 0; i < n; i++) {
-        var dir = ac.fwd.clone(); dir.x += (Math.random() - 0.5) * 0.02; dir.y += (Math.random() - 0.5) * 0.02 - 0.005; dir.z += (Math.random() - 0.5) * 0.02; dir.normalize();
+        var dir = base.clone(); dir.x += (Math.random() - 0.5) * 0.02; dir.y += (Math.random() - 0.5) * 0.02 - 0.005; dir.z += (Math.random() - 0.5) * 0.02; dir.normalize();
         var r = { def: def, owner: ac, side: ac.side, pos: ac.pos.clone().addScaledVector(ac.up, -2).addScaledVector(dir, i * 6), vel: dir.multiplyScalar(def.speed).addScaledVector(ac.vel, 1), t: 0 };
         r.mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.8, 5), SF.mats().missile); r.mesh.rotation.order = 'YXZ';
         this.scene.add(r.mesh);

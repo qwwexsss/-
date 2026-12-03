@@ -241,13 +241,13 @@ var SF = window.SF || (window.SF = {});
   };
 
   World.prototype.buildTrees = function (scene, quality) {
-    var cnt = quality === 'low' ? 1500 : quality === 'high' ? 6000 : 3500;
+    var cnt = quality === 'low' ? 1500 : quality === 'high' ? 6000 : SF.isMobile ? 2500 : 3500;
     var pal = this.pal;
     var geo = new THREE.ConeGeometry(1, 2.6, 7);
     geo.translate(0, 1.3, 0);
     var mat = new THREE.MeshLambertMaterial({ color: pal.tree });
     var im = new THREE.InstancedMesh(geo, mat, cnt);
-    var rgeo = new THREE.IcosahedronGeometry(1, 1); rgeo.scale(1, 1.1, 1); rgeo.translate(0, 1.5, 0);
+    var rgeo = new THREE.IcosahedronGeometry(1, SF.isMobile || quality === 'low' ? 0 : 1); rgeo.scale(1, 1.1, 1); rgeo.translate(0, 1.5, 0);
     var rmat = new THREE.MeshLambertMaterial({ color: new THREE.Color(pal.tree).lerp(new THREE.Color(0x9ccf5a), 0.35) });
     var rim = new THREE.InstancedMesh(rgeo, rmat, cnt), rn = 0;
     var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pp = new THREE.Vector3();
@@ -418,7 +418,7 @@ var SF = window.SF || (window.SF = {});
     var k = Wt.clouds * (quality === 'low' ? 0.5 : quality === 'high' ? 1.2 : 0.85);
     var clusters = Math.floor(90 * k);
     var per = 7;
-    var geo = new THREE.IcosahedronGeometry(1, 3);
+    var geo = new THREE.IcosahedronGeometry(1, quality === 'high' && !SF.isMobile ? 3 : SF.isMobile || quality === 'low' ? 1 : 2);
     var night = !!T.moon;
     var col = new THREE.Color(night ? 0x2a3348 : 0xffffff);
     if (Wt.gray) col.lerp(new THREE.Color(night ? 0x1a2030 : 0x8d949b), Wt.gray * 0.8);
