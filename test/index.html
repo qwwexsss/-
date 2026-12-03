@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>SKYFRONT — воздушная война</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hudwrap">
+  <canvas id="hud"></canvas>
+  <div id="objectives"></div>
+  <div id="radio"></div>
+  <div id="feed"></div>
+  <div id="hint"></div>
+  <div id="flash"></div>
+  <div id="callout"></div>
+  <div id="objtoast"></div>
+  <div id="banner"></div>
+  <div id="dmgflash"></div>
+  <div id="endprompt">Backspace — завершить миссию · или вернитесь и сядьте для бонуса</div>
+  <div id="cmdmenu"><b>Команды ведомым</b><div>1 — Держать строй</div><div>2 — Свободная охота</div><div>3 — Атаковать мою цель</div><div>4 — Прикрыть бомбардировщики</div><div>5 — Прикрыть меня</div><div>6 — Возврат на базу</div></div>
+  <div id="infowrap"></div>
+  <div id="mapwrap"><canvas id="mapcv"></canvas></div>
+  <div id="touch"></div>
+</div>
+
+<div id="ui"></div>
+<div id="pause"></div>
+<div id="loading"><div class="spinner"></div><div>Загрузка…</div></div>
+
+<script src="js/vendor/three.min.js"></script>
+<script src="js/data/weapons.js"></script>
+<script src="js/data/aircraft.js"></script>
+<script src="js/models.js"></script>
+<script src="js/world.js"></script>
+<script src="js/objects.js"></script>
+<script src="js/effects.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/save.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/game.js"></script>
+<script src="js/cockpit.js"></script>
+<script src="js/pilotcam.js"></script>
+<script src="js/weapons.js"></script>
+<script src="js/missions.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

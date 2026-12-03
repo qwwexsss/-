@@ -1329,6 +1329,7 @@ var SF = window.SF || (window.SF = {});
   SF.Missions = {
     // доступность миссии: предыдущая по порядку в кампании пройдена
     available: function (m) {
+      if (SF.TEST) return true;
       if (m.camp === 'free' || m.camp === 'special' || m.camp === 'hist') return true;
       if (m.bonus) return true;
       var prev = M.filter(function (x) { return x.camp === m.camp && x.order < m.order && !x.bonus; }).sort(function (a, b) { return b.order - a.order; })[0];

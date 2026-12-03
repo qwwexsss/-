@@ -295,3 +295,5 @@ kbd { background: #13222f; border: 1px solid var(--line); border-radius: 3px; pa
 .dnotes{margin-top:10px;font-size:13px;line-height:1.4;color:#ffd9a0}
 .dnotes p{margin:4px 0}
 .bfront{font-size:13px;color:#cfe3ff;background:rgba(40,70,110,.35);padding:6px 10px;border-radius:6px;margin:6px 0}
+
+.testbadge{display:block;font-size:11px;letter-spacing:1px;color:#ffd04a;font-weight:700;margin-top:2px}
