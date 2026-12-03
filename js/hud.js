@@ -95,6 +95,7 @@ var SF = window.SF || (window.SF = {});
         this.markers(g, ctx);
         if (p.alive) {
           if (g.camMode === 'sensor') this.sensorHud(g, ctx);
+          else if (g.camMode === 'pilot') this.pilotHud(g, ctx);
           else this.flightHud(g, ctx);
         }
         this.radar(g, ctx);
@@ -257,6 +258,15 @@ var SF = window.SF || (window.SF = {});
       }
     },
 
+    // камера на пилота: только короткая строка данных и предупреждения
+    pilotHud: function (g, ctx) {
+      var p = g.player, cx = this.W / 2, y = this.touch ? 70 : 30;
+      ctx.textAlign = 'center'; ctx.fillStyle = COL.hud; ctx.font = '700 15px Rubik, Arial';
+      ctx.fillText(Math.round(SF.kmh(p.speed)) + ' км/ч   ' + Math.round(p.pos.y) + ' м   G ' + p.g.toFixed(1), cx, y);
+      ctx.font = '700 15px Rubik';
+      if (!p.grounded && p.speed < (p.stallEff || p.stallU) * 1.05) { ctx.fillStyle = COL.red; ctx.fillText('СВАЛИВАНИЕ', cx, y + 22); }
+      else if (!p.grounded && p.altitude() < 150 && p.vel.y < -15 && !p.gearDown) { ctx.fillStyle = COL.red; ctx.fillText('ЗЕМЛЯ! ВЫВОД!', cx, y + 22); }
+    },
     flightHud: function (g, ctx) {
       var p = g.player, W = this.W, Hh = this.H, cx = W / 2, cy = Hh / 2;
       var cockpit = g.camMode === 'cockpit';

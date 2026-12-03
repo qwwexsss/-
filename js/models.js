@@ -695,8 +695,8 @@ var SF = window.SF || (window.SF = {});
       for (var i = 0; i < n; i++) dst.quad(A[i], B[i], B[i + 1], A[i + 1]);
     }
     var gm = new THREE.Mesh(gl.build(), c.gold ? new THREE.MeshPhongMaterial({ color: 0x8a7a3a, specular: 0xffeeaa, shininess: 90, side: THREE.DoubleSide }) : MAT.glass);
-    g.add(gm);
-    var fm = new THREE.Mesh(fr.build(), MAT.dark); fm.scale.set(1.02, 1.01, 1); g.add(fm);
+    gm.userData.canopy = 1; g.add(gm);
+    var fm = new THREE.Mesh(fr.build(), MAT.dark); fm.scale.set(1.02, 1.01, 1); fm.userData.canopy = 1; g.add(fm);
     c.y = body.topAt(c.z) - c.h * 0.18;
   }
 
@@ -839,7 +839,7 @@ var SF = window.SF || (window.SF = {});
       var c = P.canopy;
       var cg = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2);
       var cm = new THREE.Mesh(cg, c.gold ? new THREE.MeshPhongMaterial({ color: 0x8a7a3a, specular: 0xffeeaa, shininess: 90 }) : MAT.glass);
-      cm.scale.set(c.w / 2, c.h, c.l / 2); cm.position.set(0, c.y, c.z); g.add(cm);
+      cm.scale.set(c.w / 2, c.h, c.l / 2); cm.position.set(0, c.y, c.z); cm.userData.canopy = 1; g.add(cm);
       if (c.facet) { cm.geometry = new THREE.SphereGeometry(1, 4, 2, Math.PI / 4, Math.PI * 2, 0, Math.PI / 2); }
     }
     if (P.windows && BB && !P.windows.fw) {
