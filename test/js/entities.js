@@ -205,7 +205,7 @@ var SF = window.SF || (window.SF = {});
     }
     // угол атаки: нос выше вектора скорости — тем сильнее, чем больше перегрузка и меньше скорость
     var nz = pr * this.speed / G * 1.1 + this.up.y, sr = stallEff / Math.max(20, this.speed);
-    var alpha = vtolHover ? 0 : Math.max(-0.12, Math.min(0.42, 0.24 * nz * sr * sr));
+    var alpha = vtolHover ? 0 : Math.max(-0.12, Math.min(0.42, 0.24 * (nz - Math.max(0, this.up.y)) * sr * sr)); // балансировка: в горизонте 1g держит высоту
     this.alpha = (this.alpha || 0) + (alpha - (this.alpha || 0)) * Math.min(1, dt * 5);
     this.vel.copy(this.fwd).multiplyScalar(Math.cos(this.alpha)).addScaledVector(this.up, -Math.sin(this.alpha)).multiplyScalar(this.speed);
     this.vel.y -= sink;

@@ -77,19 +77,20 @@ var SF = window.SF || (window.SF = {});
   var MAT = {};
   function mats() {
     if (MAT.body) return MAT;
-    MAT.body = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 38, specular: 0x3a3a3a });
-    MAT.glass = new THREE.MeshPhongMaterial({ color: 0x15263b, emissive: 0x0a1626, specular: 0xe6f2ff, shininess: 150, side: THREE.DoubleSide });
+    // металл с отражением неба (окружение задаёт World.setupSky)
+    MAT.body = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, metalness: 0.05, roughness: 0.55, envMapIntensity: 0.5 });
+    MAT.glass = new THREE.MeshStandardMaterial({ color: 0x1a2c42, emissive: 0x050b14, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.4, side: THREE.DoubleSide });
     MAT.dark = new THREE.MeshLambertMaterial({ color: 0x2a2d31, side: THREE.DoubleSide });
     MAT.tire = new THREE.MeshLambertMaterial({ color: 0x18191b });
     MAT.metal = new THREE.MeshLambertMaterial({ color: 0x8a8f94 });
-    MAT.noz = new THREE.MeshPhongMaterial({ color: 0x55585c, specular: 0x666666, shininess: 30, side: THREE.DoubleSide });
+    MAT.noz = new THREE.MeshStandardMaterial({ color: 0x5a5d62, metalness: 0.8, roughness: 0.42, side: THREE.DoubleSide });
     MAT.flame = new THREE.MeshBasicMaterial({ color: 0xffd23a, transparent: true, opacity: 0.9, depthWrite: false });
     MAT.flameCore = new THREE.MeshBasicMaterial({ color: 0xfff6d0, transparent: true, opacity: 0.95, depthWrite: false });
     MAT.prop = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide });
     MAT.navR = new THREE.MeshBasicMaterial({ color: 0xff3030 });
     MAT.navG = new THREE.MeshBasicMaterial({ color: 0x30ff60 });
     MAT.white = new THREE.MeshLambertMaterial({ color: 0xf2f2f2 });
-    MAT.missile = new THREE.MeshLambertMaterial({ color: 0xe9ecee });
+    MAT.missile = new THREE.MeshStandardMaterial({ color: 0xe9ecee, metalness: 0.25, roughness: 0.45 });
     MAT.bomb = new THREE.MeshLambertMaterial({ color: 0x5b6449 });
     MAT.bombGray = new THREE.MeshLambertMaterial({ color: 0x7c8186 });
     MAT.yellow = new THREE.MeshLambertMaterial({ color: 0xd9b23a });
