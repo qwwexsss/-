@@ -26,6 +26,10 @@ var SF = window.SF || (window.SF = {});
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(this.p.length), 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(creaseNormals(this.p, 38), 3));
+    // второй и третий цвета камуфляжа и масштаб пятен (0 — без камуфляжа): пятна рисует шейдер попиксельно
+    g.setAttribute('cA', new THREE.Float32BufferAttribute(new Float32Array(this.p.length), 3));
+    g.setAttribute('cB', new THREE.Float32BufferAttribute(new Float32Array(this.p.length), 3));
+    g.setAttribute('cf', new THREE.Float32BufferAttribute(new Float32Array(this.p.length / 3), 1));
     g.userData.roles = this.r.slice();
     return g;
   };
@@ -78,7 +82,34 @@ var SF = window.SF || (window.SF = {});
   function mats() {
     if (MAT.body) return MAT;
     // металл с отражением неба (окружение задаёт World.setupSky)
-    MAT.body = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, metalness: 0.05, roughness: 0.55, envMapIntensity: 0.5 });
+    MAT.body = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, metalness: 0.08, roughness: 0.6, envMapIntensity: 0.55 });
+    // обшивка: попиксельный камуфляж, швы панелей, люки, подтёки и потёртости краски (в координатах модели)
+    MAT.body.onBeforeCompile = function (sh) {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 cA; attribute vec3 cB; attribute float cf;\nvarying vec3 vOP; varying vec3 vON; varying vec3 vCA; varying vec3 vCB; varying float vCF;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position; vON = normal; vCA = cA; vCB = cB; vCF = cf;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vOP; varying vec3 vON; varying vec3 vCA; varying vec3 vCB; varying float vCF;\n' +
+          'float sfH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' +
+          'float sfN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(sfH(i), sfH(i + vec2(1.0, 0.0)), f.x), mix(sfH(i + vec2(0.0, 1.0)), sfH(i + vec2(1.0, 1.0)), f.x), f.y); }\n' +
+          'float sfF(vec2 p){ return sfN(p) * 0.62 + sfN(p * 2.13 + 5.2) * 0.26 + sfN(p * 4.7 + 1.7) * 0.12; }\n' +
+          'float sfLine(float u, float w0){ float w = max(fwidth(u) * 1.1, w0); float d = min(fract(u), 1.0 - fract(u)); return (1.0 - smoothstep(0.0, w, d)) * (1.0 - smoothstep(0.04, 0.16, fwidth(u))); }\n' +
+          'float sfGrime = 0.5;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n{\n' +
+          ' vec3 op = vOP; vec3 an = abs(normalize(vON));\n' +
+          ' if (vCF > 0.0) { float n1 = sfF(op.xz * vCF * 0.9 + vec2(7.0, 0.0) + op.y * vCF * 0.35); float e = fwidth(n1) * 1.2 + 0.006;\n' +
+          '   vec3 c = mix(diffuseColor.rgb, vCA, smoothstep(0.44 - e, 0.44 + e, n1)); diffuseColor.rgb = mix(c, vCB, smoothstep(0.62 - e, 0.62 + e, n1)); }\n' +
+          ' float L = sfLine(op.z / 1.35 + 0.17, 0.006) + sfLine(op.z / 0.45, 0.004) * 0.25 * step(0.6, sfH(floor(vec2(op.z / 1.35, op.x / 1.7))));\n' +
+          ' L += sfLine(op.x / 1.7 + 0.5, 0.006) * smoothstep(0.5, 0.7, an.y) + sfLine(op.y / 0.95 + 0.3, 0.006) * smoothstep(0.5, 0.7, an.x);\n' +
+          ' float rv = sfLine(op.z / 0.11, 0.08) * sfLine(op.z / 1.35 + 0.17 + 0.03, 0.03) * 0.5;\n' +
+          ' diffuseColor.rgb *= 1.0 - 0.2 * min(1.0, L) - rv * 0.15;\n' +
+          ' sfGrime = sfF(vec2(op.x * 2.6, op.z * 0.22));\n' +
+          ' float top = smoothstep(0.5, 0.9, an.y);\n' +
+          ' diffuseColor.rgb *= (0.955 + 0.09 * sfN(op.xz * 1.7 + op.y)) * (1.0 - 0.09 * smoothstep(0.55, 0.85, sfGrime) * (0.4 + 0.6 * top));\n' +
+          '}')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.82 + 0.4 * sfGrime), 0.3, 0.95);');
+    };
+    MAT.body.customProgramCacheKey = function () { return 'sfbody1'; };
     MAT.glass = new THREE.MeshStandardMaterial({ color: 0x1a2c42, emissive: 0x050b14, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.4, side: THREE.DoubleSide });
     MAT.dark = new THREE.MeshLambertMaterial({ color: 0x2a2d31, side: THREE.DoubleSide });
     MAT.tire = new THREE.MeshLambertMaterial({ color: 0x18191b });
@@ -1033,6 +1064,8 @@ var SF = window.SF || (window.SF = {});
     var skin = null;
     if (skinId && skinId !== 'factory') skin = SF.SKINS.filter(function (s) { return s.id === skinId; })[0];
     var geo = body.geometry, pos = geo.attributes.position.array, col = geo.attributes.color.array, nrm = geo.attributes.normal.array;
+    var ca = geo.attributes.cA ? geo.attributes.cA.array : null, cb = geo.attributes.cB ? geo.attributes.cB.array : null, cfa = geo.attributes.cf ? geo.attributes.cf.array : null;
+    var tA = new THREE.Color(), tB = new THREE.Color(), belly = new THREE.Color(0x9cb9d4);
     var roles = geo.userData.roles;
     var m = spec.m;
     var c1 = new THREE.Color(m.col), c2 = new THREE.Color(m.col2 != null ? m.col2 : m.col).multiplyScalar(m.col2 != null ? 1 : 0.88);
@@ -1049,32 +1082,41 @@ var SF = window.SF || (window.SF = {});
     if (factoryCamo === 4) camoCols = [new THREE.Color(0xaabdd0), new THREE.Color(0x6c8aad), new THREE.Color(0xe0e8ef)]; // «голубой» камуфляж Су-27
     if (factoryCamo === 5) camoCols = [new THREE.Color(0xa9b3bc), new THREE.Color(0x6c7986), new THREE.Color(0x8b96a1)]; // двухтонный серый МиГ-29
     var sc = skin ? skin.cols.map(function (c) { return new THREE.Color(c); }) : null;
+    // низ/верх по геометрии (нормали разных частей ориентированы по-разному): грань ниже средней высоты своей ячейки — нижняя
+    var cellY = {}, cellK = function (x, z) { return Math.floor(x / 0.7) + ',' + Math.floor(z / 0.7); };
+    for (var t0 = 0; t0 < roles.length; t0++) { var j0 = t0 * 9, kk = cellK((pos[j0] + pos[j0 + 3] + pos[j0 + 6]) / 3, (pos[j0 + 2] + pos[j0 + 5] + pos[j0 + 8]) / 3), cyy = (pos[j0 + 1] + pos[j0 + 4] + pos[j0 + 7]) / 3; var ce = cellY[kk] || (cellY[kk] = [0, 0]); ce[0] += cyy; ce[1]++; }
     for (var t = 0; t < roles.length; t++) {
       var i = t * 9;
       var cx = (pos[i] + pos[i + 3] + pos[i + 6]) / 3, cy = (pos[i + 1] + pos[i + 4] + pos[i + 7]) / 3, cz = (pos[i + 2] + pos[i + 5] + pos[i + 8]) / 3;
-      var ny = nrm[i + 1];
-      var role = roles[t];
+      var ny = nrm[i + 1], ce2 = cellY[cellK(cx, cz)], low = Math.abs(ny) > 0.45 && ce2 && cy < ce2[0] / ce2[1] - 0.02;
+      var role = roles[t], camo = 0;
       if (role === 'd') tmp.copy(cD);
       else if (role === 'n' && !skin) tmp.copy(cN);
       else if (sc) {
-        if (skin.pat === 'camo') { var v = vnoise(cx * camoF + 3, cz * camoF + cy * camoF * 0.5); tmp.copy(sc[v < 0.4 ? 0 : v < 0.66 ? 1 : 2 % sc.length]); }
+        if (skin.pat === 'camo') { tmp.copy(sc[0]); tA.copy(sc[1 % sc.length]); tB.copy(sc[2 % sc.length]); camo = camoF; }
         else if (skin.pat === 'digital') { var v2 = hash3(Math.floor(cx * 0.8), Math.floor(cy * 0.8), Math.floor(cz * 0.8)); tmp.copy(sc[Math.floor(v2 * sc.length) % sc.length]); }
         else if (skin.pat === 'stripes') { tmp.copy(sc[(Math.floor(cz * 0.6 + Math.abs(cx) * 0.3) % 2 + 2) % 2]); }
-        else { tmp.copy(ny < -0.2 ? sc[1] : sc[0]); if (skin.id === 'redstar' && role === 'w' && ny > 0) tmp.copy(Math.abs(cx) > 3 ? sc[1] : sc[0]); }
-      } else if (camoCols) { var v3 = vnoise(cx * camoF + 7, cz * camoF); tmp.copy(camoCols[v3 < 0.4 ? 0 : v3 < 0.68 ? 1 : 2]); if (ny < -0.45 && factoryCamo >= 4) tmp.copy(camoCols[2]).lerp(c1, 0.3); }
-      else { tmp.copy(role === 'w' || role === 'f' ? c2 : c1); if (ny < -0.5) tmp.multiplyScalar(0.92); }
-      if (role === 'f') tmp.multiplyScalar(0.8);
+        else { tmp.copy(low ? sc[1] : sc[0]); if (skin.id === 'redstar' && role === 'w' && !low) tmp.copy(Math.abs(cx) > 3 ? sc[1] : sc[0]); }
+      } else if (camoCols) {
+        tmp.copy(camoCols[0]); tA.copy(camoCols[1]); tB.copy(camoCols[2]); camo = camoF;
+        if (low && factoryCamo >= 4) { tmp.copy(camoCols[2]).lerp(c1, 0.3); camo = 0; }
+        if (low && (factoryCamo === 1 || factoryCamo === 3)) { tmp.copy(belly); camo = 0; } // светло-голубое брюхо штурмовиков
+      }
+      else { tmp.copy(role === 'w' || role === 'f' ? c2 : c1); if (low) tmp.multiplyScalar(0.92); }
+      if (role === 'f') { tmp.multiplyScalar(0.8); tA.multiplyScalar(0.8); tB.multiplyScalar(0.8); }
       // антибликовая панель перед фонарём
-      if (cv && role === 'b' && ny > 0.45 && cz > cv.z + cv.l * 0.45 && cz < cv.z + cv.l * 0.5 + L * 0.075 && Math.abs(cx) < (cv.w || 1) * 0.42) tmp.copy(cGlare);
+      if (cv && role === 'b' && ny > 0.45 && cz > cv.z + cv.l * 0.45 && cz < cv.z + cv.l * 0.5 + L * 0.075 && Math.abs(cx) < (cv.w || 1) * 0.42) { tmp.copy(cGlare); camo = 0; }
       // копоть и металл у сопел
-      if (jet && role === 'b' && cz < zSoot) tmp.lerp(cSoot, Math.min(0.75, (zSoot - cz) / (L * 0.1) * 0.75));
+      if (jet && role === 'b' && cz < zSoot) { var sk = Math.min(0.75, (zSoot - cz) / (L * 0.1) * 0.75); tmp.lerp(cSoot, sk); tA.lerp(cSoot, sk); tB.lerp(cSoot, sk); }
       for (var k = 0; k < 3; k++) {
         // мягкая светотень окраски: низ светлее, верх чуть темнее — форма читается лучше
-        var vy = nrm[i + k * 3 + 1], sh = role === 'd' ? 1 : 1 + (vy < 0 ? -vy * 0.16 : -vy * 0.05);
+        var sh = 1;
         col[i + k * 3] = Math.min(1, tmp.r * sh); col[i + k * 3 + 1] = Math.min(1, tmp.g * sh); col[i + k * 3 + 2] = Math.min(1, tmp.b * sh);
+        if (ca) { ca[i + k * 3] = Math.min(1, tA.r * sh); ca[i + k * 3 + 1] = Math.min(1, tA.g * sh); ca[i + k * 3 + 2] = Math.min(1, tA.b * sh); cb[i + k * 3] = Math.min(1, tB.r * sh); cb[i + k * 3 + 1] = Math.min(1, tB.g * sh); cb[i + k * 3 + 2] = Math.min(1, tB.b * sh); cfa[t * 3 + k] = camo; }
       }
     }
     geo.attributes.color.needsUpdate = true;
+    if (ca) { geo.attributes.cA.needsUpdate = true; geo.attributes.cB.needsUpdate = true; geo.attributes.cf.needsUpdate = true; }
     // перекраска стреловидных консолей
     (ud.vg || []).forEach(function (p) {
       var gg = p.children[0].geometry, cc = gg.attributes.color.array, pp = gg.attributes.position.array;
@@ -1103,6 +1145,12 @@ var SF = window.SF || (window.SF = {});
     grp.add(new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshLambertMaterial({ color: color })));
     return grp;
   }
+  // звезда ВВС России: красная, белая кайма и тонкий красный кант
+  function redStar(r) {
+    var grp = new THREE.Group();
+    [[1.24, 0xb81c22], [1.16, 0xf2f2f0], [1, 0xc8202a]].forEach(function (l, i) { var st = star(r * 0.9 * l[0], l[1]); st.position.z = i * 0.006; grp.add(st); });
+    return grp;
+  }
   function roundel(r, cols) {
     var grp = new THREE.Group();
     cols.forEach(function (c, i) {
@@ -1114,7 +1162,7 @@ var SF = window.SF || (window.SF = {});
   function insignia(nation, r) {
     switch (nation) {
       case 'us': var g = roundel(r, [0x1f2d5a]); var s = star(r * 0.85, 0xffffff); s.position.z = 0.01; g.add(s); return g;
-      case 'ru': return star(r, 0xc8202a, 0xffffff);
+      case 'ru': return redStar(r);
       case 'cn': return star(r, 0xc8202a, 0xe8c547);
       case 'eu': return roundel(r, [0x1e3a8a, 0xffffff, 0xd2232a]);
       case 'tr': return roundel(r, [0xd2232a, 0xffffff, 0xd2232a]);

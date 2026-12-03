@@ -304,13 +304,27 @@ var SF = window.SF || (window.SF = {});
   World.prototype.buildTrees = function (scene, quality) {
     var cnt = quality === 'low' ? 1500 : quality === 'high' ? 6000 : SF.isMobile ? 2500 : 3500;
     var pal = this.pal;
-    var geo = new THREE.ConeGeometry(1, 2.6, 7);
-    geo.translate(0, 1.3, 0);
-    var mat = new THREE.MeshLambertMaterial({ color: pal.tree });
+    // ель: три яруса хвои и ствол; лиственное: крона из нескольких «шаров» и ствол. Цвета вершин + оттенок на экземпляр
+    var tc = new THREE.Color(pal.tree), dk = tc.clone().multiplyScalar(0.7), lt = tc.clone().lerp(new THREE.Color(0x8fbf5a), 0.2), trunk = 0x4a3a2a;
+    var Mg = SF.MergeGeo, low = SF.isMobile || quality === 'low';
+    var mc = new Mg();
+    mc.cyl(trunk, 0.09, 0.13, 0.7, 5, 0, 0.35, 0);
+    mc.add(new THREE.ConeGeometry(1, 1.25, 8), dk.getHex(), 0, 1.05, 0);
+    mc.add(new THREE.ConeGeometry(0.78, 1.05, 8), tc.getHex(), 0, 1.65, 0, 0, 0.4, 0);
+    mc.add(new THREE.ConeGeometry(0.52, 0.9, 8), lt.getHex(), 0, 2.2, 0, 0, 0.8, 0);
+    var geo = mc.mesh().geometry;
+    var mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     var im = new THREE.InstancedMesh(geo, mat, cnt);
-    var rgeo = new THREE.IcosahedronGeometry(1, SF.isMobile || quality === 'low' ? 0 : 1); rgeo.scale(1, 1.1, 1); rgeo.translate(0, 1.5, 0);
-    var rmat = new THREE.MeshLambertMaterial({ color: new THREE.Color(pal.tree).lerp(new THREE.Color(0x9ccf5a), 0.35) });
+    var rc = tc.clone().lerp(new THREE.Color(0x9ccf5a), 0.35), mr = new Mg();
+    mr.cyl(trunk, 0.1, 0.15, 1.1, 5, 0, 0.55, 0);
+    var ico = function () { return new THREE.IcosahedronGeometry(1, low ? 0 : 1); };
+    mr.add(ico(), rc.clone().multiplyScalar(0.82).getHex(), 0, 1.45, 0, 0, 0, 0, 0.85, 0.75, 0.85);
+    mr.add(ico(), rc.getHex(), 0.35, 1.75, 0.15, 0, 0, 0, 0.6, 0.55, 0.6);
+    mr.add(ico(), rc.clone().lerp(new THREE.Color(0xc8e07a), 0.25).getHex(), -0.3, 1.85, -0.2, 0, 0, 0, 0.55, 0.5, 0.55);
+    var rgeo = mr.mesh().geometry;
+    var rmat = new THREE.MeshLambertMaterial({ vertexColors: true });
     var rim = new THREE.InstancedMesh(rgeo, rmat, cnt), rn = 0;
+    var vcol = new THREE.Color();
     var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pp = new THREE.Vector3();
     var n = 0, tries = 0, size = this.map.size * 0.9;
     var rnd = mulberry(this.map.seed * 77);
@@ -324,13 +338,14 @@ var SF = window.SF || (window.SF = {});
         var lo = this.map.pal === 'desert' ? 160 : 18;
         if (h < lo || h > (this.map.pal === 'arctic' ? 500 : 700)) continue;
         if (this.nearBase(x, z, 900)) continue;
-        var sc = 9 + rnd() * 10;
+        var sc = 6 + rnd() * 7;
         s.set(sc, sc * (0.9 + rnd() * 0.6), sc);
         pp.set(x, h - 1, z);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6);
         m4.compose(pp, q, s);
-        if (this.map.pal !== 'arctic' && rnd() < 0.5) { s.multiplyScalar(0.75); s.y *= 0.8; m4.compose(pp, q, s); rim.setMatrixAt(rn++, m4); n++; }
-        else im.setMatrixAt(n++ - rn, m4);
+        var vb = 0.85 + rnd() * 0.3; vcol.setRGB(vb * (0.95 + rnd() * 0.1), vb, vb * (0.9 + rnd() * 0.15));
+        if (this.map.pal !== 'arctic' && rnd() < 0.5) { s.set(sc * 1.1, sc * (0.9 + rnd() * 0.4), sc * 1.1); m4.compose(pp, q, s); rim.setColorAt(rn, vcol); rim.setMatrixAt(rn++, m4); n++; }
+        else { im.setColorAt(n - rn, vcol); im.setMatrixAt(n++ - rn, m4); }
       }
     }
     im.count = n - rn; rim.count = rn; scene.add(rim); this.rtrees = rim;
