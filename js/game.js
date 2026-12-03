@@ -42,7 +42,14 @@ SF.Game = SF.Game || {};
     friendly: ['Прекратить огонь! Вы бьёте по своим!', 'Внимание! Это дружественные силы!', 'Огонь по своим! Проверяйте цели!'],
     tanker: ['Заправщик на позиции, подходите к конусу.', 'Готов к дозаправке, скорость держу.'],
     takeoff: ['Взлёт разрешаю.', 'Счастливой охоты.', 'Полоса свободна, взлёт.'],
-    carrier_clear: ['Палуба свободна, посадку разрешаю.', 'Авианосец разрешает посадку.']
+    carrier_clear: ['Палуба свободна, посадку разрешаю.', 'Авианосец разрешает посадку.'],
+    fox_ir: ['Пуск! Тепловая пошла!', 'Ракета пошла, тепловая!', 'Пуск ближней!'],
+    fox_rad: ['Пуск! Радарная пошла!', 'Ракета средней дальности, пуск!', 'Пуск, сопровождаю цель!'],
+    bombs: ['Бомбы пошли!', 'Сброс! Груз ушёл!', 'Есть сброс!'],
+    agm: ['Ракета по наземной цели, пуск!', 'Пуск по цели, наведение есть!'],
+    wing_kill: ['Сбил одного! Минус один!', 'Есть! Мой готов!', 'Противник падает, это я его!'],
+    wing_spot: ['Ведущий, бандит у вас на шести!', 'Сзади противник, разворачивайся!', 'Тебя догоняют, ведущий, манёвр!'],
+    ground_thanks: ['Спасибо, небо! Отличная работа!', 'Вот это удар! Продвигаемся!', 'Прямо в точку, благодарим!']
   };
   SF.RADIO = RADIO;
 
@@ -271,6 +278,8 @@ SF.Game = SF.Game || {};
         else if (e.kind === 'ship') { S.shipKills++; this.radio('cmd', 'gkill'); this.killFeed('Потоплен: ' + e.label); }
         else if (!(e.def && e.def.marker)) { S.groundKills++; if (e.objective || e.def.building) this.radio('cmd', 'gkill'); this.killFeed('Уничтожено: ' + e.label); }
         this.reward(e);
+      } else if (killer && killer.side === 'blue' && killer.group === 'wing' && e.kind === 'air' && Math.random() < 0.7) {
+        this.radio('wing', 'wing_kill');
       } else if (e.side === 'blue' && !e.isMissileTarget) {
         S.alliesLost++;
         if (e.kind === 'air') {
@@ -580,6 +589,7 @@ SF.Game = SF.Game || {};
         for (var s = 0; s < steps; s++) this.update(dt);
       }
       this.updateCamera(dt);
+      if (!this.paused) this.feel(dt);
       this.world.update(dt, this.camera.position, this.player.pos);
       this.renderer.render(this.scene, this.camera);
       this.renderBombCam(dt);
@@ -663,7 +673,7 @@ SF.Game = SF.Game || {};
       if (this.evalT <= 0) { this.evalT = 0.4; SF.Missions.evaluate(this); }
       if (this.mission.update) this.mission.update(this, dt);
       // звук
-      if (p.alive) SF.Audio.setEngine(p.throttle, p.ab, p.speed, this.camMode !== 'cockpit', p.spec.cls);
+      if (p.alive) SF.Audio.setEngine(p.throttle, p.ab, p.speed, this.camMode !== 'cockpit', p.spec.cls, p.g);
       else SF.Audio.setEngine(0, 0, 0, true, 'x');
       // предупреждения
       var inc = this.incomingFor(p);
@@ -786,6 +796,70 @@ SF.Game = SF.Game || {};
       var cv = this.renderer.domElement;
       var filt = mode === 'sensor' ? (this.mission.time === 'night' ? 'grayscale(1) invert(1) brightness(0.42) contrast(1.5)' : 'grayscale(1) contrast(1.35) brightness(' + ({ sunset: 1.4, dawn: 1.4 }[this.mission.time] || 1.05) + ')') : '';
       if (cv.style.filter !== filt) cv.style.filter = filt;
+    },
+    // ===== ощущение полёта: перегрузка, бафтинг, потоки воздуха =====
+    feel: function (dt) {
+      var p = this.player, cam = this.camera, mode = this.camMode;
+      // 1) перегрузка: кровь отливает от глаз — края темнеют; отрицательная — краснеют
+      var gl = p.alive && !p.grounded ? p.g : 1;
+      this.gBlood = this.gBlood == null ? 0 : this.gBlood;
+      var tgt = gl > 7 ? Math.min(1, (gl - 7) / 4) : gl < -1.5 ? -Math.min(1, (-gl - 1.5) / 2) : 0;
+      this.gBlood += (tgt - this.gBlood) * Math.min(1, dt * (Math.abs(tgt) > Math.abs(this.gBlood) ? 0.9 : 1.6));
+      var v = this.gVig || (this.gVig = (function () { var d = document.createElement('div'); d.id = 'gvig'; document.getElementById('hudwrap').appendChild(d); return d; })());
+      var a = Math.abs(this.gBlood), sp = p.alive ? Math.max(0, p.speed / p.vmaxU - 0.7) : 0;
+      var op = Math.min(0.92, a * 0.95 + sp * 0.35);
+      if (Math.abs(op - (this._vigOp || 0)) > 0.01) { v.style.opacity = op.toFixed(2); this._vigOp = op; }
+      var red = this.gBlood < -0.05;
+      if (red !== this._vigRed) { v.classList.toggle('red', red); this._vigRed = red; }
+      // 2) бафтинг и тряска: скорость у земли, форсаж, перегрузка, сваливание
+      if (p.alive && !p.grounded && mode !== 'orbit' && mode !== 'flyby') {
+        var alt = p.altitude(), t = this.time;
+        var amp = (p.speed > p.vmaxU * 0.75 && alt < 300 ? (p.speed / p.vmaxU - 0.75) * 0.6 * (1 - alt / 300) : 0) + p.ab * 0.03 + Math.max(0, gl - 6) * 0.025 + (p.speed < p.stallU * 1.15 ? 0.06 : 0);
+        if (amp > 0.002) {
+          var k = mode === 'cockpit' ? 0.012 : 0.06;
+          cam.rotateX((Math.sin(t * 37) + Math.sin(t * 23.3) * 0.6) * amp * k);
+          cam.rotateZ((Math.sin(t * 29.7) + Math.sin(t * 41.1) * 0.5) * amp * k * 0.6);
+        }
+      }
+      // ведомый предупреждает о противнике на хвосте
+      this._sixT = (this._sixT || 0) - dt;
+      if (p.alive && this._sixT < 0) {
+        this._sixT = 1;
+        var en = this.nearestEnemyAir(p, 1800);
+        if (en && tv.copy(en.pos).sub(p.pos).dot(p.fwd) < 0 && this.time - (this._sixCall || -99) > 25 && this.groupAlive('wing').length) { this._sixCall = this.time; this.radio('wing', 'wing_spot'); }
+      }
+      // 3) потоки воздуха: светлые штрихи мимо камеры на большой скорости
+      var S = this.streaks;
+      if (!S) {
+        var N = SF.isMobile ? 24 : 40, gg = new THREE.BufferGeometry();
+        gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3));
+        S = this.streaks = { N: N, pts: [], mesh: new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false })) };
+        S.mesh.frustumCulled = false;
+        for (var i = 0; i < N; i++) S.pts.push(new THREE.Vector3(0, -1e5, 0));
+      }
+      if (S.mesh.parent !== this.scene) this.scene.add(S.mesh);
+      var f = p.alive && !p.grounded ? Math.max(0, Math.min(1, (p.speed / p.vmaxU - 0.45) / 0.4)) : 0;
+      var low = p.alive ? Math.max(0, 1 - p.altitude() / 1500) : 0;
+      S.mesh.material.opacity = f * (0.12 + low * 0.16) * (mode === 'cockpit' ? 0.6 : 1);
+      S.mesh.visible = f > 0.02;
+      if (S.mesh.visible) {
+        var pos = S.mesh.geometry.attributes.position.array, fwd = tv.set(0, 0, -1).applyQuaternion(cam.quaternion);
+        var vel = p.vel, len = 0.012 + f * 0.02;
+        for (var j = 0; j < S.N; j++) {
+          var q = S.pts[j];
+          q.addScaledVector(vel, -dt);
+          var rel = tv2.copy(q).sub(cam.position);
+          if (rel.dot(fwd) < 2 || rel.lengthSq() > 160 * 160) {
+            // новая частица впереди камеры, в стороне от центра
+            var ang = Math.random() * Math.PI * 2, rr = 6 + Math.random() * 22;
+            q.copy(cam.position).addScaledVector(fwd, 60 + Math.random() * 90);
+            q.x += Math.cos(ang) * rr; q.y += Math.sin(ang) * rr * 0.7; q.z += Math.sin(ang * 1.7) * rr * 0.5;
+          }
+          pos[j * 6] = q.x; pos[j * 6 + 1] = q.y; pos[j * 6 + 2] = q.z;
+          pos[j * 6 + 3] = q.x - vel.x * len; pos[j * 6 + 4] = q.y - vel.y * len; pos[j * 6 + 5] = q.z - vel.z * len;
+        }
+        S.mesh.geometry.attributes.position.needsUpdate = true;
+      }
     },
     // окно «камера бомбы» как в War Thunder: ведёт сброшенную бомбу до взрыва
     pipRect: function () {

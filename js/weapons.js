@@ -24,6 +24,11 @@ SF.Game = SF.Game || {};
         if (!owner.ammo[wid]) return null;
         owner.ammo[wid]--;
       }
+      if (owner && owner.isPlayer && def && this.time - (this._foxT || -99) > 6) {
+        this._foxT = this.time;
+        var fk = def.kind === 'ir' ? 'fox_ir' : def.kind === 'radar' ? 'fox_rad' : (def.kind === 'agm' || def.kind === 'arm' || def.kind === 'ship') ? 'agm' : null;
+        if (fk) this.radio('self', fk);
+      }
       opt = opt || {};
       var m = {
         def: def, wid: typeof wid === 'string' ? wid : 'sam', owner: owner, side: owner.side, target: target, alive: true, t: 0,
@@ -261,7 +266,7 @@ SF.Game = SF.Game || {};
         var spread = 1.2 / (b.acc || 1); b.vel.x += (Math.random() - 0.5) * spread; b.vel.z += (Math.random() - 0.5) * spread;
         if (def.kind === 'cluster') b.cluster = true;
         self.bombs.push(b);
-        if (ac.isPlayer) { if (!self.lastBomb || self.lastBomb.ally) self.lastBomb = b; self.stats.bombs++; SF.Audio.release(); }
+        if (ac.isPlayer) { if (!self.lastBomb || self.lastBomb.ally) self.lastBomb = b; self.stats.bombs++; SF.Audio.release(); if (self.time - (self._bombCall || -99) > 8) { self._bombCall = self.time; self.radio('self', 'bombs'); } }
         else if (self.mission && self.mission.allyBombCam === ac.group && !self.lastBomb && !self.lastBombEnd && !self.allyCamUsed) { b.ally = 1; self.lastBomb = b; self.allyCamUsed = 1; }
       };
       if (delay > 0) setTimeoutGame(this, go, delay); else go();

@@ -42,7 +42,7 @@ SF.Audio = (function () {
     try { eng.n.stop(); eng.o.stop(); eng.an.stop(); eng.wn.stop(); if (eng.lfo) eng.lfo.stop(); } catch (x) { }
     eng.gain.disconnect(); eng.ab.disconnect(); eng.w.disconnect(); eng = null;
   }
-  function setEngine(thr, ab, speed, ext, cls) {
+  function setEngine(thr, ab, speed, ext, cls, gl) {
     if (!eng || !ok()) return;
     var t = ctx.currentTime;
     var big = cls === 'strategic' || cls === 'medium' || cls === 'stealthb' || cls === 'special';
@@ -51,12 +51,14 @@ SF.Audio = (function () {
     eng.o.frequency.setTargetAtTime(base + thr * (eng.type === 'prop' ? 40 : big ? 60 : 160), t, 0.1);
     eng.gain.gain.setTargetAtTime((0.12 + thr * 0.2) * (ext ? 1 : 0.6), t, 0.1);
     eng.ab.gain.setTargetAtTime(ab * 0.35, t, 0.15);
-    eng.w.gain.setTargetAtTime(Math.min(0.12, speed / 3000), t, 0.2);
+    // ветер: растёт со скоростью, на перегрузке — бафтинг (рваный шум)
+    var buf = gl > 5 ? Math.min(0.12, (gl - 5) * 0.025) * (0.6 + Math.random() * 0.8) : 0;
+    eng.w.gain.setTargetAtTime(Math.min(0.2, speed / 2200) * (ext ? 1 : 0.55) + buf, t, 0.12);
   }
 
-  function burst(dur, freq, q, g, type, slide) {
+  function burst(dur, freq, q, g, type, slide, delay) {
     if (!ok()) return;
-    var t = ctx.currentTime;
+    var t = ctx.currentTime + (delay || 0);
     var s = noise(false); var f = ctx.createBiquadFilter(); f.type = type || 'lowpass'; f.frequency.value = freq; f.Q.value = q || 1;
     if (slide) f.frequency.exponentialRampToValueAtTime(slide, t + dur);
     var gg = ctx.createGain(); gg.gain.setValueAtTime(g, t); gg.gain.exponentialRampToValueAtTime(0.001, t + dur);
@@ -96,9 +98,12 @@ SF.Audio = (function () {
     explosion: function (pos, size) {
       if (!ok()) return;
       var d = SF.Game && SF.Game.camera && pos ? SF.Game.camera.position.distanceTo(pos) : 100;
-      var g = Math.min(1, size * 25 / Math.max(80, d)); if (g < 0.02) return;
-      burst(1.5 + size * 0.03, 900, 0.7, g, 'lowpass', 60);
-      burst(0.3, 2500, 0.7, g * 0.5, 'lowpass', 300);
+      var g = Math.min(1, size * 25 / Math.max(80, d)); if (g < 0.015) return;
+      // звук идёт со скоростью ~340 м/с: дальние разрывы слышны позже и глуше
+      var dl = Math.min(3, d / 340), far = Math.min(1, d / 3000);
+      burst(1.6 + size * 0.03 + far, 900 - far * 600, 0.7, g, 'lowpass', 50, dl);
+      burst(0.3, 2500 - far * 2000, 0.7, g * 0.5 * (1 - far * 0.7), 'lowpass', 300, dl);
+      if (size > 15) burst(2.5 + far, 120, 0.6, g * 0.7, 'lowpass', 30, dl + 0.05);
     },
     whistle: function () { tone(1400, 1.6, 0.06, 'sine', 500); },
     beep: function (f, d, g) { tone(f || 880, d || 0.12, g || 0.15, 'square'); },
