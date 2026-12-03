@@ -78,7 +78,7 @@ var SF = window.SF || (window.SF = {});
   function mats() {
     if (MAT.body) return MAT;
     MAT.body = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 26, specular: 0x2c2c2c });
-    MAT.glass = new THREE.MeshPhongMaterial({ color: 0x2b5c93, specular: 0xcfe6ff, shininess: 110 });
+    MAT.glass = new THREE.MeshPhongMaterial({ color: 0x1d3f6e, specular: 0xd6ecff, shininess: 130 });
     MAT.dark = new THREE.MeshLambertMaterial({ color: 0x2a2d31, side: THREE.DoubleSide });
     MAT.tire = new THREE.MeshLambertMaterial({ color: 0x18191b });
     MAT.metal = new THREE.MeshLambertMaterial({ color: 0x8a8f94 });
@@ -117,7 +117,7 @@ var SF = window.SF || (window.SF = {});
       var A = rings[k], B = rings[k + 1];
       for (var i = 0; i < n; i++) {
         var j = (i + 1) % n;
-        acc.quad(A[i], A[j], B[j], B[i], k === 0 ? (st[0].noseRole || role) : role);
+        acc.quad(A[i], A[j], B[j], B[i], (k === 0 || (st[k + 1].t != null && st[k + 1].t <= 0.065)) ? (st[0].noseRole || role) : role);
       }
     }
     // носовой конус
@@ -137,7 +137,7 @@ var SF = window.SF || (window.SF = {});
     if (T.indexOf(n) < 0) { T = T.concat([n]).sort(function (a, b) { return a - b; }); }
     return T.map(function (t) {
       var s;
-      if (t < n) { var u = t / n; s = Math.max(0.03, Math.sqrt(1 - Math.pow(1 - u, 2)) * Math.pow(u, (o.np || 0.55) - 0.3)); }
+      if (t < n) { var u = t / n; s = Math.max(0.02, 1 - Math.pow(1 - u, 1.9)); } // касательная оживала: острый нос
       else if (t > 1 - tf) { var q = (t - (1 - tf)) / tf; s = 1 + (ts - 1) * q * q * (3 - 2 * q); }
       else s = 1;
       var fw = t < 0.5 ? wf + (1 - wf) * (t / 0.5) : 1 + (wr - 1) * ((t - 0.5) / 0.5);
@@ -145,7 +145,7 @@ var SF = window.SF || (window.SF = {});
       var y = 0;
       if (o.droop && t < n) y = -o.droop * H * (1 - t / n);
       if (o.rise && t > 0.6) y = o.rise * H * ((t - 0.6) / 0.4);
-      return { z: L / 2 - t * L, w: W * s * fw, h: H * s * fh, y: y, fb: o.fb, noseRole: o.noseRole, tip: 0 };
+      return { t: t, z: L / 2 - t * L, w: W * s * fw, h: H * s * fh, y: y, fb: o.fb, noseRole: o.noseRole, tip: 0 };
     });
   }
 
@@ -477,12 +477,25 @@ var SF = window.SF || (window.SF = {});
     }
     // фюзеляж чуть полнее: силуэт мягче и выразительнее, кабина поднимается вместе с ним
     if (P.st && !P.flying) {
-      var fat = L < 30 ? 1.6 : 1.12;
+      var fat = L < 30 ? (P.nac ? 1.25 : 1.6) : 1.12;
+      if (P.nac && L < 30) { P.nac.x *= 1.3; P.nac.w *= 1.15; P.nac.h *= 1.1; P.noz.forEach(function (n) { if (Math.abs(n.x) > 0.1) { n.x *= 1.3; n.r *= 1.12; } }); P.intakes.forEach(function (it) { it.x *= 1.3 / fat; it.w *= 1.15; it.h *= 1.1; }); if (P.vt) P.vt.forEach(function (v) { v.o.x *= 1.25; }); if (P.ht) P.ht.o.x *= 1.15; }
       P.st.forEach(function (st) { st.w *= fat; st.h *= fat; st.y *= fat; });
+      if (L < 30) {
+        // несущий фюзеляж: в районе крыла тело расширяется и становится площе, плавно перетекая в наплывы
+        var ss = function (a, b, x) { var q = Math.max(0, Math.min(1, (x - a) / (b - a))); return q * q * (3 - 2 * q); };
+        var blend = m.blend != null ? m.blend : (P.nac ? 0.35 : 0.6);
+        P.st.forEach(function (st) {
+          if (st.t == null) return;
+          var bump = ss(0.14, 0.42, st.t) * (1 - ss(0.72, 0.97, st.t));
+          st.w *= 1 + blend * bump; st.h *= 1 - 0.14 * bump; st.fb = Math.min(st.fb || 0.85, 0.7);
+          if (st.noseRole == null && !P.sides) st.noseRole = 'n';
+        });
+        P.noz.forEach(function (n) { n.r *= 1.12; });
+      }
       var nf = Math.sqrt(fat);
       if (!P.nac && !P.pods.length) P.noz.forEach(function (n) { n.r *= nf; n.x *= fat; n.y *= fat; });
       P.intakes.forEach(function (it) { it.x *= fat; it.y *= fat; it.w *= nf; it.h *= nf; });
-      if (P.canopy && H) { P.canopy.y *= fat; P.canopy.w *= 1 + (fat - 1) * 0.8; P.canopy.h *= 1 + (fat - 1) * 0.6; P.canopy.l *= 1 + (fat - 1) * 0.3; }
+      if (P.canopy && H) { P.canopy.y *= fat * 0.9; P.canopy.w *= 1 + (fat - 1) * 0.7; P.canopy.h *= (1 + (fat - 1) * 0.3) * (L < 30 ? 0.8 : 1); P.canopy.l *= (1 + (fat - 1) * 0.3) * (L < 30 ? 1.3 : 1); if (L < 30) P.canopy.z -= L * 0.035; }
     }
     P.W = W; P.H = H;
     return P;
@@ -812,7 +825,7 @@ var SF = window.SF || (window.SF = {});
     var roles = geo.userData.roles;
     var m = spec.m;
     var c1 = new THREE.Color(m.col), c2 = new THREE.Color(m.col2 != null ? m.col2 : m.col).multiplyScalar(m.col2 != null ? 1 : 0.88);
-    var cN = new THREE.Color(m.col).multiplyScalar(0.55), cD = new THREE.Color(0x2a2d31);
+    var cN = new THREE.Color(m.col).multiplyScalar(0.3), cD = new THREE.Color(0x2a2d31);
     var tmp = new THREE.Color();
     var factoryCamo = !skin && m.camo;
     var camoCols = factoryCamo ? [c1, c2, new THREE.Color(m.col).multiplyScalar(0.7)] : null;
@@ -1037,8 +1050,8 @@ var SF = window.SF || (window.SF = {});
     var fl = g.userData.flames; if (!fl) return;
     for (var i = 0; i < fl.length; i++) {
       var f = fl[i];
-      f.visible = ab > 0.01 || thr > 0.85;
-      var s = ab > 0.01 ? (0.9 + ab * 0.6 + Math.sin(t * 60 + i) * 0.08) : (thr - 0.85) * 3;
+      f.visible = ab > 0.01 || thr > 0.6;
+      var s = ab > 0.01 ? (0.9 + ab * 0.7 + Math.sin(t * 60 + i) * 0.08) : (thr - 0.6) * 1.3 + Math.sin(t * 40 + i) * 0.03;
       f.scale.set(1, 1, Math.max(0.05, s));
     }
     var pr = g.userData.props;
