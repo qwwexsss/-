@@ -16,7 +16,9 @@ var SF = window.SF || (window.SF = {});
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     SF.applyQuality = function () {
       var q = SF.Save.data.settings.quality;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.25 : 0.85));
+      var mob = SF.isMobile = /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) || ('ontouchstart' in window && innerWidth < 1100);
+      // телефон: меньше пикселей — меньше нагрев, картинка почти не теряет в чёткости
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mob ? (q === 'high' ? 1.5 : q === 'medium' ? 1.1 : 0.8) : (q === 'high' ? 2 : q === 'medium' ? 1.25 : 0.85)));
       renderer.setSize(innerWidth, innerHeight);
     };
     SF.applyQuality();

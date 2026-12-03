@@ -83,7 +83,7 @@ var SF = window.SF || (window.SF = {});
     this.cd = {};
     this.lockT = 0; this.target = null; this.lockTarget = null;
     this.smokeT = 0; this.killer = null;
-    this.mesh = SF.buildAircraft(spec, { skin: o.skin, loadout: this.loadout, shadow: this.isPlayer, noGear: true });
+    this.mesh = SF.buildAircraft(spec, { skin: o.skin, loadout: this.loadout, shadow: this.isPlayer, noGear: true, lod: !this.isPlayer });
     if (o.tail) SF.setTailNumber(this.mesh, o.tail);
     if (this.isPlayer && SF.Game.quality !== 'low') this.mesh.userData.body.castShadow = true;
     game.scene.add(this.mesh);
@@ -542,10 +542,12 @@ var SF = window.SF || (window.SF = {});
     var dx = imp.x - best.pos.x, dz = imp.z - best.pos.z;
     var miss = Math.sqrt(dx * dx + dz * dz);
     ac.bayOpen = Math.sqrt(bd) < 9000;
-    if (miss < 260 && this.fireCd < 0 && ac.bayT > 0.8) {
-      var n = Math.min(ac.ammo[bid], ac.spec.cls === 'strategic' || ac.spec.cls === 'medium' ? 6 : 2);
-      for (var k = 0; k < n; k++) g.releaseBomb(ac, bid, k * 0.15, best);
-      this.fireCd = 1.2;
+    var heavy = ac.spec.cls === 'strategic' || ac.spec.cls === 'medium';
+    // ковровое бомбометание: тяжёлые машины сыплют серии, пока точка падения над целями
+    if (miss < (heavy ? 340 : 260) && this.fireCd < 0 && ac.bayT > 0.8) {
+      var n = Math.min(ac.ammo[bid], heavy ? 4 : 2);
+      for (var k = 0; k < n; k++) g.releaseBomb(ac, bid, k * 0.12, best);
+      this.fireCd = heavy ? 0.45 : 1.2;
     }
   };
 

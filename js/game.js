@@ -152,7 +152,7 @@ SF.Game = SF.Game || {};
       this.world = new SF.World(m.map, {});
       this.world.build(this.scene, this.quality);
       this.world.setupSky(this.scene, m.time || 'day', m.weather || 'clear', this.quality);
-      this.renderer.shadowMap.enabled = this.quality !== 'low';
+      this.renderer.shadowMap.enabled = this.quality === 'high' || (this.quality === 'medium' && !SF.isMobile);
       this.fx = new SF.Effects(this.scene, this.quality);
       this.initWeapons();
       this.env = { mapStyle: SF.MAPS[m.map].pal };
@@ -582,6 +582,7 @@ SF.Game = SF.Game || {};
       this.updateCamera(dt);
       this.world.update(dt, this.camera.position, this.player.pos);
       this.renderer.render(this.scene, this.camera);
+      this.renderBombCam(dt);
       SF.HUD.draw(this, dt);
       if (SF.UI.touchFrame) SF.UI.touchFrame(this);
       this.mouse.dx = 0; this.mouse.dy = 0; this.mouse.wheel = 0;
@@ -656,7 +657,7 @@ SF.Game = SF.Game || {};
       // удаление мёртвых невидимых
       this.updateMissiles(dt); this.updateBombs(dt); this.updateBullets(dt); this.updateRockets(dt); this.updateDecoys(dt); this.updateShells(dt);
       this.fx.update(dt, this.world);
-      if (this.lastBombEnd) { this.lastBombEnd.t -= dt; if (this.lastBombEnd.t <= 0) this.lastBombEnd = null; }
+      if (this.lastBombEnd) { this.lastBombEnd.t -= dt; if (this.lastBombEnd.t <= 0) { this.lastBombEnd = null; if (!this.lastBomb) this.bcamInit = false; } }
       // миссия
       this.evalT = (this.evalT || 0) - dt;
       if (this.evalT <= 0) { this.evalT = 0.4; SF.Missions.evaluate(this); }
@@ -786,6 +787,40 @@ SF.Game = SF.Game || {};
       var filt = mode === 'sensor' ? (this.mission.time === 'night' ? 'grayscale(1) invert(1) brightness(0.42) contrast(1.5)' : 'grayscale(1) contrast(1.35) brightness(' + ({ sunset: 1.4, dawn: 1.4 }[this.mission.time] || 1.05) + ')') : '';
       if (cv.style.filter !== filt) cv.style.filter = filt;
     },
+    // окно «камера бомбы» как в War Thunder: ведёт сброшенную бомбу до взрыва
+    pipRect: function () {
+      var W = window.innerWidth, H = window.innerHeight, touch = SF.HUD.touch;
+      var w = Math.round(Math.min(touch ? 260 : 360, W * (touch ? 0.3 : 0.28))), h = Math.round(w * 0.6);
+      return touch ? { x: Math.round(W / 2 - w / 2), y: 46, w: w, h: h } : { x: W - w - 16, y: 196, w: w, h: h };
+    },
+    renderBombCam: function (dt) {
+      var b = this.lastBomb, end = this.lastBombEnd;
+      this.pipOn = false;
+      if (SF.Save.data.settings.bombCam === false || this.camMode === 'weapon' || (!b && !end) || !this.player) return;
+      var bc = this.bcam || (this.bcam = new THREE.PerspectiveCamera(48, 1.6, 1, 60000));
+      var r = this.pipRect();
+      bc.aspect = r.w / r.h; bc.updateProjectionMatrix();
+      if (b) {
+        var v = tv.copy(b.vel); if (v.lengthSq() < 1) v.set(0, -1, 0); v.normalize();
+        var want = tv2.copy(b.pos).addScaledVector(v, -16); want.y += 5;
+        if (!this.bcamInit) { bc.position.copy(want); this.bcamInit = true; } else bc.position.lerp(want, 0.35);
+        bc.up.set(0, 1, 0); bc.lookAt(tv.copy(b.pos).addScaledVector(v, 30));
+      } else {
+        // после взрыва камера отходит и смотрит на разрыв
+        bc.position.y += dt * 6;
+        bc.position.lerp(tv2.copy(end.pos).add(tv.set(0, 38, 0)).addScaledVector(tv.copy(bc.position).sub(end.pos).setY(0).normalize(), 55), dt * 1.2);
+        bc.up.set(0, 1, 0); bc.lookAt(end.pos);
+      }
+      var R2 = this.renderer, H = window.innerHeight, sm = R2.shadowMap.autoUpdate;
+      R2.shadowMap.autoUpdate = false;
+      R2.setScissorTest(true);
+      R2.setViewport(r.x, H - r.y - r.h, r.w, r.h); R2.setScissor(r.x, H - r.y - r.h, r.w, r.h);
+      R2.render(this.scene, bc);
+      R2.setScissorTest(false);
+      R2.setViewport(0, 0, window.innerWidth, H);
+      R2.shadowMap.autoUpdate = sm;
+      this.pipOn = true;
+    },
     lastPlayerMissile: function () {
       for (var i = this.missiles.length - 1; i >= 0; i--) if (this.missiles[i].owner === this.player && this.missiles[i].alive) return this.missiles[i];
       return null;
@@ -828,7 +863,7 @@ SF.Game = SF.Game || {};
     },
     cleanup: function () {
       this.running = false; this.finished = false; this.ejected = false; this.chute = null; this.gs = null; this.playerCarrier = null; this.landedAt = null;
-      this.cargoOk = 0; this.cargoLanded = 0; this.refuelTotal = 0; this.failReason = null; this.endPrompt = false; this.lastBomb = null; this.lastBombEnd = null; this.camInit = false;
+      this.cargoOk = 0; this.cargoLanded = 0; this.refuelTotal = 0; this.failReason = null; this.endPrompt = false; this.lastBomb = null; this.lastBombEnd = null; this.camInit = false; this.allyCamUsed = 0; this.bcamInit = false;
       if (this.scene) {
         this.scene.traverse(function (o) { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); });
       }

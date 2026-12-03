@@ -261,7 +261,8 @@ SF.Game = SF.Game || {};
         var spread = 1.2 / (b.acc || 1); b.vel.x += (Math.random() - 0.5) * spread; b.vel.z += (Math.random() - 0.5) * spread;
         if (def.kind === 'cluster') b.cluster = true;
         self.bombs.push(b);
-        if (ac.isPlayer) { self.lastBomb = b; self.stats.bombs++; SF.Audio.release(); }
+        if (ac.isPlayer) { if (!self.lastBomb || self.lastBomb.ally) self.lastBomb = b; self.stats.bombs++; SF.Audio.release(); }
+        else if (self.mission && self.mission.allyBombCam === ac.group && !self.lastBomb && !self.lastBombEnd && !self.allyCamUsed) { b.ally = 1; self.lastBomb = b; self.allyCamUsed = 1; }
       };
       if (delay > 0) setTimeoutGame(this, go, delay); else go();
       return true;
@@ -299,9 +300,14 @@ SF.Game = SF.Game || {};
         var gy = this.world.ground(b.pos.x, b.pos.z);
         if (hitE || b.pos.y < gy) {
           if (b.pos.y < gy) b.pos.y = gy;
-          this.bombExplode(b, hitE);
+          var bhit = this.bombExplode(b, hitE);
           this.scene.remove(b.mesh); this.bombs.splice(i, 1);
-          if (this.lastBomb === b) { this.lastBombEnd = { pos: b.pos.clone(), t: 2.5 }; this.lastBomb = null; }
+          if (this.lastBomb === b) {
+            this.lastBombEnd = { pos: b.pos.clone(), t: 3, hit: bhit };
+            // следующая бомба серии подхватывает камеру
+            var nb = null; for (var q = this.bombs.length - 1; q >= 0; q--) if (this.bombs[q].owner === b.owner) { nb = this.bombs[q]; break; }
+            this.lastBomb = nb; if (nb) this.lastBombEnd.t = 0.01;
+          }
         }
       }
     },
@@ -321,6 +327,7 @@ SF.Game = SF.Game || {};
         this.stats.bombImpacts++;
         if (this.onBombImpact) this.onBombImpact(b.pos, hit);
       }
+      return hit;
     },
     // урон по площади: возвращает true, если поражена вражеская цель
     areaDamage: function (pos, radius, dmg, owner, direct, cause, gunOnly, bunker) {

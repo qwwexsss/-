@@ -519,8 +519,10 @@ var SF = window.SF || (window.SF = {});
     for (var i = 1; i < K.length; i++) if (t <= K[i][0]) { var a = K[i - 1], b = K[i], q = (t - a[0]) / Math.max(1e-6, b[0] - a[0]); return a[1] + (b[1] - a[1]) * q; }
     return K[K.length - 1][1];
   }
+  var LOD = 0; // упрощённая модель для чужих самолётов
+  var GEO_CACHE = {};
   function blendBody(acc, P, m) {
-    var L = P.L, st = P.st, M = 18;
+    var L = P.L, st = P.st, M = LOD ? 11 : 18;
     var tOf = function (z) { return (L / 2 - z) / L; };
     var ss = function (a, b, x) { var q = Math.max(0, Math.min(1, (x - a) / (b - a))); return q * q * (3 - 2 * q); };
     var stAt = function (t) {
@@ -644,7 +646,8 @@ var SF = window.SF || (window.SF = {});
     }
     // сечения: равномерно + ключевые точки (кромки воздухозаборников и т.п.)
     var T = [];
-    for (var i2 = 0; i2 <= 46; i2++) { var u2 = i2 / 46; T.push(0.004 + (1 - 0.004) * (u2 * u2 * 0.25 + u2 * 0.75)); }
+    var NS = LOD ? 26 : 46;
+    for (var i2 = 0; i2 <= NS; i2++) { var u2 = i2 / NS; T.push(0.004 + (1 - 0.004) * (u2 * u2 * 0.25 + u2 * 0.75)); }
     keyT.forEach(function (k) { if (k > 0.004 && k < 1) T.push(k); });
     T.sort(function (a, b) { return a - b; });
     T = T.filter(function (t, i) { return i === 0 || t - T[i - 1] > 0.0015; });
@@ -704,6 +707,7 @@ var SF = window.SF || (window.SF = {});
     mats();
     var m = spec.m;
     var P = arche(m);
+    LOD = opts.lod ? 1 : 0;
     var g = new THREE.Group();
     var acc = new Acc();
     var dark = new Acc();
@@ -935,7 +939,9 @@ var SF = window.SF || (window.SF = {});
     }
 
     // сборка основного меша
-    var geo = acc.build();
+    var ck = spec.id + (LOD ? ':l' : ':h'), geo;
+    if (GEO_CACHE[ck]) { geo = GEO_CACHE[ck].clone(); geo.userData.roles = GEO_CACHE[ck].userData.roles; }
+    else { geo = acc.build(); GEO_CACHE[ck] = geo.clone(); GEO_CACHE[ck].userData.roles = geo.userData.roles; }
     var body = new THREE.Mesh(geo, MAT.body);
     body.castShadow = true; body.receiveShadow = false;
     g.add(body);
