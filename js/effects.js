@@ -2,8 +2,48 @@
 var SF = window.SF || (window.SF = {});
 
 (function () {
+  // мягкие частицы дыма/огня: плоскость, всегда повёрнутая к камере, с размытой маской и прозрачностью
+  var SOFT_TEX = null;
+  function softTex() {
+    if (SOFT_TEX) return SOFT_TEX;
+    var S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S; var c = cv.getContext('2d');
+    var seed = 5, r = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (var i = 0; i < 18; i++) {
+      var x = S / 2 + (r() - 0.5) * S * 0.36, y = S / 2 + (r() - 0.5) * S * 0.36, rr = S * (0.16 + r() * 0.2);
+      var g = c.createRadialGradient(x, y, 0, x, y, rr); g.addColorStop(0, 'rgba(255,255,255,0.42)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.fillRect(0, 0, S, S);
+    }
+    var im = c.getImageData(0, 0, S, S), d = im.data;
+    for (var p = 0; p < d.length; p += 4) { var px = (p / 4) % S, py = Math.floor(p / 4 / S), q = Math.hypot(px - S / 2, py - S / 2) / (S / 2); d[p + 3] = Math.min(255, d[p + 3] * 1.5) * Math.max(0, 1 - q * q); }
+    c.putImageData(im, 0, 0);
+    SOFT_TEX = new THREE.CanvasTexture(cv); return SOFT_TEX;
+  }
+  var SOFT_VS = '#include <common>\n#include <fog_pars_vertex>\n#include <logdepthbuf_pars_vertex>\n' +
+    'attribute vec2 iAR; varying vec2 vUv; varying vec3 vCol; varying float vA;\n' +
+    'void main(){ vUv = uv; vA = iAR.x; vCol = instanceColor;' +
+    ' vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); float sc = length(instanceMatrix[0].xyz);' +
+    ' float r = iAR.y; mvPosition.xy += mat2(cos(r), -sin(r), sin(r), cos(r)) * position.xy * sc * 2.7;' +
+    ' gl_Position = projectionMatrix * mvPosition;\n#include <logdepthbuf_vertex>\n#include <fog_vertex>\n}';
+  var SOFT_FS = '#include <common>\n#include <fog_pars_fragment>\n#include <logdepthbuf_pars_fragment>\n' +
+    'uniform sampler2D map; uniform float lightK; uniform float fireK; varying vec2 vUv; varying vec3 vCol; varying float vA;\n' +
+    'void main(){\n#include <logdepthbuf_fragment>\n float a = texture2D(map, vUv).a * vA; if (a < 0.008) discard;' +
+    ' vec3 col = fireK > 0.5 ? vCol * (0.4 + 1.2 * a) * a : vCol * lightK * mix(0.72, 1.12, vUv.y);' +
+    ' gl_FragColor = vec4(col, a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n#include <fog_fragment>\n}';
+  function softMat(fire, lightK) {
+    return new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, lightK: { value: lightK }, fireK: { value: fire ? 1 : 0 } }]),
+      vertexShader: SOFT_VS, fragmentShader: SOFT_FS, transparent: true, depthWrite: false, fog: !fire,
+      blending: fire ? THREE.AdditiveBlending : THREE.NormalBlending
+    });
+  }
   function Pool(scene, max, material, geo) {
     this.max = max;
+    if (material.isShaderMaterial) {
+      material.uniforms.map.value = softTex();
+      geo = new THREE.PlaneGeometry(1, 1);
+      this.ar = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2); this.ar.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('iAR', this.ar); this.soft = true;
+    }
     this.mesh = new THREE.InstancedMesh(geo, material, max);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
@@ -16,10 +56,12 @@ var SF = window.SF || (window.SF = {});
 
   SF.Effects = function (scene, quality) {
     this.scene = scene;
-    this.q = quality === 'low' ? 0.5 : quality === 'high' ? 1.3 : 1;
+    this.q = (quality === 'low' ? 0.5 : quality === 'high' ? 1.3 : 1) * (SF.isMobile ? 0.75 : 1);
     var ico = new THREE.IcosahedronGeometry(1, 0);
-    this.smoke = new Pool(scene, Math.floor(2200 * this.q), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), ico);
-    this.fire = new Pool(scene, Math.floor(900 * this.q), new THREE.MeshBasicMaterial({ color: 0xffffff }), ico);
+    var W = SF.Game && SF.Game.world && SF.Game.world.time, lk = W ? Math.min(1.05, 0.3 + W.light * 0.75) : 1;
+    this.smoke = new Pool(scene, Math.floor(2200 * this.q), softMat(false, lk), ico);
+    this.fire = new Pool(scene, Math.floor(900 * this.q), softMat(true, 1), ico);
+    this.smoke.mesh.renderOrder = 3; this.fire.mesh.renderOrder = 4;
     this.debrisPool = new Pool(scene, 300, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), new THREE.TetrahedronGeometry(1, 0));
     this.m4 = new THREE.Matrix4(); this.q4 = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(); this.c = new THREE.Color();
     this.flash = new THREE.PointLight(0xffaa55, 0, 1500, 2);
@@ -155,7 +197,11 @@ var SF = window.SF || (window.SF = {});
         if (pool === self.debrisPool && world) { var gy = world.ground(o.x, o.z); if (o.y < gy) { o.y = gy; o.vx *= 0.3; o.vz *= 0.3; o.vy = 0; } o.rot += (o.spin || 0) * dt; }
         var f = o.t / o.life;
         var sz = o.s0 + (o.s1 - o.s0) * Math.sqrt(f);
-        if (pool !== self.debrisPool && f > 0.7) sz *= (1 - f) / 0.3;
+        if (pool.soft) {
+          // мягкое появление и растворение вместо «сжатия» многогранника
+          var al = pool === self.fire ? Math.min(1, f / 0.06) * Math.pow(1 - f, 1.3) : Math.min(1, f / 0.05) * Math.pow(1 - f, 1.15) * 0.9;
+          pool.ar.setXY(n, al, o.rot);
+        } else if (f > 0.7) sz *= (1 - f) / 0.3;
         self.v.set(o.x, o.y, o.z); self.s.set(sz, sz, sz);
         self.q4.setFromAxisAngle(AX, o.rot);
         self.m4.compose(self.v, self.q4, self.s);
@@ -167,6 +213,7 @@ var SF = window.SF || (window.SF = {});
       pool.mesh.count = n;
       pool.mesh.instanceMatrix.needsUpdate = true;
       pool.mesh.instanceColor.needsUpdate = true;
+      if (pool.ar) pool.ar.needsUpdate = true;
     });
     // ударные волны
     for (var ri = 0; ri < this.rings.length; ri++) {

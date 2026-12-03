@@ -160,7 +160,7 @@ SF.Game = SF.Game || {};
       this.touch.thr = null; this.touch.pitch = 0; this.touch.roll = 0; this.touch.buttons = {}; this.headLook = null;
       this.flags = {}; this.hasFlown = false; this.checkpoints = null; this.cpIdx = 0; this.infiniteFuel = false; this._endT = 0; this.landedAt = null;
       this.stats = { cityHits: 0, shots: 0, hits: 0, missiles: 0, bombs: 0, bombHits: 0, bombImpacts: 0, rounds: 0, gunHits: 0, airKills: 0, groundKills: 0, shipKills: 0, friendlyFire: 0, friendlyKilled: 0, alliesLost: 0, start: 0 };
-      this.showMap = false; this.showInfo = false; this.cmdMenu = false;
+      this.showMap = false; this.showInfo = false; this.cmdMenu = false; this.launchJolt = null; this.slowT = 0;
       var m = mission;
       this.world = new SF.World(m.map, {});
       this.world.build(this.scene, this.quality);
@@ -921,6 +921,18 @@ SF.Game = SF.Game || {};
         cam.up.copy(this.camUp);
         cam.lookAt(tv2.copy(p.pos).addScaledVector(p.fwd, R * 1.5).addScaledVector(p.up, R * 0.15));
         fov = 62 + Math.min(10, Math.max(0, (p.speed - p.vmaxU * 0.6) * 0.05)) + p.ab * 3;
+      }
+      // пуск ракеты: толчок и вибрация планера (сильнее при отстреле тяжёлой ракеты и зажигании рядом с кабиной)
+      var LJ = this.launchJolt;
+      if (LJ) {
+        LJ.t += dt;
+        var js = (LJ.heavy ? 1 : 0.75) * Math.exp(-LJ.t * 5);
+        if (js < 0.02) this.launchJolt = null;
+        else if (p.alive && (mode === 'cockpit' || mode === 'pilot' || mode === 'chase')) {
+          var amp = mode === 'chase' ? 0.35 : 0.035;
+          cam.position.addScaledVector(p.up, Math.sin(LJ.t * 48) * amp * js).addScaledVector(p.fwd, -Math.sin(LJ.t * 31) * amp * 0.6 * js);
+          cam.rotateZ(LJ.side * 0.012 * js * Math.cos(LJ.t * 20)); cam.rotateX((Math.random() - 0.5) * 0.01 * js);
+        }
       }
       if (this.fx.shake > 0.02 && mode !== 'cockpit' && mode !== 'pilot') {
         cam.position.x += (Math.random() - 0.5) * this.fx.shake * 2; cam.position.y += (Math.random() - 0.5) * this.fx.shake * 2;
