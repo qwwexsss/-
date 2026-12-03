@@ -180,46 +180,45 @@ var SF = window.SF || (window.SF = {});
       H[j * (N + 1) + i] = this.height(x, z);
     }
     this.hgrid = { H: H, N: N, step: step, size: size };
-    var pos = new Float32Array(N * N * 18), col = new Float32Array(N * N * 18);
-    var p = 0, c = new THREE.Color(), tmp = new THREE.Color();
+    // гладкая индексированная сетка: цвета и нормали плавно смешиваются между вершинами
+    var N1 = N + 1, pos = new Float32Array(N1 * N1 * 3), col = new Float32Array(N1 * N1 * 3);
+    var c = new THREE.Color();
     var gcols = pal.grass.map(function (g) { return new THREE.Color(g); });
+    var cDeep = new THREE.Color(pal.deep), cRock = new THREE.Color(pal.rock), cHigh = new THREE.Color(pal.high);
     function colorFor(hh, slope, rnd, out) {
       if (hh < -60) out.set(pal.deep);
-      else if (hh < -12) out.set(pal.mid).lerp(new THREE.Color(pal.deep), Math.min(1, (-hh - 12) / 48));
+      else if (hh < -12) out.set(pal.mid).lerp(cDeep, Math.min(1, (-hh - 12) / 48));
       else if (hh < -1.5) out.set(pal.shallow);
       else if (hh < 2) out.set(pal.foam);
       else if (hh < 14) out.set(pal.sand);
       else if (slope > 0.55 && hh > 40) out.set(pal.rock);
-      else if (hh < 260) out.copy(gcols[Math.floor(rnd * 3) % 3]);
-      else if (hh < 600) out.set(pal.hill).lerp(new THREE.Color(pal.rock), slope);
-      else if (hh < 1100) out.set(pal.rock).lerp(new THREE.Color(pal.high), (hh - 600) / 500);
+      else if (hh < 260) { var gi = rnd * 2.999, g0 = Math.floor(gi); out.copy(gcols[g0]).lerp(gcols[Math.min(2, g0 + 1)], gi - g0); }
+      else if (hh < 600) out.set(pal.hill).lerp(cRock, slope);
+      else if (hh < 1100) out.set(pal.rock).lerp(cHigh, (hh - 600) / 500);
       else out.set(pal.snow);
-      var j2 = (rnd - 0.5) * 0.08; out.r = Math.min(1, out.r * (1 + j2)); out.g = Math.min(1, out.g * (1 + j2)); out.b = Math.min(1, out.b * (1 + j2));
       return out;
     }
-    function put(x, y, z) { pos[p] = x; pos[p + 1] = y; pos[p + 2] = z; }
+    function Hh(i, j) { i = Math.max(0, Math.min(N, i)); j = Math.max(0, Math.min(N, j)); return H[j * N1 + i]; }
+    for (var j = 0; j <= N; j++) for (var i = 0; i <= N; i++) {
+      var k = j * N1 + i, h = H[k];
+      var slope = Math.min(1, Math.max(Math.abs(Hh(i + 1, j) - Hh(i - 1, j)), Math.abs(Hh(i, j + 1) - Hh(i, j - 1))) / (2 * step) * 1.4);
+      // плавный шум для пятен разных оттенков травы
+      var x = -size / 2 + i * step, z = -size / 2 + j * step;
+      var rnd = 0.5 + 0.5 * Math.sin(x * 0.0011 + Math.sin(z * 0.0007) * 2.3) * Math.cos(z * 0.0013 - x * 0.0004);
+      colorFor(h, slope, rnd, c);
+      pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
+      col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+    }
+    var idx = new Uint32Array(N * N * 6), q = 0;
     for (var j = 0; j < N; j++) for (var i = 0; i < N; i++) {
-      var x0 = -size / 2 + i * step, z0 = -size / 2 + j * step, x1 = x0 + step, z1 = z0 + step;
-      var h00 = H[j * (N + 1) + i], h10 = H[j * (N + 1) + i + 1], h01 = H[(j + 1) * (N + 1) + i], h11 = H[(j + 1) * (N + 1) + i + 1];
-      var flip = ((i + j) & 1) === 0;
-      var tris = flip ? [[x0, h00, z0, x0, h01, z1, x1, h10, z0], [x1, h10, z0, x0, h01, z1, x1, h11, z1]]
-        : [[x0, h00, z0, x0, h01, z1, x1, h11, z1], [x0, h00, z0, x1, h11, z1, x1, h10, z0]];
-      for (var t = 0; t < 2; t++) {
-        var T = tris[t];
-        var hh = (T[1] + T[4] + T[7]) / 3;
-        var hmax = Math.max(T[1], T[4], T[7]), hmin = Math.min(T[1], T[4], T[7]);
-        var slope = Math.min(1, (hmax - hmin) / step * 1.4);
-        var rnd = Math.abs(Math.sin(i * 12.9898 + j * 78.233 + t * 3.1) * 43758.5453) % 1;
-        colorFor(hh, slope, rnd, c);
-        for (var v = 0; v < 3; v++) {
-          pos[p] = T[v * 3]; pos[p + 1] = T[v * 3 + 1]; pos[p + 2] = T[v * 3 + 2];
-          col[p] = c.r; col[p + 1] = c.g; col[p + 2] = c.b; p += 3;
-        }
-      }
+      var a = j * N1 + i, b = a + 1, d = a + N1, e = d + 1;
+      if (((i + j) & 1) === 0) { idx[q++] = a; idx[q++] = d; idx[q++] = b; idx[q++] = b; idx[q++] = d; idx[q++] = e; }
+      else { idx[q++] = a; idx[q++] = d; idx[q++] = e; idx[q++] = a; idx[q++] = e; idx[q++] = b; }
     }
     var geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeVertexNormals();
     var mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.terrain = new THREE.Mesh(geo, mat);
@@ -244,10 +243,13 @@ var SF = window.SF || (window.SF = {});
   World.prototype.buildTrees = function (scene, quality) {
     var cnt = quality === 'low' ? 1500 : quality === 'high' ? 6000 : 3500;
     var pal = this.pal;
-    var geo = new THREE.ConeGeometry(1, 2.6, 5);
+    var geo = new THREE.ConeGeometry(1, 2.6, 7);
     geo.translate(0, 1.3, 0);
-    var mat = new THREE.MeshLambertMaterial({ color: pal.tree, flatShading: true });
+    var mat = new THREE.MeshLambertMaterial({ color: pal.tree });
     var im = new THREE.InstancedMesh(geo, mat, cnt);
+    var rgeo = new THREE.IcosahedronGeometry(1, 1); rgeo.scale(1, 1.1, 1); rgeo.translate(0, 1.5, 0);
+    var rmat = new THREE.MeshLambertMaterial({ color: new THREE.Color(pal.tree).lerp(new THREE.Color(0x9ccf5a), 0.35) });
+    var rim = new THREE.InstancedMesh(rgeo, rmat, cnt), rn = 0;
     var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pp = new THREE.Vector3();
     var n = 0, tries = 0, size = this.map.size * 0.9;
     var rnd = mulberry(this.map.seed * 77);
@@ -265,10 +267,12 @@ var SF = window.SF || (window.SF = {});
         s.set(sc, sc * (0.9 + rnd() * 0.6), sc);
         pp.set(x, h - 1, z);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6);
-        m4.compose(pp, q, s); im.setMatrixAt(n++, m4);
+        m4.compose(pp, q, s);
+        if (this.map.pal !== 'arctic' && rnd() < 0.5) { s.multiplyScalar(0.75); s.y *= 0.8; m4.compose(pp, q, s); rim.setMatrixAt(rn++, m4); n++; }
+        else im.setMatrixAt(n++ - rn, m4);
       }
     }
-    im.count = n;
+    im.count = n - rn; rim.count = rn; scene.add(rim); this.rtrees = rim;
     im.castShadow = false;
     scene.add(im);
     this.trees = im;
@@ -355,7 +359,7 @@ var SF = window.SF || (window.SF = {});
     var skyMat = new THREE.ShaderMaterial({
       uniforms: { top: { value: top }, hor: { value: hor }, bot: { value: fogC.clone() } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); vec4 p = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*p; }',
-      fragmentShader: 'uniform vec3 top; uniform vec3 hor; uniform vec3 bot; varying vec3 vP; void main(){ float h = vP.y; vec3 c = h>0.0 ? mix(hor, top, pow(clamp(h*1.6,0.0,1.0),0.7)) : mix(hor, bot, clamp(-h*8.0,0.0,1.0)); gl_FragColor = vec4(c,1.0); }',
+      fragmentShader: 'uniform vec3 top; uniform vec3 hor; uniform vec3 bot; varying vec3 vP; void main(){ float h = vP.y; vec3 c = h>0.0 ? mix(hor, top, smoothstep(0.0,1.0,pow(clamp(h*1.4,0.0,1.0),0.6))) : mix(hor, bot, smoothstep(0.0,1.0,clamp(-h*8.0,0.0,1.0))); gl_FragColor = vec4(c,1.0); }',
       side: THREE.BackSide, depthWrite: false, fog: false
     });
     this.sky = new THREE.Mesh(skyGeo, skyMat);
@@ -414,11 +418,11 @@ var SF = window.SF || (window.SF = {});
     var k = Wt.clouds * (quality === 'low' ? 0.5 : quality === 'high' ? 1.2 : 0.85);
     var clusters = Math.floor(90 * k);
     var per = 7;
-    var geo = new THREE.IcosahedronGeometry(1, 1);
+    var geo = new THREE.IcosahedronGeometry(1, 3);
     var night = !!T.moon;
     var col = new THREE.Color(night ? 0x2a3348 : 0xffffff);
     if (Wt.gray) col.lerp(new THREE.Color(night ? 0x1a2030 : 0x8d949b), Wt.gray * 0.8);
-    var mat = new THREE.MeshLambertMaterial({ color: col, emissive: col.clone().multiplyScalar(night ? 0.1 : 0.42), flatShading: true });
+    var mat = new THREE.MeshLambertMaterial({ color: col, emissive: col.clone().multiplyScalar(night ? 0.12 : 0.55) });
     var im = new THREE.InstancedMesh(geo, mat, clusters * per);
     var r = mulberry(this.map.seed + 11);
     var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
