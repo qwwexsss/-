@@ -1430,6 +1430,18 @@ var SF = window.SF || (window.SF = {});
     },
 
     // ================= ИТОГИ =================
+    // сводка с фронта: зависит от прогресса кампании
+    frontReport: function (m) {
+      if (!m || m.camp === 'free' || m.camp === 'special') return null;
+      var list = this.list ? this.list(m.camp) : SF.MISSIONS.filter(function (x) { return x.camp === m.camp; });
+      var done = list.filter(function (x) { return SF.Save.missionDone(x.id); }).length, f = list.length ? done / list.length : 0;
+      var T = f < 0.15 ? 'Противник наступает по всему фронту, наши части отходят. Каждый вылет на счету.'
+        : f < 0.4 ? 'Фронт удалось остановить, но противник подтягивает резервы и авиацию. Небо пока за ним.'
+        : f < 0.7 ? 'Инициатива переходит к нам: ПВО противника ослаблена, его колонны идут с потерями.'
+        : f < 1 ? 'Противник отступает. Остались укреплённые узлы и последние полки истребителей.'
+        : 'Кампания завершена. Вылеты — повторные, награды и рекорды остаются.';
+      return T + ' (выполнено ' + done + ' из ' + list.length + ')';
+    },
     debrief: function (g, success, reason) {
       var S = g.stats, m = g.mission, p = g.player, sv = SF.Save.data;
       var prim = g.objectives.filter(function (o) { return o.primary; });
@@ -1470,8 +1482,31 @@ var SF = window.SF || (window.SF = {});
         xp = Math.round((S.airKills * 30 + S.groundKills * 10) + 50);
       }
       credits = Math.max(0, credits - S.friendlyFire * 150);
+      // ---- ставки: ремонт, потеря машины, плен, серия, хардкор ----
+      var notes = [], pil = sv.pilot = sv.pilot || { streak: 0, sorties: 0, best: 0, careers: 0 };
+      var hard = !!sv.settings.hardcore, kia = !p.alive && !g.ejected, capt = false;
+      if (g.ejected && !m.free) {
+        var pp = g.chute && g.chute.g ? g.chute.g.position : p.pos, bb = g.base('blue'), rb = g.base('red');
+        var dB = bb ? Math.hypot(pp.x - bb.x, pp.z - bb.z) : 1e9, dR = rb ? Math.hypot(pp.x - rb.x, pp.z - rb.z) : 1e9;
+        capt = dR < dB || g.entities.some(function (e) { return e.alive && e.side === 'red' && e.kind === 'ground' && e.pos.distanceTo(pp) < 5000; });
+      }
+      var tierCost = 600 + 500 * (p.spec.tier || 1) + (p.spec.cls === 'strategic' || p.spec.cls === 'stealthb' ? 1200 : 0);
+      var repair = m.free ? 0 : p.alive ? Math.round((1 - hpF) * tierCost * 0.6 / 10) * 10 : tierCost;
+      if (!p.alive) notes.push('Самолёт потерян: замена обойдётся в ' + tierCost + ' ₡.');
+      else if (repair > 0) notes.push('Ремонт повреждений: ' + repair + ' ₡.');
+      if (capt) { notes.push('Пилот катапультировался над территорией противника и попал в плен. Награда за вылет не выплачена, обмен пленными стоил 600 ₡.'); credits = 0; repair += 600; }
+      if (kia && !m.free) { notes.push('Пилот погиб. Половина награды удержана.'); credits = Math.round(credits * 0.5 / 10) * 10; }
+      var okSortie = success && p.alive && !g.ejected && !m.free;
+      if (okSortie && pil.streak > 0) { var sb = Math.min(0.5, pil.streak * 0.1); credits = Math.round(credits * (1 + sb) / 10) * 10; notes.push('Серия вылетов без потерь: ' + pil.streak + ' — бонус +' + Math.round(sb * 100) + '%.'); }
+      if (hard && !m.free) { credits = Math.round(credits * 1.5 / 10) * 10; }
+      if (!m.free) { pil.sorties++; pil.streak = okSortie ? pil.streak + 1 : 0; pil.best = Math.max(pil.best, pil.streak); }
+      if (hard && (kia || capt) && !m.free) {
+        sv.credits = Math.round(sv.credits * 0.5); pil.careers++; pil.sorties = 0;
+        notes.push('ХАРДКОР: карьера пилота окончена. Половина накоплений сгорела, начинается новая карьера.');
+      }
+      credits -= repair;
       var prevRank = SF.Save.rank();
-      sv.credits += credits; sv.xp += xp;
+      sv.credits = Math.max(0, sv.credits + credits); sv.xp += xp;
       var st = sv.stats;
       st.airKills += S.airKills; st.groundKills += S.groundKills; st.shipKills += S.shipKills;
       st.bombs += S.bombs; st.bombHits += S.bombHits; st.missiles += S.missiles; st.friendly += S.friendlyFire;
@@ -1481,7 +1516,7 @@ var SF = window.SF || (window.SF = {});
       SF.Save.save();
       return {
         mission: m, success: success && !m.free ? true : (m.free ? null : false), reason: reason, grade: m.free ? '—' : grade, score: score,
-        credits: credits, xp: xp, newly: newly, rankUp: SF.Save.rank() > prevRank ? SF.RANKS[SF.Save.rank()].name : null,
+        credits: credits, repair: repair, notes: notes, xp: xp, newly: newly, rankUp: SF.Save.rank() > prevRank ? SF.RANKS[SF.Save.rank()].name : null,
         objectives: g.objectives.map(function (o) { return { text: o.text, primary: o.primary, state: o.state }; }),
         stats: [
           ['Основные задачи', primDone + ' / ' + prim.length], ['Дополнительные задачи', secDone + ' / ' + sec.length],
