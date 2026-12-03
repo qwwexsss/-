@@ -1,329 +1,51 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sona</title>
-<meta name="description" content="Личный плеер с «Моей волной», эквалайзером, текстами и живыми обоями">
-<meta name="theme-color" content="#2b3138">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Sona">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=3">
-<script>try{var q=new URLSearchParams(location.search).get('icon'),st=JSON.parse(localStorage.getItem('mywave:settings')||'{}'),ic=q||st.appIcon;if(ic&&/^[a-z]+$/.test(ic))document.querySelector('link[rel=apple-touch-icon]').href='icons/alt/'+ic+'.png';}catch(e){}</script>
-<link rel="icon" type="image/png" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/style.css">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>SKYFRONT — воздушная война</title>
+<link rel="stylesheet" href="style.css">
 </head>
-<body data-theme="sky">
+<body>
+<canvas id="game"></canvas>
 
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs>
-    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10.3-6.4a.8.8 0 0 0 0-1.4L9.2 4.9A.8.8 0 0 0 8 5.6z" fill="currentColor" stroke="none"/></symbol>
-    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.3" fill="currentColor" stroke="none"/></symbol>
-    <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 6.4v11.2a.7.7 0 0 0 1.1.6l8-5.6a.7.7 0 0 0 0-1.2l-8-5.6A.7.7 0 0 0 6 6.4z" fill="currentColor" stroke="none"/><path d="M18.2 5.5v13"/></symbol>
-    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 6.4v11.2a.7.7 0 0 1-1.1.6l-8-5.6a.7.7 0 0 1 0-1.2l8-5.6a.7.7 0 0 1 1.1.6z" fill="currentColor" stroke="none"/><path d="M5.8 5.5v13"/></symbol>
-    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></symbol>
-    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
-    <symbol id="i-repeat1" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M11 10h1v4"/></symbol>
-    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.500 2C10.500 3.500 9.300 3 7.500 3A5.500 5.500 0 0 0 2 8.500c0 2.300 1.500 4 3 5.500l7 7Z"/></symbol>
-    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.300-4.300"/></symbol>
-    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></symbol>
-    <symbol id="i-lib" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
-    <symbol id="i-set" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
-    <symbol id="i-queue" viewBox="0 0 24 24"><path d="M21 15V6"/><circle cx="18.500" cy="18" r="2.500"/><path d="M12 12H3M16 6H3M12 18H3"/></symbol>
-    <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M17 6H3M21 12H8M21 18H8M3 12v6"/></symbol>
-    <symbol id="i-eq" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></symbol>
-    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
-    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
-    <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
-    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.200" fill="currentColor"/><circle cx="12" cy="12" r="1.200" fill="currentColor"/><circle cx="19" cy="12" r="1.200" fill="currentColor"/></symbol>
-    <symbol id="i-thumbdown" viewBox="0 0 24 24"><path d="M17 14V2"/><path d="M9 18.100 10 14H4.200a2 2 0 0 1-1.900-2.600l2.300-8A2 2 0 0 1 6.500 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.800a2 2 0 0 0-1.800 1.100L12 22a3.100 3.100 0 0 1-3-3.900Z"/></symbol>
-    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.300 19a10 10 0 1 1 17.400 0"/></symbol>
-    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 17V5M7 10l5-5 5 5M5 21h14"/></symbol>
-    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
-    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
-    <symbol id="i-full" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
-    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
-    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
-    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
-    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
-  </defs>
-</svg>
-
-<canvas id="wallpaper" aria-hidden="true"></canvas>
-
-<div id="app">
-  <main id="screens">
-
-    <!-- ВОЛНА -->
-    <section class="screen active" id="screen-wave" data-tab="wave">
-      <div class="wlayer" id="wl-wave"></div>
-      <div class="top-line"><span><b class="brand pen">Sona</b><i class="sep"> · </i><span id="greet">Добрый вечер</span></span><button class="ic ed-open" id="ed-btn-wave" aria-label="Изменить интерфейс"><svg class="ico"><use href="#i-edit"/></svg></button></div>
-      <div class="hero">
-        <h1 class="pen big">Моя волна</h1>
-      </div>
-      <div class="orb-stage">
-        <svg class="arc" viewBox="0 0 400 400" aria-hidden="true"><circle cx="200" cy="200" r="190" /></svg>
-        <canvas id="orb" aria-hidden="true"></canvas>
-        <button class="orb-btn" id="orb-btn" aria-label="Запустить волну"><svg class="ico"><use href="#i-play"/></svg></button>
-      </div>
-      <div class="wave-card" id="wave-card" hidden>
-        <div class="wc-stamp like">нравится</div><div class="wc-stamp nope">не то</div>
-        <div class="wc-cover" id="wc-cover"></div>
-        <div class="wc-meta"><b id="wc-title">—</b><span id="wc-artist">—</span></div>
-        <small class="wc-why" id="wc-why"></small>
-      </div>
-      <div class="wave-state" id="wave-state"></div>
-      <div class="moods" id="moods"></div>
-      <div class="card taste" id="taste"></div>
-      <div id="home-feed"></div>
-      <div class="card tip" id="install-tip" hidden>
-        <b>Поставить как приложение</b>
-        <span>Поделиться → На экран «Домой»</span>
-        <button class="ic sm" id="tip-close" aria-label="Закрыть"><svg class="ico"><use href="#i-x"/></svg></button>
-      </div>
-    </section>
-
-    <!-- ПОИСК -->
-    <section class="screen" id="screen-search" data-tab="search">
-      <h1 class="pen">Поиск</h1>
-      <div class="search-wrap"><label class="search"><button class="plat-btn" id="plat-btn" type="button" aria-label="Площадка"><i></i><span>Все</span></button><input id="q" type="search" inputmode="search" enterkeyhint="search" placeholder="Трек, исполнитель, ремикс…" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="ic sm" id="q-mic" type="button" aria-label="Голосовой поиск" hidden><svg class="ico"><use href="#i-mic"/></svg></button></label>
-      <div class="suggest" id="suggest" hidden></div></div>
-      <div class="chips" id="type-chips"></div>
-      <div class="chips" id="src-chips"></div>
-      <div class="chips quick" id="quick"></div>
-      <div id="qhist"></div>
-      <div id="search-out"></div>
-      <div id="artist-view" hidden></div>
-    </section>
-
-    <!-- МОЁ -->
-    <section class="screen" id="screen-library" data-tab="library">
-      <h1 class="pen" id="lib-title">Моё</h1>
-      <div id="lib-actions"></div>
-      <div id="lib-out"></div>
-    </section>
-
-    <!-- НАСТРОЙКИ -->
-    <section class="screen" id="screen-settings" data-tab="settings">
-      <h1 class="pen">Настройки</h1>
-      <details class="grp" id="yt-section"><summary>Полные песни <em id="yt-val"></em></summary>
-      <div class="card yt-set">
-        <button class="ic txt" id="yt-change" type="button">Изменить ключ</button><p id="yt-status" class="yt-status">Без ключа — отрывки по 30 с.</p>
-        <label class="field" style="margin-top:6px"><span>Ключ YouTube</span><input id="yt-key" type="text" placeholder="вставь ключ сюда (начинается с AIza…)" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-        <button class="btn wide accent" id="yt-save" style="margin-top:10px">Сохранить и проверить</button>
-        <details class="yt-howto"><summary>Как получить ключ (бесплатно, ~5 минут)</summary>
-          <ol>
-            <li>Открой <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">console.cloud.google.com/projectcreate</a> и войди в свой Google-аккаунт.</li>
-            <li>В поле «Project name» напиши <b>volna</b> и нажми <b>Create</b>. Подожди 10 секунд.</li>
-            <li>Открой <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">страницу YouTube Data API v3</a> и нажми синюю кнопку <b>Enable</b> (Включить).</li>
-            <li>Открой <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a> → вверху <b>+ Create credentials</b> → <b>API key</b>.</li>
-            <li>Появится ключ вида <b>AIza…</b>. Нажми значок копирования, вернись сюда, вставь в поле выше и нажми «Сохранить и проверить».</li>
-          </ol>
-          <p>Если Google попросит указать страну или принять условия — соглашайся. Карта не нужна. Ключ хранится только на этом телефоне.</p>
-        </details>
-      </div>
-      <label class="row-set"><span>Играть популярное целиком</span><span class="switch"><input type="checkbox" id="set-fullyt"><i></i></span></label>
-      <label class="row-set"><span>Без YouTube<small>без видео и рекламы — тогда песни, которых нет на SoundCloud и Audius, будут отрывком</small></span><span class="switch"><input type="checkbox" id="set-noyt"><i></i></span></label>
-      </details>
-
-      <details class="grp" id="plat-section"><summary>Spotify и SoundCloud <em id="plat-val"></em></summary>
-      <p class="sub plat-help">Свой аккаунт Spotify даёт поиск по каталогу Spotify, твой топ и любимые песни. Ключи SoundCloud дают полный официальный поиск SoundCloud. Песни играют внутри Sona. Пароли сюда не нужны и никому их не отправляй.</p>
-      <label class="field"><span>Spotify Client ID</span><input id="sp-id" type="text" placeholder="из developer.spotify.com" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-      <button class="btn wide" id="sp-login">Войти через Spotify</button>
-      <details class="yt-howto"><summary>Как получить Client ID Spotify (5 минут)</summary><ol>
-        <li>Открой <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> и войди своим Spotify.</li>
-        <li><b>Create app</b>: название любое, в «Redirect URIs» вставь <b id="sp-redirect"></b>, отметь <b>Web API</b>, сохрани.</li>
-        <li>Скопируй <b>Client ID</b> в поле выше и нажми «Войти через Spotify».</li></ol>
-        <p>С февраля 2026 Spotify выдаёт ключ только аккаунту с Premium.</p></details>
-      <label class="field"><span>SoundCloud Client ID</span><input id="sc-id" type="text" placeholder="необязательно" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-      <label class="field"><span>SoundCloud Client Secret</span><input id="sc-secret" type="password" placeholder="необязательно" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-      <button class="btn wide" id="sc-save">Проверить ключи SoundCloud</button>
-      <details class="yt-howto"><summary>Как получить ключи SoundCloud</summary><ol>
-        <li>Нужен SoundCloud с подпиской <b>Artist Pro</b> — без неё SoundCloud ключи не выдаёт.</li>
-        <li>Открой <a href="https://soundcloud.com/you/apps" target="_blank" rel="noopener">soundcloud.com/you/apps</a> → <b>Register a new application</b>.</li>
-        <li>Название — <b>Sona</b>, сайт — <b id="sc-site"></b>, прими условия.</li>
-        <li>Скопируй <b>Client ID</b> и <b>Client Secret</b> в поля выше и нажми «Проверить».</li></ol>
-        <p>Без ключей SoundCloud всё равно работает: ищет по страницам исполнителей и играет целиком.</p></details>
-      </details>
-
-      <div class="grp list">
-        <button class="nav-row" id="set-eq"><svg class="ico"><use href="#i-eq"/></svg><span>Звук</span></button>
-        <button class="nav-row" id="set-sleep"><svg class="ico"><use href="#i-moon"/></svg><span id="set-sleep-t">Таймер сна</span></button>
-      </div>
-
-      <h3 class="cap">Атмосфера</h3>
-      <div class="vibes" id="vibes"></div>
-      <button class="btn wide" id="vibe-edit">Настроить атмосферу</button>
-      <h3 class="cap">Простые стили</h3>
-      <div class="presets" id="presets"></div>
-      <div id="pal-box"><h3 class="cap">Цвет · <em id="pal-cur"></em></h3>
-      <div class="palettes" id="palettes"></div><p class="pal-name" id="pal-name"></p></div>
-      <label class="row-set"><span>Тёмная, как в системе<small>когда на iPhone включена тёмная тема</small></span><span class="switch"><input type="checkbox" id="set-autodark"><i></i></span></label>
-      <label class="row-set" hidden><span>Движение обоев</span><span class="switch"><input type="checkbox" id="set-motion"><i></i></span></label>
-
-      <details class="grp"><summary>Оформление</summary>
-      <h3 class="cap">Иконка приложения</h3>
-      <div class="icons-pick" id="icons-pick"></div>
-      <p class="sub icon-help" id="icon-help" hidden></p>
-      <div id="theme-box"><h3 class="cap">Тема</h3>
-      <div class="themes" id="themes"></div></div>
-      <h3 class="cap">Свой цвет <span id="col-for" hidden></span></h3>
-      <div class="card col-set">
-        <label class="col-row"><span>Главный цвет</span><input type="color" id="col-accent"></label>
-        <label class="col-row"><span>Цвет фона</span><input type="color" id="col-bg"></label>
-        <button class="btn" id="col-reset">Вернуть как было</button>
-      </div>
-      <h3 class="cap">Фото на фон</h3>
-      <div class="card col-set">
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="photo-pick">Выбрать фото</button><button class="btn" id="photo-del" hidden>Убрать фото</button></div>
-        <label class="rng" id="photo-blur-row" hidden><span>Размытие</span><input type="range" id="photo-blur" min="0" max="30" step="1"></label>
-        <input type="file" id="photo-in" accept="image/*" hidden>
-      </div>
-      <div id="look-set" class="look-set"></div>
-      <button class="btn wide" id="ed-btn-set" style="margin-top:14px"><svg class="ico"><use href="#i-edit"/></svg>Изменить интерфейс вручную</button>
-      </details>
-
-      <details class="grp"><summary>Моя волна</summary>
-      <button class="btn wide" id="ob-again" style="margin-top:12px"><svg class="ico"><use href="#i-lib"/></svg>Любимые исполнители</button>
-      <label class="row-set"><span>Популярное в волне<small>треки похожих исполнителей</small></span><span class="switch"><input type="checkbox" id="set-wprev"><i></i></span></label>
-      <label class="row-set"><span>Только полные треки<small>без отрывков по 30 с</small></span><span class="switch"><input type="checkbox" id="set-onlyfull"><i></i></span></label>
-      <label class="row-set"><span>Детский режим<small>без нецензурных песен</small></span><span class="switch"><input type="checkbox" id="set-kids"><i></i></span></label>
-      </details>
-
-      <details class="grp"><summary>Для опытных</summary>
-      <div class="card list-set" id="sources-set"></div>
-      <label class="field"><span>Jamendo — ключ (необязательно)</span><input id="jam-key" type="text" placeholder="client_id с developer.jamendo.com" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-      <label class="row-set"><span>Фоновое воспроизведение<small>если звук замолкает при блокировке. Отключает эквалайзер.</small></span><span class="switch"><input type="checkbox" id="set-fx"><i></i></span></label>
-      <button class="btn wide" id="diag-open">Журнал: почему не играет</button>
-      </details>
-
-      <details class="grp"><summary>Данные</summary>
-      <button class="btn wide" id="bk-export">Сохранить бэкап в файл</button>
-      <button class="btn wide" id="bk-import">Восстановить из файла</button>
-      <button class="btn wide" id="pl-import">Импорт плейлиста</button>
-      <input type="file" id="bk-file" accept="application/json,.json" hidden>
-      <button class="btn wide danger" id="set-clear"><svg class="ico"><use href="#i-trash"/></svg>Стереть лайки и историю</button>
-      </details>
-      <p class="foot">Sona · данные хранятся на этом iPhone</p>
-    </section>
-  </main>
-
-  <div id="mini" class="glass" hidden>
-    <div class="mini-prog"><i id="mini-fill"></i></div>
-    <div class="mini-cover" id="mini-cover"></div>
-    <div class="mini-meta"><b id="mini-title">—</b><span id="mini-artist">—</span></div>
-    <button class="ic" id="mini-play" aria-label="Играть / пауза"><svg class="ico"><use href="#i-play"/></svg></button>
-    <button class="ic" id="mini-next" aria-label="Следующий"><svg class="ico"><use href="#i-next"/></svg></button>
-  </div>
-
-  <nav id="tabbar" class="glass">
-    <button data-tab="wave" class="on"><svg class="ico"><use href="#i-wave"/></svg><span>Главная</span></button>
-    <button data-tab="search"><svg class="ico"><use href="#i-search"/></svg><span>Поиск</span></button>
-    <button data-tab="library"><svg class="ico"><use href="#i-lib"/></svg><span>Моё</span></button>
-    <button data-tab="settings"><svg class="ico"><use href="#i-gear"/></svg><span>Ещё</span></button>
-  </nav>
-
-  <!-- ПЛЕЕР -->
-  <div id="player" aria-hidden="true">
-    <div class="pl-inner">
-      <div class="wlayer" id="wl-player"></div>
-      <header class="pl-head" id="pl-drag">
-        <button class="ic" id="pl-close" aria-label="Свернуть"><svg class="ico"><use href="#i-down"/></svg></button>
-        <div class="pl-ctx"><span class="cap">Сейчас играет</span><span id="pl-ctx">—</span><small id="pl-why" hidden></small></div>
-        <div class="hd-r"><button class="ic" id="ed-btn-player" aria-label="Изменить"><svg class="ico"><use href="#i-edit"/></svg></button><button class="ic" id="pl-queue-btn" aria-label="Очередь"><svg class="ico"><use href="#i-queue"/></svg></button></div>
-      </header>
-
-      <div class="pl-modes" id="pl-modes"><button data-m="normal">Обычный</button><button data-m="speedup">Speed up</button><button data-m="slowed">Slowed</button></div>
-      <div class="pl-stage" id="pl-stage">
-        <div class="cover" id="cover"><img id="cover-img" alt="" draggable="false"><span id="cover-ph" class="ph"></span><div id="sc-wrap"><div id="sc-host"></div></div><div id="yt-wrap"><div id="yt-host"></div><div id="yt-tap" hidden><span>Нажми ▶ на видео</span><small>один раз — дальше песни пойдут сами</small></div></div></div>
-        <canvas id="wavebars" aria-hidden="true"></canvas>
-      </div>
-
-      <div class="yt-help" id="yt-help" hidden>
-        <span>Нажми красную ▶ на видео. Не грузится?</span>
-        <button class="chip" id="yt-prev">Превью 30 с</button>
-        <a class="chip" id="yt-open" href="#" target="_blank" rel="noopener">Открыть в YouTube ↗</a>
-      </div>
-      <div class="pl-info">
-        <div class="titles"><h2 class="pen" id="pl-title">—</h2><p id="pl-artist">—</p></div>
-        <button class="ic" id="pl-like" aria-label="В избранное"><svg class="ico"><use href="#i-heart"/></svg></button>
-      </div>
-
-      <button class="lyric-peek" id="lyric-peek"><span id="lyric-now" class="pen">Тексты песен</span></button>
-
-      <div class="seek" id="seek">
-        <div class="track"></div><div class="buf" id="seek-buf"></div><div class="fill" id="seek-fill"></div><div class="knob"></div>
-      </div>
-      <div class="times"><span id="t-cur">0:00</span><span class="bpm" id="t-bpm"><i></i><b>—</b> BPM</span><span id="t-dur">0:00</span></div>
-
-      <div class="ctrls">
-        <button class="ic" id="c-shuffle" aria-label="Перемешать"><svg class="ico"><use href="#i-shuffle"/></svg></button>
-        <button class="ic big" id="c-prev" aria-label="Назад"><svg class="ico"><use href="#i-prev"/></svg></button>
-        <button class="play" id="c-play" aria-label="Играть / пауза"><svg class="ico"><use href="#i-play"/></svg><span class="spin"></span></button>
-        <button class="ic big" id="c-next" aria-label="Вперёд"><svg class="ico"><use href="#i-next"/></svg></button>
-        <button class="ic" id="c-repeat" aria-label="Повтор"><svg class="ico"><use href="#i-repeat"/></svg></button>
-      </div>
-
-      <div class="tools">
-        <button class="tool" id="t-eq" aria-label="Звук"><svg class="ico"><use href="#i-eq"/></svg><span>Звук</span></button>
-        <button class="tool" id="t-lyr" aria-label="Текст"><svg class="ico"><use href="#i-lyrics"/></svg><span>Текст</span></button>
-        <button class="tool" id="t-sleep"><svg class="ico"><use href="#i-moon"/></svg><span id="t-sleep-l">Сон</span></button>
-        <button class="tool" id="t-full" hidden><svg class="ico"><use href="#i-full"/></svg><span id="t-full-l">Целиком</span></button>
-        <button class="tool" id="t-off"><svg class="ico"><use href="#i-dl"/></svg><span id="t-off-l">Офлайн</span></button>
-        <button class="tool" id="t-dis"><svg class="ico"><use href="#i-thumbdown"/></svg><span>Не то</span></button>
-        <button class="tool" id="t-more" aria-label="Ещё"><svg class="ico"><use href="#i-more"/></svg><span>Ещё</span></button>
-      </div>
-    </div>
-
-    <!-- Тексты -->
-    <div class="panel" id="panel-lyrics">
-      <header class="panel-head"><button class="ic" data-close aria-label="Закрыть"><svg class="ico"><use href="#i-down"/></svg></button><span class="cap">Текст</span><button class="ic" id="lyr-more" aria-label="Ещё"><svg class="ico"><use href="#i-more"/></svg></button></header>
-      <div class="lyr-actions"><button class="chip" id="lyr-retry">Искать снова</button><button class="chip" id="lyr-alt">Другой вариант</button></div>
-      <div class="lyr-body" id="lyr-body"></div>
-      <div class="lyr-tools" id="lyr-tools" hidden><button class="chip" id="lyr-sync">Подогнать</button><button class="chip" id="lyr-later">−0.5 с</button><b id="lyr-off-v">0.0 с</b><button class="chip" id="lyr-earlier">+0.5 с</button><button class="chip on" id="lyr-done">Готово</button></div>
-    </div>
-
-    <!-- Эквалайзер -->
-    <div class="panel" id="panel-eq">
-      <header class="panel-head"><button class="ic" data-close aria-label="Закрыть"><svg class="ico"><use href="#i-down"/></svg></button><span class="cap">Звук</span><button class="ic txt" id="eq-reset">Сброс</button></header>
-      <div class="eq-body">
-        <div class="snd-hero" id="snd-hero"><canvas id="snd-viz"></canvas><div><b id="snd-now">Обычный</b><small id="snd-now-h">как записано</small></div></div>
-        <div class="snd-modes" id="snd-modes"></div>
-        <label class="rng"><span>Громкость <em id="vol-v">100%</em></span><input type="range" id="vol" min="0" max="1" step="0.01" value="1"></label>
-        <details class="adv"><summary>Эквалайзер</summary>
-        <div class="chips" id="eq-presets"></div>
-        <div class="eq-stage"><canvas id="eq-spec"></canvas><div class="eq-bands" id="eq-bands"></div></div>
-        <div class="eq-beat"><span class="pulse" id="eq-pulse"></span><div><b id="eq-bpm">—</b><small>темп, BPM — определяется по звуку</small></div></div>
-        <label class="rng"><span>Предусиление <em id="pre-v">0 дБ</em></span><input type="range" id="pre" min="-8" max="8" step="0.5" value="0"></label>
-        <label class="rng"><span>Скорость <em id="rate-v">1×</em></span><input type="range" id="rate" min="0.75" max="1.5" step="0.05" value="1"></label>
-        </details>
-        <p class="foot" id="eq-note"></p>
-      </div>
-    </div>
-
-    <!-- Очередь -->
-    <div class="panel" id="panel-queue">
-      <header class="panel-head"><button class="ic" data-close aria-label="Закрыть"><svg class="ico"><use href="#i-down"/></svg></button><span class="cap">Очередь</span><div class="hd-r" id="q-hd"></div></header>
-      <div class="q-body" id="q-body"></div>
-    </div>
-  </div>
-
-  <div id="onboard" hidden></div>
-  <div id="stats-view" hidden></div>
-  <div id="sheet" hidden><div class="sheet-bg"></div><div class="sheet-card" id="sheet-card"></div></div>
-  <div id="ed-frame" hidden><i class="ed-h" data-h="rot"></i><i class="ed-h" data-h="size"></i></div>
-  <div id="ed-bar" hidden></div>
-  <input type="file" id="ed-photo" accept="image/*" hidden>
-  <div id="toast" role="status" aria-live="polite"></div>
+<div id="hudwrap">
+  <canvas id="hud"></canvas>
+  <div id="objectives"></div>
+  <div id="radio"></div>
+  <div id="feed"></div>
+  <div id="hint"></div>
+  <div id="flash"></div>
+  <div id="callout"></div>
+  <div id="objtoast"></div>
+  <div id="banner"></div>
+  <div id="dmgflash"></div>
+  <div id="endprompt">Backspace — завершить миссию · или вернитесь и сядьте для бонуса</div>
+  <div id="cmdmenu"><b>Команды ведомым</b><div>1 — Держать строй</div><div>2 — Свободная охота</div><div>3 — Атаковать мою цель</div><div>4 — Прикрыть бомбардировщики</div><div>5 — Прикрыть меня</div><div>6 — Возврат на базу</div></div>
+  <div id="infowrap"></div>
+  <div id="mapwrap"><canvas id="mapcv"></canvas></div>
+  <div id="touch"></div>
 </div>
 
-<input type="file" id="file-in" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac" multiple hidden>
-<script type="module" src="js/main.js"></script>
+<div id="ui"></div>
+<div id="pause"></div>
+<div id="loading"><div class="spinner"></div><div>Загрузка…</div></div>
+
+<script src="js/vendor/three.min.js"></script>
+<script src="js/data/weapons.js"></script>
+<script src="js/data/aircraft.js"></script>
+<script src="js/models.js"></script>
+<script src="js/world.js"></script>
+<script src="js/objects.js"></script>
+<script src="js/effects.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/save.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/game.js"></script>
+<script src="js/weapons.js"></script>
+<script src="js/missions.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>

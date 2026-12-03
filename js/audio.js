@@ -1,254 +1,113 @@
-// Аудио-движок: <audio> → предусилитель → 8-полосный эквалайзер → лимитер → анализаторы → громкость.
-import { bus, settings } from './store.js';
-import { clamp } from './util.js';
+// SKYFRONT — синтезированный звук (Web Audio API), без внешних файлов.
+var SF = window.SF || (window.SF = {});
 
-export const BANDS = [60, 170, 310, 600, 1000, 3000, 6000, 12000];
-export const BAND_LABELS = ['60', '170', '310', '600', '1k', '3k', '6k', '12k'];
-export const PRESETS = {
-  flat: { name: 'Плоский', g: [0, 0, 0, 0, 0, 0, 0, 0] },
-  bass: { name: 'Бас', g: [7, 5, 3, 1, 0, 0, 0, 0] },
-  vocal: { name: 'Вокал', g: [-2, -1, 0, 2, 4, 4, 2, 0] },
-  electro: { name: 'Электро', g: [5, 3, 0, -2, -1, 2, 4, 5] },
-  acoustic: { name: 'Акустика', g: [3, 3, 2, 1, 1, 2, 3, 2] },
-  soft: { name: 'Мягкий', g: [2, 1, 0, 0, -1, -2, -3, -4] },
-  club: { name: 'Клуб', g: [6, 4, 1, 0, 0, 1, 3, 4] },
-};
-
-class Engine {
-  constructor() {
-    const el = (this.el = new Audio());
-    el.crossOrigin = 'anonymous';
-    el.preload = 'auto';
-    el.setAttribute('playsinline', '');
-    this.ctx = null;
-    this.graph = false;
-    this._playing = false;
-    this.mode = 'audio';   // 'audio' — свой звук; 'yt' — проигрыватель YouTube
-    this.ytb = null;
-    this.levels = { bass: 0, mid: 0, high: 0, all: 0 };
-    this.beat = 0;       // 1 в момент бита, затем затухает
-    this.bpm = 0;
-    this.spectrum = new Float32Array(64);
-    this._lastBeat = 0;
-    this._hist = [];
-    this._intervals = [];
-    this._phase = 0;
-
-    const on = () => this.mode === 'audio';
-    const fire = (name) => () => { if (on()) bus.emit('audio:' + name); };
-    el.addEventListener('play', () => { this._playing = true; if (on()) bus.emit('audio:state'); });
-    el.addEventListener('pause', () => { this._playing = false; if (on()) bus.emit('audio:state'); });
-    el.addEventListener('ended', () => { this._playing = false; if (on()) bus.emit('audio:ended'); });
-    el.addEventListener('waiting', fire('waiting'));
-    el.addEventListener('playing', () => { this._playing = true; if (on()) bus.emit('audio:playing'); });
-    el.addEventListener('canplay', fire('canplay'));
-    el.addEventListener('error', () => { if (on()) bus.emit('audio:error', el.error); });
-    el.addEventListener('durationchange', fire('duration'));
+SF.Audio = (function () {
+  var ctx = null, master, sfx, eng = null, noiseBuf = null, enabled = true;
+  var vol = 0.7;
+  var loops = {};
+  function init() {
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { enabled = false; return; }
+    master = ctx.createGain(); master.gain.value = vol; master.connect(ctx.destination);
+    sfx = ctx.createGain(); sfx.gain.value = 1; sfx.connect(master);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    var d = noiseBuf.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
+  function noise(loop) { var s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = !!loop; return s; }
+  function ok() { return enabled && ctx && ctx.state === 'running'; }
 
-  // Должно вызываться из жеста пользователя (требование iOS).
-  unlock() {
-    if (!this.ctx && settings.fx !== false) this._initGraph();
-    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-  }
-
-  _initGraph() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    try {
-      const c = (this.ctx = new AC());
-      this.src = c.createMediaElementSource(this.el);
-      this.pre = c.createGain();
-      this.filters = BANDS.map((f, i) => {
-        const b = c.createBiquadFilter();
-        b.type = i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking';
-        b.frequency.value = f;
-        b.Q.value = 1.05;
-        b.gain.value = settings.eqGains[i] || 0;
-        return b;
-      });
-      this.limiter = c.createDynamicsCompressor();
-      this.limiter.threshold.value = -4;
-      this.limiter.knee.value = 8;
-      this.limiter.ratio.value = 14;
-      this.limiter.attack.value = 0.003;
-      this.limiter.release.value = 0.2;
-      this.analyser = c.createAnalyser();
-      this.analyser.fftSize = 2048;
-      this.analyser.smoothingTimeConstant = 0.8;
-      this.beatAn = c.createAnalyser();
-      this.beatAn.fftSize = 1024;
-      this.beatAn.smoothingTimeConstant = 0;
-      this.master = c.createGain();
-
-      let node = this.src;
-      node.connect(this.pre); node = this.pre;
-      for (const f of this.filters) { node.connect(f); node = f; }
-      node.connect(this.limiter);
-      // эхо: задержка с обратной связью, подмешивается к сухому звуку
-      this.delay = c.createDelay(1.5); this.delay.delayTime.value = 0.28;
-      this.fb = c.createGain(); this.fb.gain.value = 0.35;
-      this.wet = c.createGain(); this.wet.gain.value = 0;
-      node.connect(this.delay); this.delay.connect(this.fb); this.fb.connect(this.delay);
-      this.delay.connect(this.wet); this.wet.connect(this.limiter);
-      this.limiter.connect(this.analyser);
-      this.limiter.connect(this.beatAn);
-      this.limiter.connect(this.master);
-      this.master.connect(c.destination);
-
-      this.freq = new Uint8Array(this.analyser.frequencyBinCount);
-      this.bfreq = new Uint8Array(this.beatAn.frequencyBinCount);
-      this.pre.gain.value = Math.pow(10, (settings.preamp || 0) / 20);
-      this.master.gain.value = settings.volume;
-      this.graph = true;
-      bus.emit('audio:graph');
-      // iOS приостанавливает звук после звонка/блокировки — возобновляем сами
-      const revive = () => { if (this.ctx.state !== 'running' && !this.el.paused) this.ctx.resume().catch(() => {}); };
-      this.ctx.onstatechange = revive;
-      document.addEventListener('visibilitychange', revive);
-      addEventListener('focus', revive);
-    } catch (e) {
-      console.warn('WebAudio graph failed', e);
-      this.graph = false;
+  function startEngine(type) {
+    if (!ok()) return;
+    stopEngine();
+    var e = { type: type };
+    e.gain = ctx.createGain(); e.gain.gain.value = 0; e.gain.connect(master);
+    e.n = noise(true); e.f = ctx.createBiquadFilter(); e.f.type = 'bandpass'; e.f.frequency.value = 600; e.f.Q.value = 0.7;
+    e.n.connect(e.f); e.f.connect(e.gain); e.n.start();
+    e.o = ctx.createOscillator(); e.o.type = type === 'prop' ? 'square' : 'sawtooth'; e.o.frequency.value = 80;
+    e.og = ctx.createGain(); e.og.gain.value = type === 'prop' ? 0.12 : 0.05;
+    var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = type === 'prop' ? 400 : 900;
+    e.o.connect(lp); lp.connect(e.og); e.og.connect(e.gain); e.o.start();
+    if (type === 'prop') {
+      e.lfo = ctx.createOscillator(); e.lfo.frequency.value = 18; e.lfoG = ctx.createGain(); e.lfoG.gain.value = 0.08;
+      e.lfo.connect(e.lfoG); e.lfoG.connect(e.og.gain); e.lfo.start();
     }
+    e.ab = ctx.createGain(); e.ab.gain.value = 0; var an = noise(true); var af = ctx.createBiquadFilter(); af.type = 'lowpass'; af.frequency.value = 280;
+    an.connect(af); af.connect(e.ab); e.ab.connect(master); an.start(); e.an = an;
+    e.w = ctx.createGain(); e.w.gain.value = 0; var wn = noise(true); var wf = ctx.createBiquadFilter(); wf.type = 'highpass'; wf.frequency.value = 1200;
+    wn.connect(wf); wf.connect(e.w); e.w.connect(master); wn.start(); e.wn = wn;
+    eng = e;
+  }
+  function stopEngine() {
+    if (!eng) return;
+    try { eng.n.stop(); eng.o.stop(); eng.an.stop(); eng.wn.stop(); if (eng.lfo) eng.lfo.stop(); } catch (x) { }
+    eng.gain.disconnect(); eng.ab.disconnect(); eng.w.disconnect(); eng = null;
+  }
+  function setEngine(thr, ab, speed, ext, cls) {
+    if (!eng || !ok()) return;
+    var t = ctx.currentTime;
+    var big = cls === 'strategic' || cls === 'medium' || cls === 'stealthb' || cls === 'special';
+    var base = eng.type === 'prop' ? 60 : big ? 70 : 110;
+    eng.f.frequency.setTargetAtTime((big ? 300 : 500) + thr * (big ? 700 : 1600), t, 0.1);
+    eng.o.frequency.setTargetAtTime(base + thr * (eng.type === 'prop' ? 40 : big ? 60 : 160), t, 0.1);
+    eng.gain.gain.setTargetAtTime((0.12 + thr * 0.2) * (ext ? 1 : 0.6), t, 0.1);
+    eng.ab.gain.setTargetAtTime(ab * 0.35, t, 0.15);
+    eng.w.gain.setTargetAtTime(Math.min(0.12, speed / 3000), t, 0.2);
   }
 
-  setGain(i, db) { if (this.filters) this.filters[i].gain.setTargetAtTime(db, this.ctx.currentTime, 0.02); }
-  setPreamp(db) { if (this.pre) this.pre.gain.setTargetAtTime(Math.pow(10, db / 20), this.ctx.currentTime, 0.02); }
-  get playing() { return this.mode === 'yt' ? !!this.ytb?.playing : this._playing; }
-  set playing(v) { this._playing = v; }
-  setYT(b) { this.ytb = this.ytbYT = b; }
-  setSC(b) { this.scb = b; }
-  // SoundCloud — тот же «внешний» режим, что и YouTube (общий интерфейс плееров)
-  async loadSC(url, autoplay = true, opts = {}) {
-    this.resetBeat(); this.el.pause(); this.ytbYT?.stop();
-    this.ytb = this.scb; this.mode = 'yt';
-    this.scb.setVolume(settings.volume);
-    await this.scb.load(url, autoplay, opts);
+  function burst(dur, freq, q, g, type, slide) {
+    if (!ok()) return;
+    var t = ctx.currentTime;
+    var s = noise(false); var f = ctx.createBiquadFilter(); f.type = type || 'lowpass'; f.frequency.value = freq; f.Q.value = q || 1;
+    if (slide) f.frequency.exponentialRampToValueAtTime(slide, t + dur);
+    var gg = ctx.createGain(); gg.gain.setValueAtTime(g, t); gg.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    s.connect(f); f.connect(gg); gg.connect(sfx); s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
-  async loadYT(ids, autoplay = true, key = null) {
-    this.scb?.stop(); this.ytb = this.ytbYT;
-    this.resetBeat();
-    this.el.pause();
-    this.mode = 'yt';
-    this.ytb.setVolume(settings.volume);
-    this.ytb.setRate(settings.rate || 1);
-    await this.ytb.load(ids, autoplay, key);
+  function tone(freq, dur, g, type, slideTo, delay) {
+    if (!ok()) return;
+    var t = ctx.currentTime + (delay || 0);
+    var o = ctx.createOscillator(); o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    var gg = ctx.createGain(); gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(g, t + 0.01); gg.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(gg); gg.connect(sfx); o.start(t); o.stop(t + dur + 0.05);
   }
-  setVolume(v) {
-    this.ytb?.setVolume(v);
-    if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
-    else this.el.volume = v;
+  function loopTone(id, on, freq, g, type) {
+    if (!ok()) return;
+    var l = loops[id];
+    if (on && !l) {
+      var o = ctx.createOscillator(); o.type = type || 'sine'; o.frequency.value = freq;
+      var gg = ctx.createGain(); gg.gain.value = g; o.connect(gg); gg.connect(sfx); o.start();
+      loops[id] = { o: o, g: gg };
+    } else if (!on && l) { try { l.o.stop(); } catch (e) { } l.g.disconnect(); delete loops[id]; }
+    else if (on && l && freq) l.o.frequency.setTargetAtTime(freq, ctx.currentTime, 0.05);
   }
-  setPitchLock(v) { const el = this.el; el.preservesPitch = v; el.webkitPreservesPitch = v; el.mozPreservesPitch = v; }
-  setEcho(wet, time = 0.28, fb = 0.35) {
-    if (!this.wet) return;
-    const t = this.ctx.currentTime;
-    this.wet.gain.setTargetAtTime(wet, t, 0.05); this.delay.delayTime.setTargetAtTime(time, t, 0.05); this.fb.gain.setTargetAtTime(fb, t, 0.05);
-  }
-  // плавные переходы между песнями
-  rampVolume(to, sec) {
-    if (this.master) { const t = this.ctx.currentTime; this.master.gain.cancelScheduledValues(t); this.master.gain.setValueAtTime(this.master.gain.value, t); this.master.gain.linearRampToValueAtTime(to, t + sec); }
-  }
-  setRate(r) { this.el.playbackRate = r; this.el.defaultPlaybackRate = r; this.ytb?.setRate(r); }
-
-  load(url) {
-    if (this.mode === 'yt') { this.ytbYT?.stop(); this.scb?.stop(); }
-    this.mode = 'audio';
-    this.resetBeat();
-    this.el.src = url;
-    this.el.load();
-    this.setRate(settings.rate || 1);
-  }
-  async play() {
-    this.unlock();
-    if (this.mode === 'yt') { this.ytb.play(); return true; }
-    try { await this.el.play(); return true; } catch (e) { if (e?.name !== 'AbortError') console.warn('play()', e); return false; }
-  }
-  pause() { if (this.mode === 'yt') this.ytb.pause(); else this.el.pause(); }
-  seek(t) { if (!isFinite(t)) return; if (this.mode === 'yt') this.ytb.seek(Math.max(0, t)); else this.el.currentTime = clamp(t, 0, this.duration || t); }
-  get time() { return this.mode === 'yt' ? this.ytb.time : this.el.currentTime || 0; }
-  get duration() { if (this.mode === 'yt') return this.ytb.duration; return isFinite(this.el.duration) ? this.el.duration : 0; }
-  get buffered() { if (this.mode === 'yt') return this.ytb.loaded; try { const b = this.el.buffered; return b.length ? b.end(b.length - 1) : 0; } catch { return 0; } }
-
-  fadeOut(ms = 4000) {
-    if (this.mode === 'yt') return new Promise((res) => setTimeout(() => { this.pause(); res(); }, Math.min(ms, 1500)));
-    return new Promise((res) => {
-      const done = () => { this.pause(); this.setVolume(settings.volume); res(); };
-      if (this.master) { this.master.gain.setTargetAtTime(0, this.ctx.currentTime, ms / 3500); setTimeout(done, ms); }
-      else {
-        let v = this.el.volume; const step = v / (ms / 100);
-        const t = setInterval(() => { v -= step; if (v <= 0) { clearInterval(t); done(); } else this.el.volume = v; }, 100);
-      }
-    });
-  }
-
-  resetBeat() { this._hist = []; this._intervals = []; this.bpm = 0; this._lastBeat = 0; this.beat = 0; }
-
-  // Вызывается каждый кадр. dt — мс.
-  analyse(now, dt) {
-    const L = this.levels;
-    const decay = Math.pow(0.9, dt / 16);
-    this.beat *= Math.pow(0.88, dt / 16);
-
-    if (this.graph && this.mode === 'audio' && this.playing && this.ctx.state === 'running') {
-      this.analyser.getByteFrequencyData(this.freq);
-      this.beatAn.getByteFrequencyData(this.bfreq);
-      const bw = this.ctx.sampleRate / 2 / this.freq.length;
-      const avg = (a, lo, hi) => { let s = 0, n = 0; for (let i = Math.max(1, Math.round(lo / bw)); i <= Math.round(hi / bw) && i < a.length; i++) { s += a[i]; n++; } return n ? s / n / 255 : 0; };
-      const bass = avg(this.freq, 30, 150), mid = avg(this.freq, 250, 2000), high = avg(this.freq, 4000, 12000);
-      const k = 1 - Math.pow(0.6, dt / 16);
-      L.bass += (bass - L.bass) * k; L.mid += (mid - L.mid) * k; L.high += (high - L.high) * k;
-      L.all = (L.bass * 1.2 + L.mid + L.high) / 3.2;
-
-      // 64 лог-полосы 40 Гц … 14 кГц для визуализатора
-      const lo = Math.log(40), hi = Math.log(14000);
-      for (let b = 0; b < 64; b++) {
-        const f0 = Math.exp(lo + (hi - lo) * (b / 64)), f1 = Math.exp(lo + (hi - lo) * ((b + 1) / 64));
-        const v = avg(this.freq, f0, Math.max(f1, f0 + bw));
-        this.spectrum[b] += (v - this.spectrum[b]) * 0.55;
-      }
-
-      // детектор бита по энергии низов
-      const bw2 = this.ctx.sampleRate / 2 / this.bfreq.length;
-      let e = 0, n = 0;
-      for (let i = Math.max(1, Math.round(40 / bw2)); i <= Math.round(140 / bw2); i++) { e += this.bfreq[i]; n++; }
-      e = n ? e / n / 255 : 0;
-      this._hist.push(e);
-      if (this._hist.length > 70) this._hist.shift();
-      const mean = this._hist.reduce((a, b) => a + b, 0) / this._hist.length;
-      if (this._hist.length > 20 && e > mean * 1.28 && e > 0.28 && now - this._lastBeat > 270) {
-        if (this._lastBeat) {
-          const iv = now - this._lastBeat;
-          if (iv < 1500) { this._intervals.push(iv); if (this._intervals.length > 24) this._intervals.shift(); }
-        }
-        this._lastBeat = now;
-        this.beat = 1;
-        if (this._intervals.length >= 6) {
-          const s = this._intervals.slice().sort((a, b) => a - b);
-          let bpm = 60000 / s[Math.floor(s.length / 2)];
-          while (bpm < 70) bpm *= 2;
-          while (bpm > 180) bpm /= 2;
-          this.bpm = this.bpm ? this.bpm * 0.7 + bpm * 0.3 : bpm;
-        }
-        bus.emit('audio:beat');
-      }
-    } else {
-      // нет звука — всё плавно затухает; «дыхание» для живости
-      this._phase += dt / 1000;
-      const idle = this.playing ? 0.12 + 0.06 * Math.sin(this._phase * 2) : 0;
-      L.bass += (idle - L.bass) * 0.08; L.mid += (idle * 0.7 - L.mid) * 0.08; L.high += (idle * 0.5 - L.high) * 0.08;
-      L.all = (L.bass + L.mid + L.high) / 3;
-      if (this.playing && (!this.graph || this.mode === 'yt')) {
-        // анализатор выключен (режим «фон»): рисуем мягкую имитацию, чтобы визуал не замирал
-        const t = this._phase;
-        for (let b = 0; b < 64; b++) {
-          const v = 0.22 + 0.16 * Math.sin(t * 2.1 + b * 0.35) + 0.1 * Math.sin(t * 3.7 - b * 0.8);
-          this.spectrum[b] += (Math.max(0, v) - this.spectrum[b]) * 0.1;
-        }
-      } else for (let b = 0; b < 64; b++) this.spectrum[b] *= decay;
-    }
-  }
-}
-
-export const engine = new Engine();
+  var gunT = 0;
+  return {
+    init: init,
+    ok: ok,
+    setVolume: function (v) { vol = v; if (master) master.gain.value = v; },
+    startEngine: startEngine, stopEngine: stopEngine, setEngine: setEngine,
+    gun: function (heavy) {
+      if (!ok()) return; var now = ctx.currentTime; if (now - gunT < (heavy ? 0.05 : 0.04)) return; gunT = now;
+      burst(heavy ? 0.09 : 0.06, heavy ? 500 : 1400, 1.2, heavy ? 0.5 : 0.35, 'bandpass');
+    },
+    cannon: function (big) { burst(big ? 0.8 : 0.15, big ? 300 : 900, 1, big ? 0.9 : 0.4, 'lowpass', big ? 60 : 200); },
+    missile: function () { burst(1.2, 3000, 0.8, 0.5, 'bandpass', 400); },
+    release: function () { tone(220, 0.08, 0.2, 'square'); burst(0.25, 400, 1, 0.3); },
+    explosion: function (pos, size) {
+      if (!ok()) return;
+      var d = SF.Game && SF.Game.camera && pos ? SF.Game.camera.position.distanceTo(pos) : 100;
+      var g = Math.min(1, size * 25 / Math.max(80, d)); if (g < 0.02) return;
+      burst(1.5 + size * 0.03, 900, 0.7, g, 'lowpass', 60);
+      burst(0.3, 2500, 0.7, g * 0.5, 'lowpass', 300);
+    },
+    whistle: function () { tone(1400, 1.6, 0.06, 'sine', 500); },
+    beep: function (f, d, g) { tone(f || 880, d || 0.12, g || 0.15, 'square'); },
+    lock: function (on, f) { loopTone('lock', on, f || 900, 0.05, 'sine'); },
+    warn: function (on) { loopTone('warn', on, 1200, 0.06, 'square'); },
+    radio: function () { burst(0.12, 2500, 2, 0.12, 'bandpass'); },
+    thunder: function () { burst(3, 200, 0.5, 0.8, 'lowpass', 40); },
+    thump: function () { burst(0.4, 200, 1, 0.8, 'lowpass', 50); },
+    ui: function () { tone(660, 0.05, 0.08, 'triangle'); },
+    stopLoops: function () { Object.keys(loops).forEach(function (k) { loopTone(k, false); }); stopEngine(); }
+  };
+})();

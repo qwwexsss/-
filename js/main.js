@@ -1,37 +1,50 @@
-import { files } from './files.js';
-import { initPlayer } from './player.js';
-import { Wallpaper, Orb, WaveBars } from './visuals.js';
-import { initUI, frame } from './ui.js';
+// SKYFRONT — точка входа.
+var SF = window.SF || (window.SF = {});
 
-async function boot() {
-  await files.init();
-  const visuals = {
-    wallpaper: new Wallpaper(document.getElementById('wallpaper')),
-    orb: new Orb(document.getElementById('orb')),
-    wavebars: new WaveBars(document.getElementById('wavebars')),
-  };
-  initPlayer();
-  await initUI(visuals);
-
-  let last = performance.now();
-  const loop = (now) => {
-    const dt = Math.min(64, now - last); last = now;
-    try { frame(now, dt); } catch (e) { console.error(e); }
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
-
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    const had = !!navigator.serviceWorker.controller;
-    let reloaded = false;
-    // обновление применяем, только когда музыка на паузе — песня не оборвётся
-    const { engine } = await import('./audio.js');
-    const tryReload = () => { if (had && !reloaded && !engine.playing) { reloaded = true; location.reload(); } };
-    navigator.serviceWorker.addEventListener('controllerchange', () => { pendingReload = true; tryReload(); });
-    let pendingReload = false;
-    const { bus } = await import('./store.js');
-    bus.on('audio:state', () => { if (pendingReload) setTimeout(tryReload, 500); });
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+(function () {
+  function boot() {
+    SF.Save.load();
+    var canvas = document.getElementById('game');
+    var renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: SF.Save.data.settings.quality !== 'low', logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+    } catch (e) {
+      document.getElementById('loading').innerHTML = '<div>Не удалось инициализировать WebGL. Обновите браузер или включите аппаратное ускорение.</div>';
+      return;
+    }
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    SF.applyQuality = function () {
+      var q = SF.Save.data.settings.quality;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.25 : 0.85));
+      renderer.setSize(innerWidth, innerHeight);
+    };
+    SF.applyQuality();
+    SF.renderer = renderer;
+    SF.Audio.setVolume(SF.Save.data.settings.volume);
+    SF.Game.init(renderer);
+    SF.HUD.init();
+    SF.UI.init(renderer);
+    addEventListener('resize', function () { renderer.setSize(innerWidth, innerHeight); });
+    // захват указателя для управления мышью
+    canvas.addEventListener('click', function () { if (SF.Game.running && SF.Save.data.settings.mouse && !document.pointerLockElement && canvas.requestPointerLock) canvas.requestPointerLock(); });
+    // первая пользовательская активность включает звук
+    addEventListener('pointerdown', function () { SF.Audio.init(); }, { once: true });
+    addEventListener('keydown', function () { SF.Audio.init(); }, { once: true });
+    var last = performance.now();
+    function frame() {
+      requestAnimationFrame(frame);
+      var now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+      try {
+        if (SF.Game.running) SF.Game.loop();
+        else SF.UI.renderPreview(dt);
+      } catch (e) {
+        console.error(e);
+        if (SF.Game.running) { SF.Game.running = false; SF.HUD.end(); SF.UI.show('menu'); SF.UI.toast('Ошибка: ' + e.message); }
+      }
+    }
+    document.getElementById('loading').style.display = 'none';
+    frame();
   }
-}
-boot();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
