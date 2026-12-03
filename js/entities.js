@@ -140,6 +140,11 @@ var SF = window.SF || (window.SF = {});
     var wl = this.wingLoss || null, lossL = wl ? wl[1] : 0, lossR = wl ? wl[-1] : 0, lost = lossL + lossR;
     if (lost) rollIn += (lossR - lossL) * 1.8;
     if (this.grounded) { this.stepGround(dt, c); return; }
+    // полноценная аэродинамическая модель (аркадная — в настройках)
+    if (!vtolHover && SF.Save.data.settings.fm !== 'arcade') {
+      this.stepFlight(dt, c, rollIn, pitchIn, yawIn, eff, ctrlF, lost || 0);
+      this.animParts(dt); this.checkGround(dt); return;
+    }
     // вращение: предел перегрузки по классу, аэродинамический предел у сваливания, инерция тяжёлых машин
     var FM = FMC[spec.cls] || FMC.def;
     var dens = Math.exp(-Math.max(0, this.pos.y) / 9000);
@@ -214,6 +219,113 @@ var SF = window.SF || (window.SF = {});
     // шасси/закрылки/отсек
     this.animParts(dt);
     this.checkGround(dt);
+  };
+
+  // ================= ЛЁТНАЯ МОДЕЛЬ =================
+  // aS — критический угол атаки (рад), lim — ограничитель угла атаки (доля aS; >1 — можно сорваться),
+  // kY — боковая сила от скольжения, bMax — скольжение от полной педали, dih — поперечная устойчивость, spool — приёмистость двигателя (с)
+  var AERO = {
+    def: { aS: 0.42, lim: 0.95, kY: 0.35, bMax: 0.12, dih: 1.1, spool: 1.6 },
+    interceptor: { aS: 0.33, lim: 1.05, kY: 0.3, bMax: 0.09, dih: 0.9, spool: 2.2 },
+    attacker: { aS: 0.36, lim: 1.08, kY: 0.4, bMax: 0.12, dih: 1.2, spool: 2.5 },
+    tactical: { aS: 0.36, lim: 0.97, kY: 0.32, bMax: 0.1, dih: 1.0, spool: 2.0 },
+    medium: { aS: 0.3, lim: 0.92, kY: 0.3, bMax: 0.08, dih: 1.3, spool: 3.0 },
+    special: { aS: 0.3, lim: 0.92, kY: 0.3, bMax: 0.08, dih: 1.3, spool: 3.0 },
+    strategic: { aS: 0.28, lim: 0.9, kY: 0.25, bMax: 0.06, dih: 1.4, spool: 3.5 },
+    stealthb: { aS: 0.28, lim: 0.9, kY: 0.2, bMax: 0.05, dih: 0.8, spool: 3.5 }
+  };
+  SF.AERO = AERO;
+  var fA = new THREE.Vector3(), fB = new THREE.Vector3(), fC = new THREE.Vector3(), fD = new THREE.Vector3();
+  A.stepFlight = function (dt, c, rollIn, pitchIn, yawIn, eff, ctrlF, lost) {
+    var n = dt > 0.026 ? 2 : 1, h = dt / n;
+    for (var i = 0; i < n; i++) this.flightSub(h, c, rollIn, pitchIn, yawIn, eff, ctrlF, lost);
+    // РУД и форсаж
+    var spec = this.spec;
+    this.throttle = Math.max(0, Math.min(1, this.throttle + c.thr * dt * 0.6));
+    var abT = c.ab && spec.ab && this.fuel > 0 ? 1 : 0;
+    this.ab += (abT - this.ab) * Math.min(1, dt * (abT ? 2.2 : 4)); // форсаж разгорается не мгновенно
+    var p = this.parts, burn = (0.18 + 0.5 * (this.spool != null ? this.spool : this.throttle) + this.ab * 1.6) * dt * (p.fuel < 50 ? 1 + (50 - p.fuel) / 25 : 1);
+    if (!this.game.infiniteFuel) this.fuel = Math.max(0, this.fuel - burn);
+  };
+  A.flightSub = function (h, c, rollIn, pitchIn, yawIn, eff, ctrlF, lost) {
+    var spec = this.spec, p = this.parts, FM = FMC[spec.cls] || FMC.def, AE = AERO[spec.cls] || AERO.def, w = this.game.world;
+    var alt = Math.max(0, this.pos.y), dens = Math.exp(-alt / 9000), dL = Math.pow(dens, 0.6);
+    if (this.vel.lengthSq() < 1) this.vel.copy(this.fwd).multiplyScalar(Math.max(this.speed, 30));
+    var v = this.vel.length(), vdir = fA.copy(this.vel).divideScalar(v);
+    var right = fB.set(-1, 0, 0).applyQuaternion(this.q);
+    var alpha = Math.atan2(-vdir.dot(this.up), vdir.dot(this.fwd)), beta = Math.atan2(vdir.dot(right), vdir.dot(this.fwd));
+    // подъёмная сила: линейно до критического угла, дальше срыв
+    var aS = AE.aS * (this.flaps ? 1.1 : 1);
+    var kL = G / (AE.aS * this.stallU * this.stallU) * (this.flaps ? 1.25 : 1) / this.massF * (1 - lost * 0.45) * (0.65 + 0.35 * Math.min(p.wingL, p.wingR) / 100);
+    var aa = Math.abs(alpha), cl = aa <= aS ? alpha : Math.sign(alpha) * aS * Math.max(0.45, 1 - 0.55 * Math.min(1, (aa - aS) / aS));
+    var agl = this.pos.y - w.ground(this.pos.x, this.pos.z), span = spec.m.span || 12;
+    var ge = agl < span ? 1 + 0.12 * (1 - Math.max(0, agl) / span) : 1; // экранный эффект
+    var q2 = dL * v * v;
+    var L = kL * cl * q2 * ge;
+    var Y = -AE.kY * kL * beta * q2;
+    // тяга: двигатель раскручивается с задержкой
+    var engF = this.fuel > 0 ? p.engine / 100 : 0, tgt = this.throttle * engF;
+    if (this.spool == null) this.spool = tgt;
+    this.spool += (tgt - this.spool) * Math.min(1, h / (tgt > this.spool ? AE.spool : AE.spool * 0.6));
+    var thrust = this.thr * this.spool * (1 + (this.abMul - 1) * this.ab * engF) / this.massF * Math.pow(dens, 0.7);
+    // сопротивление: вредное, волновое (трансзвук), индуктивное, от скольжения и срыва
+    var mach = v * 2 / 340, trans = mach > 0.88 && mach < 1.12 ? 0.22 * Math.sin(Math.PI * (mach - 0.88) / 0.24) : 0;
+    var drag = this.kDrag * v * v * Math.pow(dens, 0.85) * (1 + trans) * (1 + this.gearT * 0.6 + (this.flaps ? 0.35 : 0) + this.bayT * 0.08 + this.loadKg / 40000 + 3 * beta * beta);
+    var gl = L / G, vR = this.stallU * 2.2 / Math.max(20, v);
+    var induced = 0.0173 * this.thr * gl * gl * this.massF / ge * Math.max(0.3, Math.min(1.6, vR * vR)); // ~ n²/q: на большой скорости вираж почти бесплатен
+    if (aa > aS) drag += this.kDrag * v * v * dens * 6 * (aa - aS);
+    // ускорение
+    var liftDir = fC.copy(this.up).addScaledVector(vdir, -this.up.dot(vdir)); if (liftDir.lengthSq() > 1e-6) liftDir.normalize();
+    var acc = fD.copy(this.fwd).multiplyScalar(thrust).addScaledVector(vdir, -(drag + induced)).addScaledVector(liftDir, L).addScaledVector(right, Y);
+    acc.y -= G;
+    var tb = w.weather.turb || 0;
+    if (tb > 0) acc.addScaledVector(this.up, (Math.random() - 0.5) * tb * 6);
+    var ox = vdir.x, oy = vdir.y, oz = vdir.z;
+    this.vel.addScaledVector(acc, h);
+    v = this.vel.length(); vdir.copy(this.vel).divideScalar(v);
+    // как повернулся вектор скорости (нос «догоняет» траекторию)
+    var dx = vdir.x - ox, dy = vdir.y - oy, dz = vdir.z - oz;
+    var pathUp = (dx * this.up.x + dy * this.up.y + dz * this.up.z) / h, pathRight = (dx * right.x + dy * right.y + dz * right.z) / h;
+    alpha = Math.atan2(-vdir.dot(this.up), vdir.dot(this.fwd)); beta = Math.atan2(vdir.dot(right), vdir.dot(this.fwd));
+    // ручка задаёт перегрузку (как система управления современного истребителя), педали — скольжение
+    var sqm = Math.sqrt(this.massF);
+    var nCap = Math.min(FM.g * (p.controls < 30 ? 0.6 : 1), 1 + this.turnR * 1.15 * eff * ctrlF * (0.55 + 0.45 * p.tail / 100) * v / G / sqm);
+    // ручка в нейтрали — держит траекторию (балансировка), отклонение — перегрузку
+    var liftY = Math.max(-1, Math.min(1, fC.y)), n0 = Math.max(-FM.gn, Math.min(nCap, liftY));
+    var nT = pitchIn >= 0 ? n0 + pitchIn * (nCap - n0) : n0 + pitchIn * (n0 + FM.gn);
+    var aT = nT * G / Math.max(1e-4, kL * q2 * ge);
+    var aLim = aS * AE.lim;
+    this.gLimited = aT > aLim && pitchIn > 0.3;
+    aT = Math.max(-aS * 0.6, Math.min(aLim, aT));
+    var kA = Math.min(7, 0.75 / FM.tau);
+    var pr = pathUp + kA * (aT - alpha);
+    var bT = -yawIn * AE.bMax * Math.max(0.3, eff);
+    var yr = pathRight + kA * 0.6 * (beta - bT);
+    // крен: на больших углах атаки эффективность элеронов падает; скольжение кренит самолёт
+    var hiA = Math.max(0, Math.min(1, (Math.abs(alpha) / aS - 0.6) / 0.4));
+    var rr = rollIn * this.rollR * eff * ctrlF * (0.5 + 0.5 * Math.min(p.wingL, p.wingR) / 100) / sqm * (1 - 0.55 * hiA) - beta * AE.dih;
+    this.rrS = (this.rrS || 0) + (rr - (this.rrS || 0)) * Math.min(1, h / (FM.tau * 0.8));
+    rr = this.rrS;
+    // срыв: тряска, сваливание на крыло
+    this.aoaWarn = alpha > aS * 0.85;
+    if (alpha > aS * 0.98 && Math.random() < h * 1.2 && !this.rollKick) this.rollKick = (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 1.5);
+    if (this.rollKick) { rr += this.rollKick; this.rollKick *= Math.exp(-h * 1.6); if (Math.abs(this.rollKick) < 0.05) this.rollKick = 0; }
+    if (this.isPlayer && this.game.fx) {
+      var buf = Math.max(0, Math.min(1, (Math.abs(alpha) / aS - 0.8) / 0.35));
+      if (mach > 0.95 && mach < 1.05) buf = Math.max(buf, 0.3);
+      if (buf > 0) this.game.fx.shake = Math.max(this.game.fx.shake, buf * 0.35);
+      this.buffet = buf;
+    }
+    var maxR = 3;
+    pr = Math.max(-maxR, Math.min(maxR, pr)); yr = Math.max(-maxR, Math.min(maxR, yr));
+    te.set(-pr * h, -yr * h, rr * h, 'XYZ'); tq.setFromEuler(te);
+    this.q.multiply(tq).normalize();
+    this.fwd.set(0, 0, 1).applyQuaternion(this.q); this.up.set(0, 1, 0).applyQuaternion(this.q);
+    this.speed = v; this.mach = mach; this.alpha = alpha; this.beta = beta;
+    this.g = Math.max(-4, Math.min(14, L / G));
+    this.stallEff = this.stallU * sqm / Math.sqrt(dL);
+    this.pos.addScaledVector(this.vel, h);
+    if (w.wind) this.pos.addScaledVector(w.wind, h);
   };
 
   A.animParts = function (dt) {

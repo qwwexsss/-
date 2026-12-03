@@ -157,7 +157,7 @@ SF.Game = SF.Game || {};
       this.entities = []; this.carriers = []; this.timers = []; this.objectives = []; this.events = []; this.groups = {};
       this.radioLog = []; this.hints = []; this.time = 0; this.timeScale = 1; this.over = false; this.missionDoneFlag = false;
       this.lockTarget = null; this.lockT = 0; this.camMode = 'chase'; this.camDist = 1; this.orbit = { yaw: 0, pitch: 0.15 };
-      this.touch.thr = null; this.touch.pitch = 0; this.touch.roll = 0; this.touch.buttons = {}; this.headLook = null;
+      this.touch.thr = null; this.touch.pitch = 0; this.touch.roll = 0; this.touch.yaw = 0; this.touch.buttons = {}; this.headLook = null;
       this.flags = {}; this.hasFlown = false; this.checkpoints = null; this.cpIdx = 0; this.infiniteFuel = false; this._endT = 0; this.landedAt = null;
       this.stats = { cityHits: 0, shots: 0, hits: 0, missiles: 0, bombs: 0, bombHits: 0, bombImpacts: 0, rounds: 0, gunHits: 0, airKills: 0, groundKills: 0, shipKills: 0, friendlyFire: 0, friendlyKilled: 0, alliesLost: 0, start: 0 };
       this.showMap = false; this.showInfo = false; this.cmdMenu = false; this.launchJolt = null; this.slowT = 0;
@@ -736,7 +736,7 @@ SF.Game = SF.Game || {};
         if (Math.abs(dthr) > 0.015) c.thr = dthr > 0 ? 1 : -1;
         if (this.touch.thr > 0.97) c.ab = true;
       }
-      c.pitch += this.touch.pitch; c.roll += this.touch.roll;
+      c.pitch += this.touch.pitch; c.roll += this.touch.roll; c.yaw += this.touch.yaw || 0;
       if (SF.Save.data.settings.mouse && document.pointerLockElement) {
         this.mouseStick = this.mouseStick || { x: 0, y: 0 };
         this.mouseStick.x = Math.max(-1, Math.min(1, this.mouseStick.x + this.mouse.dx * 0.004));
@@ -962,7 +962,7 @@ SF.Game = SF.Game || {};
       // 2) бафтинг и тряска: скорость у земли, форсаж, перегрузка, сваливание
       if (p.alive && !p.grounded && mode !== 'orbit' && mode !== 'flyby') {
         var alt = p.altitude(), t = this.time;
-        var amp = (p.speed > p.vmaxU * 0.75 && alt < 300 ? (p.speed / p.vmaxU - 0.75) * 0.6 * (1 - alt / 300) : 0) + p.ab * 0.03 + Math.max(0, gl - 6) * 0.025 + (p.speed < p.stallU * 1.15 ? 0.06 : 0);
+        var amp = (p.speed > p.vmaxU * 0.75 && alt < 300 ? (p.speed / p.vmaxU - 0.75) * 0.6 * (1 - alt / 300) : 0) + p.ab * 0.03 + Math.max(0, gl - 6) * 0.025 + (p.buffet != null ? p.buffet * 0.09 : (p.speed < p.stallU * 1.15 ? 0.06 : 0));
         if (amp > 0.002) {
           var k = mode === 'cockpit' ? 0.012 : 0.06;
           cam.rotateX((Math.sin(t * 37) + Math.sin(t * 23.3) * 0.6) * amp * k);

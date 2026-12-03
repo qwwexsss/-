@@ -43,6 +43,7 @@ button { font-family: inherit; }
 /* сенсорное управление */
 #touch { position: absolute; inset: 0; display: none; pointer-events: none; -webkit-touch-callout: none; }
 #touch button { -webkit-tap-highlight-color: transparent; touch-action: none; font-family: inherit; color: #fff; pointer-events: auto; }
+#touch .tzone { position: absolute; left: calc(74px + env(safe-area-inset-left, 0px)); bottom: 0; width: 38vw; height: 78vh; pointer-events: auto; touch-action: none; }
 #touch .stick { position: absolute; left: calc(84px + env(safe-area-inset-left, 0px)); bottom: 22px; width: 148px; height: 148px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .06) 0, rgba(255, 255, 255, .16) 100%); border: 2px solid rgba(255, 255, 255, .45); pointer-events: auto; touch-action: none; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
 #touch .stick i { position: absolute; left: 50%; top: 50%; width: 62px; height: 62px; margin: -31px; border-radius: 50%; background: rgba(255, 255, 255, .85); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
 #touch .tthr { position: absolute; left: calc(14px + env(safe-area-inset-left, 0px)); bottom: 22px; width: 54px; height: min(210px, 52vh); border-radius: 27px; background: rgba(10, 20, 30, .35); border: 2px solid rgba(255, 255, 255, .45); pointer-events: auto; touch-action: none; overflow: hidden; }
@@ -297,3 +298,13 @@ kbd { background: #13222f; border: 1px solid var(--line); border-radius: 3px; pa
 .bfront{font-size:13px;color:#cfe3ff;background:rgba(40,70,110,.35);padding:6px 10px;border-radius:6px;margin:6px 0}
 
 .testbadge{display:block;font-size:11px;letter-spacing:1px;color:#ffd04a;font-weight:700;margin-top:2px}
+
+#touch .stick { opacity: .55; transition: opacity .15s; }
+#touch .stick.act { opacity: 1; transition: none; }
+#touch .tped { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); width: min(250px, 30vw); height: 34px; border-radius: 17px; background: rgba(10, 20, 30, .32); border: 1.5px solid rgba(255, 255, 255, .45); pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-size: 10px; font-weight: 700; color: rgba(255, 255, 255, .8); letter-spacing: .08em; }
+#touch .tped em { font-style: normal; font-size: 13px; }
+#touch .tped b { position: absolute; left: 50%; top: 4px; width: 24px; height: 24px; margin-left: -12px; border-radius: 50%; background: rgba(255, 255, 255, .85); box-shadow: 0 1px 6px rgba(0, 0, 0, .4); pointer-events: none; }
+#touch .tcal { display: none; position: absolute; left: calc(84px + env(safe-area-inset-left, 0px)); bottom: 30px; width: 96px; height: 52px; border-radius: 14px; border: 1.5px solid rgba(255, 255, 255, .5); background: rgba(10, 20, 30, .4); font-size: 12px; font-weight: 700; line-height: 1.1; pointer-events: auto; }
+#touch .tcal small { font-size: 9px; opacity: .8; font-weight: 400; }
+#touch.tiltmode .tcal { display: block; }
+#touch.tiltmode .stick, #touch.tiltmode .tzone { display: none; }
