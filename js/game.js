@@ -772,11 +772,12 @@ SF.Game = SF.Game || {};
 
     // ================= КАМЕРА =================
     cycleCam: function () {
-      var modes = this.gs ? ['sensor', 'chase', 'orbit'] : ['chase', 'cockpit', 'orbit', 'target', 'weapon', 'flyby'];
+      var modes = this.gs ? ['sensor', 'chase', 'orbit'] : ['chase', 'cockpit', 'pilot', 'orbit', 'target', 'weapon', 'flyby'];
+      if (!(SF.PilotCam && SF.PilotCam.available(this.player))) modes = modes.filter(function (m) { return m !== 'pilot'; });
       var i = modes.indexOf(this.camMode);
       this.camMode = modes[(i + 1) % modes.length];
       if (this.camMode === 'flyby') this.flybyPos = null;
-      var names = { chase: 'Камера: сзади', cockpit: 'Камера: кабина', orbit: 'Камера: свободная (мышь)', target: 'Камера: на цель', weapon: 'Камера: оружие', flyby: 'Камера: пролёт', sensor: 'Камера: прицельная система' };
+      var names = { chase: 'Камера: сзади', cockpit: 'Камера: кабина', pilot: 'Камера: на пилота', orbit: 'Камера: свободная (мышь)', target: 'Камера: на цель', weapon: 'Камера: оружие', flyby: 'Камера: пролёт', sensor: 'Камера: прицельная система' };
       this.hint(names[this.camMode]);
     },
     updateCamera: function (dt) {
@@ -808,6 +809,7 @@ SF.Game = SF.Game || {};
         var P = p.mesh.userData.P;
         var cz = P.canopy ? P.canopy.z : P.L * 0.35, cy = P.canopy ? P.canopy.y + P.canopy.h * 0.5 : 1.5;
         cam.position.copy(p.pos).addScaledVector(p.fwd, cz).addScaledVector(p.up, cy);
+        if (SF.Cockpit && SF.Cockpit.heavy && SF.Cockpit.owner === p) cam.position.addScaledVector(tv.crossVectors(p.up, p.fwd), 0.55);
         cam.quaternion.copy(p.q).multiply(tq.setFromAxisAngle(UP, Math.PI));
         // обзор головой: правая кнопка мыши / свободный взгляд
         if (this.mouse.rdown) { this.headLook = this.headLook || { y: 0, p: 0 }; this.headLook.y = Math.max(-2.4, Math.min(2.4, this.headLook.y - this.mouse.dx * 0.005)); this.headLook.p = Math.max(-0.6, Math.min(1.2, this.headLook.p - this.mouse.dy * 0.005)); }
@@ -817,7 +819,10 @@ SF.Game = SF.Game || {};
         cam.near = 0.05;
         var shake = this.fx.shake + (p.g > 7 ? (p.g - 7) * 0.02 : 0);
         if (shake > 0.01) cam.rotateX((Math.random() - 0.5) * shake * 0.02);
-        fov = 72;
+        fov = 78;
+      } else if (mode === 'pilot' && p.alive && SF.PilotCam && SF.PilotCam.available(p)) {
+        SF.PilotCam.update(this, dt, true);
+        fov = 80;
       } else if (mode === 'weapon' && (this.lastBomb || this.lastBombEnd || this.lastPlayerMissile())) {
         var obj = this.lastBomb || this.lastPlayerMissile();
         if (obj) {
@@ -864,10 +869,11 @@ SF.Game = SF.Game || {};
         cam.lookAt(tv2.copy(p.pos).addScaledVector(p.fwd, R * 1.5).addScaledVector(p.up, R * 0.15));
         fov = 62 + Math.min(10, Math.max(0, (p.speed - p.vmaxU * 0.6) * 0.05)) + p.ab * 3;
       }
-      if (this.fx.shake > 0.02 && mode !== 'cockpit') {
+      if (this.fx.shake > 0.02 && mode !== 'cockpit' && mode !== 'pilot') {
         cam.position.x += (Math.random() - 0.5) * this.fx.shake * 2; cam.position.y += (Math.random() - 0.5) * this.fx.shake * 2;
       }
       if (SF.Cockpit) SF.Cockpit.update(this, dt, mode === 'cockpit' && p.alive);
+      if (SF.PilotCam && (mode !== 'pilot' || !p.alive)) SF.PilotCam.update(this, dt, false);
       if (Math.abs(cam.fov - fov) > 0.1 || cam.near !== this._near) { this._near = cam.near; cam.fov += (fov - cam.fov) * 0.15; cam.updateProjectionMatrix(); }
       // эффект ТВ-камеры ганшипа
       var cv = this.renderer.domElement;
