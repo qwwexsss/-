@@ -318,7 +318,9 @@ var SF = window.SF || (window.SF = {});
         ctx.fillText(lbl, xx, 35);
       }
       // предупреждение срыва/земли
-      if (!p.grounded && p.speed < p.stallU * 1.05) { ctx.fillStyle = COL.red; ctx.font = '700 16px Rubik'; ctx.fillText('СВАЛИВАНИЕ', cx, cy + 90); }
+      if (!p.grounded && p.speed < (p.stallEff || p.stallU) * 1.05) { ctx.fillStyle = COL.red; ctx.font = '700 16px Rubik'; ctx.fillText('СВАЛИВАНИЕ', cx, cy + 90); }
+      else if (!p.grounded && p.aoaWarn) { ctx.fillStyle = COL.yel; ctx.font = '700 15px Rubik'; ctx.fillText('БОЛЬШОЙ УГОЛ АТАКИ', cx, cy + 90); }
+      else if (!p.grounded && p.gLimited && p.g > 2) { ctx.fillStyle = COL.yel; ctx.font = '700 14px Rubik'; ctx.fillText('ОГРАНИЧЕНИЕ ПЕРЕГРУЗКИ', cx, cy + 90); }
       if (!p.grounded && ralt < 150 && p.vel.y < -15 && !p.gearDown) { ctx.fillStyle = COL.red; ctx.font = '700 16px Rubik'; ctx.fillText('ЗЕМЛЯ! ВЫВОД!', cx, cy + 110); }
       // посадочная подсказка
       if (p.gearDown && !p.grounded) this.landingAid(g, ctx);

@@ -98,6 +98,12 @@ var SF = window.SF || (window.SF = {});
     this.sync();
   };
   var A = SF.Aircraft.prototype;
+  // лётные ограничения по классу: предел перегрузки (+/−), постоянная времени отклика (инерция)
+  var FMC = {
+    strategic: { g: 2.5, gn: 1, tau: 0.8 }, stealthb: { g: 2.5, gn: 1, tau: 0.65 }, medium: { g: 3.5, gn: 1.5, tau: 0.5 },
+    special: { g: 3, gn: 1, tau: 0.55 }, attacker: { g: 7, gn: 3, tau: 0.22 }, tactical: { g: 7.5, gn: 3, tau: 0.2 },
+    interceptor: { g: 7, gn: 3, tau: 0.18 }, def: { g: 9, gn: 3, tau: 0.13 }
+  };
   A.setHeading = function (hdg, pitch) {
     te.set(-(pitch || 0), hdg, 0, 'YXZ'); this.q.setFromEuler(te);
     this.fwd.set(0, 0, 1).applyQuaternion(this.q); this.up.set(0, 1, 0).applyQuaternion(this.q);
@@ -131,8 +137,24 @@ var SF = window.SF || (window.SF = {});
     var asym = (p.wingR - p.wingL) / 100;
     rollIn += asym * 0.25;
     if (this.grounded) { this.stepGround(dt, c); return; }
-    // вращение
-    var pr = pitchIn * turnR, rr = rollIn * rollR, yr = yawIn * turnR * 0.3;
+    // вращение: предел перегрузки по классу, аэродинамический предел у сваливания, инерция тяжёлых машин
+    var FM = FMC[spec.cls] || FMC.def;
+    var dens = Math.exp(-Math.max(0, this.pos.y) / 9000);
+    var stallEff = this.stallU * (1 + 0.5 * (1 - dens)) * Math.sqrt(this.massF);
+    this.stallEff = stallEff;
+    var spdC = Math.max(25, this.speed);
+    var prMax = FM.g * G / (spdC * 1.1), prMin = -FM.gn * G / (spdC * 1.1);
+    var pr = Math.max(prMin, Math.min(prMax, pitchIn * turnR)), rr = rollIn * rollR, yr = yawIn * turnR * 0.3;
+    this.gLimited = pitchIn * turnR > prMax * 1.02;
+    // у сваливания: срыв на крыло при резком взятии ручки
+    this.aoaWarn = this.speed < stallEff * 1.3 && pitchIn > 0.55;
+    if (this.aoaWarn && !this.rollKick && Math.random() < dt * 0.6 * (1.3 - this.speed / stallEff) * 3) this.rollKick = (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random());
+    if (this.rollKick) { rr += this.rollKick; this.rollKick *= Math.exp(-dt * 1.6); if (Math.abs(this.rollKick) < 0.05) this.rollKick = 0; }
+    var kT = Math.min(1, dt / FM.tau);
+    this.prS = (this.prS || 0) + (pr - (this.prS || 0)) * kT;
+    this.rrS = (this.rrS || 0) + (rr - (this.rrS || 0)) * Math.min(1, dt / (FM.tau * 0.8));
+    this.yrS = (this.yrS || 0) + (yr - (this.yrS || 0)) * kT;
+    pr = this.prS; rr = this.rrS; yr = this.yrS;
     this.g = Math.max(-3, Math.min(14, (pr * this.speed) / G * 1.1 + this.up.y));
     // турбулентность
     var tb = this.game.world.weather.turb || 0;
@@ -142,6 +164,7 @@ var SF = window.SF || (window.SF = {});
     this.fwd.set(0, 0, 1).applyQuaternion(this.q); this.up.set(0, 1, 0).applyQuaternion(this.q);
     // сваливание: нос опускается
     var stall = vtolHover ? 0 : this.stallU;
+    if (!vtolHover) stall = this.stallEff;
     if (this.speed < stall && this.fwd.y > -0.85) {
       var k = (1 - this.speed / stall) * 0.9 * dt;
       var right = tv1.crossVectors(this.fwd, UP); if (right.lengthSq() > 1e-4) { right.normalize(); tq.setFromAxisAngle(right, -k); this.q.premultiply(tq).normalize(); }
@@ -152,9 +175,14 @@ var SF = window.SF || (window.SF = {});
     var abT = c.ab && spec.ab && this.fuel > 0 ? 1 : 0;
     this.ab += (abT - this.ab) * Math.min(1, dt * 4);
     var engF = p.engine / 100; if (this.fuel <= 0) engF = 0;
-    var thrust = this.thr * this.throttle * (1 + (this.abMul - 1) * this.ab) * engF / this.massF;
-    var drag = this.kDrag * this.speed * this.speed * (1 + (this.gearT * 0.6) + (this.flaps ? 0.35 : 0) + this.bayT * 0.08 + (this.loadKg / 40000));
-    var induced = Math.abs(pr) * this.speed * 0.35;
+    // тяга падает с высотой, сопротивление тоже; трансзвуковой «горб»
+    var thrust = this.thr * this.throttle * (1 + (this.abMul - 1) * this.ab) * engF / this.massF * Math.pow(dens, 0.7);
+    var mach = this.speed * 2 / 340, trans = mach > 0.88 && mach < 1.12 ? 0.22 * Math.sin(Math.PI * (mach - 0.88) / 0.24) : 0;
+    var drag = this.kDrag * this.speed * this.speed * Math.pow(dens, 0.85) * (1 + trans) * (1 + (this.gearT * 0.6) + (this.flaps ? 0.35 : 0) + this.bayT * 0.08 + (this.loadKg / 40000));
+    // индуктивное сопротивление ~ квадрату перегрузки: затяжной вираж съедает скорость
+    var gl = Math.abs(pr) * this.speed / G * 1.1;
+    var induced = 0.0173 * this.thr * gl * gl * this.massF;
+    this.mach = mach;
     var grav = -G * this.fwd.y;
     this.speed += (thrust - drag - induced + grav) * dt;
     if (this.speed < 0) this.speed = 0;
