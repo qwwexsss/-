@@ -5,19 +5,22 @@ SF.Game = SF.Game || {};
 (function () {
   var DEG = Math.PI / 180;
   var tv = new THREE.Vector3(), tv2 = new THREE.Vector3(), tq = new THREE.Quaternion();
+  SF.ecmOf = function (ac) { return !ac ? 0 : ac.isPlayer ? (ac.ecmOn ? ac.ecm || 0 : 0) : (ac.ecm || 0); };
+  SF.TAILGUN = { b52h: 1200, tu95ms: 1000, tu22m3: 900, b47: 800, b36: 1400, m50: 800 };
+  SF.real = function () { var s = SF.Save && SF.Save.data && SF.Save.data.settings; return !s || s.realism !== 'arcade'; };
   var UP = new THREE.Vector3(0, 1, 0);
 
   SF.DEFAULT_KEYS = {
     thrUp: ['KeyW'], thrDown: ['KeyS'], rollL: ['KeyA'], rollR: ['KeyD'], pitchUp: ['ArrowDown'], pitchDown: ['ArrowUp'],
     yawL: ['KeyQ', 'ArrowLeft'], yawR: ['KeyE', 'ArrowRight'], ab: ['ShiftLeft', 'ShiftRight'], gun: ['Space'], fire: ['Enter', 'ControlRight'],
     gear: ['KeyG'], flaps: ['KeyF'], cam: ['KeyC'], lock: ['KeyR'], map: ['KeyM'], info: ['Tab'], bay: ['KeyB'], salvo: ['KeyN'],
-    flare: ['KeyZ'], chaff: ['KeyX'], wcam: ['KeyV'], next: ['KeyH'], eject: ['KeyJ'], cmd: ['KeyT'], time: ['KeyK'], end: ['Backspace']
+    flare: ['KeyZ'], chaff: ['KeyX'], ecm: ['KeyU'], wcam: ['KeyV'], next: ['KeyH'], eject: ['KeyJ'], cmd: ['KeyT'], time: ['KeyK'], end: ['Backspace']
   };
   SF.KEY_NAMES = {
     thrUp: 'Увеличить тягу', thrDown: 'Уменьшить тягу', rollL: 'Крен влево', rollR: 'Крен вправо', pitchUp: 'Тангаж: нос вверх', pitchDown: 'Тангаж: нос вниз',
     yawL: 'Рыскание влево', yawR: 'Рыскание вправо', ab: 'Форсаж', gun: 'Пушка', fire: 'Выбранное оружие', gear: 'Шасси', flaps: 'Закрылки / сопла (СВВП)',
     cam: 'Смена камеры', lock: 'Захват цели', map: 'Карта', info: 'Доп. информация', bay: 'Бомбовый отсек', salvo: 'Серия сброса', flare: 'Тепловые ловушки',
-    chaff: 'Дипольные отражатели', wcam: 'Камера оружия', next: 'Следующее оружие', eject: 'Катапультирование (2×)', cmd: 'Команды ведомым', time: 'Ускорение времени', end: 'Завершить миссию'
+    chaff: 'Дипольные отражатели', ecm: 'РЭБ вкл/выкл', wcam: 'Камера оружия', next: 'Следующее оружие', eject: 'Катапультирование (2×)', cmd: 'Команды ведомым', time: 'Ускорение времени', end: 'Завершить миссию'
   };
 
   var RADIO = {
@@ -49,7 +52,9 @@ SF.Game = SF.Game || {};
     agm: ['Ракета по наземной цели, пуск!', 'Пуск по цели, наведение есть!'],
     wing_kill: ['Сбил одного! Минус один!', 'Есть! Мой готов!', 'Противник падает, это я его!'],
     wing_spot: ['Ведущий, бандит у вас на шести!', 'Сзади противник, разворачивайся!', 'Тебя догоняют, ведущий, манёвр!'],
-    ground_thanks: ['Спасибо, небо! Отличная работа!', 'Вот это удар! Продвигаемся!', 'Прямо в точку, благодарим!']
+    ground_thanks: ['Спасибо, небо! Отличная работа!', 'Вот это удар! Продвигаемся!', 'Прямо в точку, благодарим!'],
+    ground_loss: ['Потеряли машину! Небо, нам нужна помощь!', 'У нас потери! Танки бьют прямой наводкой!', 'Ещё одна машина горит! Где поддержка?!', 'Нас выбивают по одному, работайте по танкам!'],
+    ground_shelled: ['Нас накрывает артиллерия!', 'Разрывы по позиции! Найдите батарею!']
   };
   SF.RADIO = RADIO;
 
@@ -129,6 +134,7 @@ SF.Game = SF.Game || {};
       if (a === 'next') { p.selectNext(); this.lockTarget = null; SF.Audio.ui(); }
       if (a === 'flare') { if (this.dropCM(p, 'flare')) { this.dropCM(p, 'flare'); } else this.hint('Ловушки закончились'); }
       if (a === 'chaff') { if (!this.dropCM(p, 'chaff')) this.hint('Диполи закончились'); }
+      if (a === 'ecm') { if (!p.ecm) this.hint('На самолёте нет станции РЭБ'); else { p.ecmOn = !p.ecmOn; SF.Audio.ui(); this.hint(p.ecmOn ? 'РЭБ ВКЛ: ракетам труднее, но вас видно издалека' : 'РЭБ выключена'); } }
       if (a === 'fire') this.playerFire();
       if (p.grounded && p.onCarrier && a === 'ab' && p.speed < 5 && !p.catapult) { p.catapult = true; p.throttle = 1; this.hint('Катапульта!'); SF.Audio.thump(); }
     },
@@ -159,6 +165,7 @@ SF.Game = SF.Game || {};
       this.world = new SF.World(m.map, {});
       this.world.build(this.scene, this.quality);
       this.world.setupSky(this.scene, m.time || 'day', m.weather || 'clear', this.quality);
+      SF.buildRoadNet(this.world, this.scene);
       this.renderer.shadowMap.enabled = this.quality === 'high' || (this.quality === 'medium' && !SF.isMobile);
       this.fx = new SF.Effects(this.scene, this.quality);
       this.initWeapons();
@@ -286,6 +293,7 @@ SF.Game = SF.Game || {};
           var bom = e.spec && (e.spec.cls === 'strategic' || e.spec.cls === 'medium' || e.spec.cls === 'stealthb');
           if (e.ai && e.ai.leader === this.player) this.radio('lead', 'wing_lost'); else this.radio('awacs', bom ? 'bomber_lost' : 'ally_lost');
         }
+        else if (e.kind === 'ground' && !(killer && killer.isPlayer) && this.time - (this._glossT || -99) > 14) { this._glossT = this.time; this.radio('ground', 'ground_loss'); }
       }
       if (this.mission.onDestroyed) this.mission.onDestroyed(this, e, killer);
     },
@@ -420,10 +428,77 @@ SF.Game = SF.Game || {};
         var ang = p.fwd.angleTo(tv);
         if (ang > cone) continue;
         if (mode === 'air' && e.rcs < 0.5 && d > p.radar * Math.sqrt(e.rcs) * 1.6) continue;
+        if (!this.known(e)) continue;
         list.push({ e: e, ang: ang + (e.objective ? -0.05 : 0), d: d });
       }
       list.sort(function (a, b) { return a.ang - b.ang; });
       return list;
+    },
+    // ================= ОБНАРУЖЕНИЕ (реализм): что игрок реально видит =================
+    spot: function (dt) {
+      this._spotT = (this._spotT || 0) - dt;
+      if (this._spotT > 0) return; this._spotT = 0.25;
+      var p = this.player, w = this.world, t = this.time, real = SF.real();
+      var vis = (w.weather.vis || 1) * (this.mission.time === 'night' ? 0.45 : this.mission.time === 'dawn' || this.mission.time === 'sunset' ? 0.8 : 1);
+      for (var i = 0; i < this.entities.length; i++) {
+        var e = this.entities[i];
+        if (!e.alive || e === p) continue;
+        if (!real || e.side === 'blue') { e.spotT = t; continue; }
+        var d = e.pos.distanceTo(p.pos), seen = false;
+        if (e.kind === 'air') {
+          var ang = p.fwd.angleTo(tv.copy(e.pos).sub(p.pos));
+          if (p.radar && ang < 62 * DEG && d < p.radar * Math.sqrt(Math.min(1, e.rcs || 1)) * 1.15) seen = true;
+          else if (d < 5500 * vis * (e.radius > 20 ? 1.6 : 1)) seen = true;
+          else if (!this.mission.noAwacs && d < 70000 && (e.rcs || 1) >= 0.5) e.linkT = t;
+        } else {
+          var base = e.def.building ? 7500 : e.kind === 'ship' ? 15000 : 3400;
+          if (e.speed > 1) base *= 1.3;
+          if (t - (e.lastFireT || -99) < 5) base *= e.def.sam ? 4 : 2.2;
+          if (e.emitter && e.active && p.spec.cls === 'special') base = Math.max(base, 40000);
+          if (d < base * vis && this.los(p.pos, e.pos)) seen = true;
+        }
+        if (seen) { if (!e.spotT || t - e.spotT > 25) e.firstSpot = t; e.spotT = t; }
+      }
+    },
+    linked: function (e) { return this.known(e) || (e.linkT != null && this.time - e.linkT < 2); },
+    // кормовые стрелки бомбардировщиков (игрок и ИИ): очередь по истребителю в заднюю полусферу
+    tailGuns: function (dt) {
+      for (var i = 0; i < this.entities.length; i++) {
+        var ac = this.entities[i];
+        if (!ac.alive || ac.kind !== 'air' || !SF.TAILGUN[ac.spec.id]) continue;
+        if (ac.tailAmmo == null) ac.tailAmmo = SF.TAILGUN[ac.spec.id];
+        ac.tgCd = (ac.tgCd || 0) - dt;
+        if (ac.tgCd > 0 || ac.tailAmmo <= 0) continue;
+        ac.tgCd = 0.3;
+        var best = null, bd = 1500;
+        for (var j = 0; j < this.entities.length; j++) {
+          var e = this.entities[j];
+          if (!e.alive || e.kind !== 'air' || e.side === ac.side || e.side === 'neutral' || e.isMissileTarget) continue;
+          var d = e.pos.distanceTo(ac.pos); if (d > bd) continue;
+          tv.copy(e.pos).sub(ac.pos).normalize();
+          if (tv.dot(ac.fwd) > -0.45) continue; // только задняя полусфера ±60°
+          best = e; bd = d;
+        }
+        if (!best) { ac.tgBurst = 0; continue; }
+        if (!ac.tgBurst) { ac.tgBurst = 1; if (ac.isPlayer && this.time - (this._tgT || -99) > 12) { this._tgT = this.time; this.radioText('self', 'Стрелок: истребитель на шести, ' + Math.round(bd) + ' метров — открываю огонь!'); } }
+        // очередь 8 выстрелов, упреждение с ошибкой
+        var from = ac.pos.clone().addScaledVector(ac.fwd, -ac.radius * 0.95), tt = bd / 900;
+        var aim = best.pos.clone().addScaledVector(best.vel, tt).sub(from).normalize();
+        for (var k = 0; k < 8 && ac.tailAmmo > 0; k++, ac.tailAmmo--) {
+          var dir = aim.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.035, (Math.random() - 0.5) * 0.035, (Math.random() - 0.5) * 0.035)).normalize();
+          this.spawnBullet(from, dir.multiplyScalar(900).add(ac.vel).normalize(), 900 + ac.speed, ac.side, 7, ac, 1.8);
+        }
+        ac.tgCd = 0.55 + Math.random() * 0.5;
+        if (ac.isPlayer || ac.pos.distanceTo(this.camera.position) < 1500) SF.Audio.gun(false);
+      }
+    },
+    known: function (e) { return !SF.real() || e.side === 'blue' || (e.spotT != null && this.time - e.spotT < (e.kind === 'air' ? 4 : 25)); },
+    los: function (a, b) {
+      for (var k = 1; k < 8; k++) {
+        var f = k / 8, x = a.x + (b.x - a.x) * f, z = a.z + (b.z - a.z) * f, y = a.y + (b.y + 3 - a.y) * f;
+        if (this.world.height(x, z) > y + 5) return false;
+      }
+      return true;
     },
     cycleLock: function () {
       var c = this.lockCandidates();
@@ -651,6 +726,8 @@ SF.Game = SF.Game || {};
           } else p.gunCd = 0;
         }
         this.updateLock(dt);
+        this.spot(dt);
+        this.tailGuns(dt);
         if (p.ai && !this.gs) p.ai = null;
         this.checkRefuel(dt);
       } else p.update(dt);

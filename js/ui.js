@@ -182,6 +182,8 @@ var SF = window.SF || (window.SF = {});
       var h = this.topbar('Брифинг') + '<div class="brief"><div class="bleft">';
       h += '<h1>' + esc(m.name) + '</h1><div class="mtags"><span class="tag t-' + m.label + '">' + SF.LABELS[m.label] + '</span><span class="tag">' + SF.MTYPES[m.type] + '</span><span class="tag">' + SF.ERAS[m.era] + '</span></div>';
       h += '<p class="bdesc">' + esc(m.desc) + '</p>';
+      var fr = SF.Missions.frontReport(m); if (fr) h += '<p class="bfront"><b>Обстановка:</b> ' + esc(fr) + '</p>';
+      var pil = S.pilot; if (pil && pil.streak) h += '<p class="bfront">Серия вылетов без потерь: ' + pil.streak + ' (бонус +' + Math.min(50, pil.streak * 10) + '%). Потеряете машину или пилота — серия сгорит.</p>';
       h += '<table class="btab"><tr><td>Сторона</td><td>' + esc(m.side) + '</td></tr><tr><td>Место</td><td>' + SF.MAPS[m.map].name + '</td></tr><tr><td>Время / погода</td><td>' + SF.TIME_NAMES[m.time] + ' · ' + SF.WEATHER_NAMES[m.weather] + '</td></tr>' +
         '<tr><td>Старт</td><td>' + { air: 'в воздухе', runway: 'с полосы', carrier: 'с палубы авианосца' }[m.start] + '</td></tr>' +
         '<tr><td>Победа</td><td>' + esc(m.win) + '</td></tr><tr><td>Провал</td><td>' + esc(m.fail) + '</td></tr>' +
@@ -415,6 +417,8 @@ var SF = window.SF || (window.SF = {});
       h += '<label><input type="checkbox" data-set="invert"' + (s.invert ? ' checked' : '') + '> Инвертировать тангаж</label>';
       h += '<label><input type="checkbox" data-set="mouse"' + (s.mouse ? ' checked' : '') + '> Управление мышью (захват указателя кликом в полёте)</label>';
       h += '<label><input type="checkbox" data-set="bombCam"' + (s.bombCam !== false ? ' checked' : '') + '> Камера бомбы (окно с падающей бомбой, как в War Thunder)</label>';
+      h += '<label><input type="checkbox" data-set="hardcore"' + (s.hardcore ? ' checked' : '') + '> Хардкор: одна жизнь пилота (награды ×1.5, гибель или плен — конец карьеры и −50% кредитов)</label>';
+      h += '<label>Метки целей ' + opt('realism', [['real', 'Реализм: только обнаруженные, район задачи'], ['arcade', 'Аркада: все цели с дальностью']]) + '</label>';
       h += '<label>HUD ' + opt('hud', [[1, 'Включён'], [0, 'Минимальный']]) + '</label>';
       h += '<label>Сенсорное управление ' + opt('touch', [['auto', 'Авто'], ['on', 'Вкл'], ['off', 'Выкл']]) + '</label>';
       h += '<button class="btn danger" data-reset="1">Сбросить прогресс</button></div><div class="setcol"><h3>Клавиши</h3><div class="keys">';
@@ -449,7 +453,7 @@ var SF = window.SF || (window.SF = {});
       this.after = function () { UI.setPreview(SF.Game.playerSpec.id); };
       var title = r.success === null ? 'Полёт завершён' : r.success ? 'ЗАДАНИЕ ВЫПОЛНЕНО' : 'ЗАДАНИЕ ПРОВАЛЕНО';
       var h = '<div class="debrief"><h1 class="' + (r.success === false ? 'fail' : 'ok') + '">' + title + '</h1><h2>' + esc(r.mission.name) + '</h2>' + (r.reason ? '<p class="small">' + esc(r.reason) + '</p>' : '');
-      h += '<div class="dgrid"><div><div class="biggrade g' + r.grade + '">' + r.grade + '</div><div class="center">Очки: ' + r.score + '/100</div><div class="rewards">+' + fmt(r.credits) + ' ₡ · +' + fmt(r.xp) + ' XP</div>' + (r.rankUp ? '<div class="newbadge">Новое звание: ' + r.rankUp + '</div>' : '') + (r.newly.length ? '<div class="newbadge">Открыт самолёт: ' + r.newly.map(function (id) { return SF.AC[id].name; }).join(', ') + '</div>' : '') + '</div>';
+      h += '<div class="dgrid"><div><div class="biggrade g' + r.grade + '">' + r.grade + '</div><div class="center">Очки: ' + r.score + '/100</div><div class="rewards">' + (r.credits >= 0 ? '+' : '−') + fmt(Math.abs(r.credits)) + ' ₡ · +' + fmt(r.xp) + ' XP</div>' + (r.notes && r.notes.length ? '<div class="dnotes">' + r.notes.map(function (n) { return '<p>' + esc(n) + '</p>'; }).join('') + '</div>' : '') + (r.rankUp ? '<div class="newbadge">Новое звание: ' + r.rankUp + '</div>' : '') + (r.newly.length ? '<div class="newbadge">Открыт самолёт: ' + r.newly.map(function (id) { return SF.AC[id].name; }).join(', ') + '</div>' : '') + '</div>';
       h += '<div><h3>Задачи</h3>' + r.objectives.map(function (o) { return '<div class="obj ' + o.state + (o.primary ? '' : ' sec') + '">' + (o.state === 'done' ? '✔' : o.state === 'failed' ? '✖' : '–') + ' ' + esc(o.text) + '</div>'; }).join('') + '</div>';
       h += '<div><h3>Статистика</h3><table class="btab">' + r.stats.map(function (s) { return '<tr><td>' + s[0] + '</td><td>' + s[1] + '</td></tr>'; }).join('') + '</table></div></div>';
       h += '<div class="dbtns"><button class="btn big" data-retry="1">Повторить</button><button class="btn" data-go="brief" data-arg="' + r.mission.id + '">К брифингу</button>' + (r.newly.length ? '<button class="btn" data-hac="' + r.newly[0] + '">В ангар</button>' : '') + '<button class="btn ghost" data-go="camp" data-arg="' + (r.mission.camp === 'free' ? 'us' : r.mission.camp) + '">К миссиям</button><button class="btn ghost" data-go="menu">Меню</button></div></div>';
@@ -507,7 +511,7 @@ var SF = window.SF || (window.SF = {});
       t.innerHTML =
         '<div class="tthr" id="tthr"><div class="tthr-ab">ФОРС</div><i id="tthrfill"></i><b id="tthrknob"></b><span id="tthrval">0%</span></div>' +
         '<div class="stick" id="tstick"><i></i></div>' +
-        '<div class="ttop">' + [['cam', '◉', 'Камера'], ['map', '▦', 'Карта'], ['gear', '⊥', 'Шасси'], ['flaps', '≋', 'Закр.'], ['bay', '▭', 'Отсек'], ['salvo', '⋮', 'Серия'], ['pause', 'II', 'Пауза']].map(function (b) { return '<button class="tsm" data-t="' + b[0] + '"><span>' + b[1] + '</span><small>' + b[2] + '</small></button>'; }).join('') + '</div>' +
+        '<div class="ttop">' + [['cam', '◉', 'Камера'], ['map', '▦', 'Карта'], ['gear', '⊥', 'Шасси'], ['flaps', '≋', 'Закр.'], ['bay', '▭', 'Отсек'], ['salvo', '⋮', 'Серия'], ['ecm', '≈', 'РЭБ'], ['pause', 'II', 'Пауза']].map(function (b) { return '<button class="tsm" data-t="' + b[0] + '"><span>' + b[1] + '</span><small>' + b[2] + '</small></button>'; }).join('') + '</div>' +
         '<div class="tact">' +
         '<button class="tb tfire" data-t="fire"><span>ПУСК</span></button>' +
         '<button class="tb tgun" data-t="gun"><span>ПУШКА</span></button>' +
@@ -520,7 +524,7 @@ var SF = window.SF || (window.SF = {});
       stick.addEventListener('touchmove', function (e) {
         for (var i = 0; i < e.changedTouches.length; i++) { var tt = e.changedTouches[i]; if (tt.identifier !== sid) continue; var dx = (tt.clientX - c0.x) / c0.R, dy = (tt.clientY - c0.y) / c0.R; var l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
           // мягкая кривая: точнее в центре
-          G.touch.roll = dx * Math.abs(dx) * 0.6 + dx * 0.4; G.touch.pitch = dy * Math.abs(dy) * 0.6 + dy * 0.4; knob.style.transform = 'translate(' + dx * c0.R * 0.6 + 'px,' + dy * c0.R * 0.6 + 'px)'; }
+          G.touch.roll = dx * Math.abs(dx) * 0.75 + dx * 0.25; G.touch.pitch = dy * Math.abs(dy) * 0.75 + dy * 0.25; knob.style.transform = 'translate(' + dx * c0.R * 0.6 + 'px,' + dy * c0.R * 0.6 + 'px)'; }
         e.preventDefault();
       }, { passive: false });
       stick.addEventListener('touchend', function () { G.touch.roll = 0; G.touch.pitch = 0; knob.style.transform = ''; });

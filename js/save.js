@@ -36,7 +36,7 @@ SF.Save = {
     return {
       v: 1, credits: 6000, xp: 0, unlocked: unl, newUnlocks: [], done: {}, upgrades: {}, installed: {}, skins: {}, skinSel: {}, tail: {}, loadouts: {},
       selected: 'f16c', lastMission: null,
-      settings: { quality: 'medium', volume: 0.7, voice: true, sens: 1, invert: false, hud: 1, keys: {}, mouse: false, touch: 'auto', difficulty: 'normal' },
+      settings: { quality: 'medium', volume: 0.7, voice: true, sens: 1, invert: false, hud: 1, keys: {}, mouse: false, touch: 'auto', difficulty: 'normal', realism: 'real' },
       stats: { flights: 0, wins: 0, airKills: 0, groundKills: 0, shipKills: 0, bombs: 0, bombHits: 0, missiles: 0, deaths: 0, ejects: 0, friendly: 0, time: 0, landings: 0, carrierLandings: 0 }
     };
   },

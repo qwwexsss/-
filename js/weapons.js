@@ -57,6 +57,7 @@ SF.Game = SF.Game || {};
       return m;
     },
     launchSam: function (unit, target, mdef) {
+      unit.lastFireT = this.time;
       var def = { name: 'ЗУР', kind: 'radar', speed: mdef.speed, turn: mdef.turn, dmg: mdef.dmg, life: mdef.life, range: 30000 };
       var m = this.fireMissile(unit, def, target);
       m.sam = true; m.active = true;
@@ -72,7 +73,7 @@ SF.Game = SF.Game || {};
         if (m.t > def.life) { this.missileDetonate(m, null); continue; }
         // скорость
         if (m.t < m.burn) m.speed += (def.speed * 1.05 - m.speed) * Math.min(1, dt * 1.6);
-        else m.speed -= ({ cruise: 0, ship: 0, agm: 2.5, arm: 5 }[def.kind] != null ? { cruise: 0, ship: 0, agm: 2.5, arm: 5 }[def.kind] : 18) * dt;
+        else { var dens = Math.exp(-Math.max(0, m.pos.y) / 9000); m.speed -= ({ cruise: 0, ship: 0, agm: 2.5, arm: 5 }[def.kind] != null ? { cruise: 0, ship: 0, agm: 2.5, arm: 5 }[def.kind] : 8 + 22 * dens) * dt; }
         if (m.speed < 110 && def.kind !== 'cruise' && def.kind !== 'ship' && def.kind !== 'agm') { m.dir.y -= dt * 0.3; m.dir.normalize(); }
         // наведение
         var t = m.target;
@@ -105,7 +106,7 @@ SF.Game = SF.Game || {};
               var alt = t.pos.y - this.world.ground(t.pos.x, t.pos.z);
               var pLose = 0;
               if (asp < 0.3 && t.speed > 60) pLose += alt < 600 ? 0.35 : 0.18;
-              pLose += (t.ecm || 0) * 0.15;
+              pLose += SF.ecmOf(t) * 0.15;
               if (Math.random() < pLose) { m.target = null; if (t.isPlayer) this.hint('Ракета потеряла цель'); }
             }
           }
@@ -169,8 +170,19 @@ SF.Game = SF.Game || {};
         if (dist > 4500) continue;
         var match = (type === 'flare' && m.def.kind === 'ir') || (type === 'chaff' && m.def.kind === 'radar');
         if (!match) continue;
-        var p = type === 'flare' ? 0.33 : 0.27;
-        p += (ac.ecm || 0) * 0.3;
+        // ракурс: cos угла между вектором скорости цели и линией ракета→цель (1 — ракета в хвосте)
+        var los = tv.copy(ac.pos).sub(m.pos).normalize();
+        var rear = ac.vel.lengthSq() > 1 ? tv2.copy(ac.vel).normalize().dot(los) : 0;
+        var p;
+        if (type === 'flare') {
+          p = 0.22 + 0.22 * (1 - Math.max(0, rear)); // в хвост ловушки работают хуже: головка видит сопло
+          if (ac.ab) p *= 0.45; else if ((ac.throttle || 1) < 0.5) p *= 1.5; // форсаж «перебивает» ловушку
+          if (m.def.irccm) p *= m.def.irccm;
+        } else {
+          var beam = 1 - Math.abs(rear);
+          p = 0.06 + 0.5 * beam * beam; // диполи эффективны на траверзе (доплер)
+          p += SF.ecmOf(ac) * 0.25;
+        }
         if (Math.random() < p) m.target = decoy;
       }
       return true;
@@ -200,6 +212,7 @@ SF.Game = SF.Game || {};
         var err = (1 - (acc || 0.4)) * 0.03;
         dir.x += (Math.random() - 0.5) * err; dir.y += (Math.random() - 0.5) * err; dir.z += (Math.random() - 0.5) * err; dir.normalize();
       } else {
+        dir = this.touchAssist(ac, dir, null);
         dir.x += (Math.random() - 0.5) * 0.004; dir.y += (Math.random() - 0.5) * 0.004; dir.z += (Math.random() - 0.5) * 0.004; dir.normalize();
       }
       var b = { pos: ac.pos.clone().addScaledVector(ac.fwd, ac.radius * 0.6), vel: dir.multiplyScalar(1000).addScaledVector(ac.vel, 1), life: 2.2, owner: ac, side: ac.side, dmg: heavy ? 11 : (ac.spec.gun && /30/.test(ac.spec.gun.name) ? 8 : 5.5), heavy: heavy };
@@ -228,6 +241,20 @@ SF.Game = SF.Game || {};
               e.damage(b.dmg, b.owner, 'Пушка');
               if (b.owner && b.owner.isPlayer) { this.stats.gunHits++; this.markHit(e); }
               this.fx.puff(b.pos, null, 0.3, 1.5, 3, SF.COL.yellow, SF.COL.orange, { fire: 1 });
+              hit = true; break;
+            }
+          }
+        }
+        // прямое попадание по технике (30-мм бронебойные у штурмовиков — особенно)
+        if (!hit && b.dmg > 0 && b.owner && b.owner.kind === 'air') {
+          for (var q = 0; q < ents.length; q++) {
+            var u = ents[q];
+            if (!u.alive || (u.kind !== 'ground' && u.kind !== 'ship') || u.side === b.side || (u.def && u.def.marker)) continue;
+            if (Math.abs(u.pos.x - b.pos.x) > 80 || Math.abs(u.pos.z - b.pos.z) > 80) continue;
+            if (segSphere(p0, b.pos, tv2.copy(u.pos).setY(u.pos.y + 2), u.radius + 1.5)) {
+              var wasA = u.alive; u.damage(b.dmg * (b.heavy ? 2.4 : 1.2), b.owner, 'Пушка');
+              if (b.owner.isPlayer) { if (u.side === 'blue') this.onFriendlyFire(u, wasA && !u.alive); else { this.stats.gunHits++; this.markHit(u); } }
+              this.fx.puff(b.pos, null, 0.3, 2, 4, SF.COL.yellow, SF.COL.orange, { fire: 1 });
               hit = true; break;
             }
           }
@@ -373,14 +400,44 @@ SF.Game = SF.Game || {};
       return { x: px, y: this.world.ground(px, pz), z: pz, t: t };
     },
 
+    // точка встречи пушечных снарядов (rk=null) или НАР с землёй
+    directImpact: function (ac, rk) {
+      var sp = rk ? rk.speed : 1000, gk = rk ? 0.6 : 0.5;
+      var vx = ac.fwd.x * sp + ac.vel.x, vy = ac.fwd.y * sp + ac.vel.y - (rk ? 0.005 * sp : 0), vz = ac.fwd.z * sp + ac.vel.z;
+      var x = ac.pos.x, y = ac.pos.y, z = ac.pos.z;
+      for (var t = 0; t < 6; t += 0.04) {
+        vy -= G * gk * 0.04; x += vx * 0.04; y += vy * 0.04; z += vz * 0.04;
+        var gy = this.world.ground(x, z);
+        if (y <= gy) return { x: x, y: gy, z: z, t: t, d: Math.hypot(x - ac.pos.x, y - ac.pos.y, z - ac.pos.z) };
+      }
+      return null;
+    },
+    nearestEnemyGroundTo: function (p, r) {
+      var best = null, bd = r * r;
+      for (var i = 0; i < this.entities.length; i++) {
+        var e = this.entities[i];
+        if (!e.alive || (e.kind !== 'ground' && e.kind !== 'ship') || e.side === 'blue' || e.side === 'neutral' || e.def.marker) continue;
+        var dx = e.pos.x - p.x, dz = e.pos.z - p.z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = e; }
+      }
+      return best;
+    },
+    // помощь прицеливания на сенсорном управлении: снаряды «доворачивают» к цели рядом с точкой падения
+    touchAssist: function (ac, dir, rk) {
+      if (!ac.isPlayer || !SF.HUD.touch) return dir;
+      var imp = this.directImpact(ac, rk); if (!imp) return dir;
+      var e = this.nearestEnemyGroundTo(imp, rk ? 40 : 28); if (!e) return dir;
+      // сдвигаем направление на величину промаха, видимую из кабины
+      var off = tv3.set(e.pos.x - imp.x, e.pos.y - imp.y, e.pos.z - imp.z).multiplyScalar(1 / Math.max(300, imp.d));
+      return dir.clone().add(off.multiplyScalar(0.85)).normalize();
+    },
     // ---------------- НАР ----------------
     fireRockets: function (ac, wid) {
       var def = SF.WEAPONS[wid];
       if (!ac.ammo[wid]) return;
       ac.ammo[wid]--;
-      var n = Math.min(def.salvo, 6);
+      var n = Math.min(def.salvo, 6), base = this.touchAssist(ac, ac.fwd.clone(), def);
       for (var i = 0; i < n; i++) {
-        var dir = ac.fwd.clone(); dir.x += (Math.random() - 0.5) * 0.02; dir.y += (Math.random() - 0.5) * 0.02 - 0.005; dir.z += (Math.random() - 0.5) * 0.02; dir.normalize();
+        var dir = base.clone(); dir.x += (Math.random() - 0.5) * 0.02; dir.y += (Math.random() - 0.5) * 0.02 - 0.005; dir.z += (Math.random() - 0.5) * 0.02; dir.normalize();
         var r = { def: def, owner: ac, side: ac.side, pos: ac.pos.clone().addScaledVector(ac.up, -2).addScaledVector(dir, i * 6), vel: dir.multiplyScalar(def.speed).addScaledVector(ac.vel, 1), t: 0 };
         r.mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.8, 5), SF.mats().missile); r.mesh.rotation.order = 'YXZ';
         this.scene.add(r.mesh);
@@ -434,12 +491,15 @@ SF.Game = SF.Game || {};
       for (var i = 0; i < this.entities.length; i++) {
         var e = this.entities[i];
         if (!e.alive || e.kind !== 'air' || e.side === unit.side || e.side === 'neutral' || e.isMissileTarget) continue;
-        var det = range * Math.sqrt(Math.max(0.01, e.rcs || 1)) * (1 - Math.min(0.6, e.ecm || 0));
+        var det = range * Math.sqrt(Math.max(0.01, e.rcs || 1)) * (1 - Math.min(0.6, SF.ecmOf(e)));
         det = Math.min(range, det);
         var d = e.pos.distanceTo(unit.pos);
         if (d > det) continue;
         var alt = e.pos.y - this.world.ground(e.pos.x, e.pos.z);
         if (alt < 60 && d > 3500) continue; // ниже радиогоризонта
+        if (alt < 120 && d > 6000) continue; // отражения от земли: на бреющем РЛС не держит цель
+        if (alt < 300 && d > det * 0.6) continue;
+        if (!this.los(tv.copy(unit.pos).setY(unit.pos.y + 10), e.pos)) continue; // рельеф закрывает цель
         if (this.missilesOn(e) >= 2) continue;
         var score = d * (e.isPlayer ? 0.8 : 1);
         if (score < bd) { bd = score; best = e; }
@@ -459,6 +519,7 @@ SF.Game = SF.Game || {};
       return best;
     },
     flakAt: function (unit, tgt, dmg) {
+      unit.lastFireT = this.time;
       var dist = tgt.pos.distanceTo(unit.pos);
       var tt = dist / 900;
       var lead = tgt.pos.clone().addScaledVector(tgt.vel, tt);
@@ -497,16 +558,24 @@ SF.Game = SF.Game || {};
         if (e.pos.distanceTo(unit.pos) < r && Math.random() < 0.08) { e.damage(999, unit, 'ЗАК'); }
       }
     },
-    nearestEnemyGround: function (u, range) {
+    nearestEnemyGround: function (u, range, ships) {
       var best = null, bd = range * range;
       for (var i = 0; i < this.entities.length; i++) {
         var e = this.entities[i];
-        if (!e.alive || e.kind !== 'ground' || e.side === u.side || e.side === 'neutral' || e.def.marker) continue;
+        if (!e.alive || !(e.kind === 'ground' || ships && e.kind === 'ship') || e.side === u.side || e.side === 'neutral' || e.def.marker) continue;
+        if (u.kind === 'ship' && e.kind === 'ground' && !SF.GFIRE[u.type]) continue;
         var d = e.pos.distanceToSquared(u.pos); if (d < bd) { bd = d; best = e; }
       }
       return best;
     },
-    groundShot: function (a, b) {
+    groundShot: function (a, b, splash) {
+      if (splash >= 2) {
+        // артиллерия: вспышка у орудия и разрыв у цели через время полёта
+        var dc = a.pos.distanceTo(this.camera.position), db = b.pos.distanceTo(this.camera.position);
+        if (dc < 9000) this.fx.explosion(a.pos.clone().setY(a.pos.y + 4), 3, { silent: 1, debris: 0 });
+        if (db < 9000) { var bp = b.pos.clone(), sz = splash >= 3 ? 9 : 7, self = this, wat = b.kind === 'ship'; setTimeoutGame(this, function () { for (var k = 0; k < (splash >= 3 ? 4 : 1); k++) self.fx.explosion(bp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 70, 1, (Math.random() - 0.5) * 70)), sz, { ground: !wat, water: wat, silent: db > 2500, debris: 0 }); }, Math.min(8, a.pos.distanceTo(b.pos) / 500)); }
+        return;
+      }
       if (a.pos.distanceTo(this.camera.position) > 6000) return;
       var from = a.pos.clone(); from.y += 2;
       var dir = b.pos.clone().setY(b.pos.y + 1).sub(from); var len = dir.length(); dir.normalize();

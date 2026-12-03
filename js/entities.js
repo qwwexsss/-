@@ -98,6 +98,12 @@ var SF = window.SF || (window.SF = {});
     this.sync();
   };
   var A = SF.Aircraft.prototype;
+  // лётные ограничения по классу: предел перегрузки (+/−), постоянная времени отклика (инерция)
+  var FMC = {
+    strategic: { g: 2.5, gn: 1, tau: 0.8 }, stealthb: { g: 2.5, gn: 1, tau: 0.65 }, medium: { g: 3.5, gn: 1.5, tau: 0.5 },
+    special: { g: 3, gn: 1, tau: 0.55 }, attacker: { g: 7, gn: 3, tau: 0.22 }, tactical: { g: 7.5, gn: 3, tau: 0.2 },
+    interceptor: { g: 7, gn: 3, tau: 0.18 }, def: { g: 9, gn: 3, tau: 0.13 }
+  };
   A.setHeading = function (hdg, pitch) {
     te.set(-(pitch || 0), hdg, 0, 'YXZ'); this.q.setFromEuler(te);
     this.fwd.set(0, 0, 1).applyQuaternion(this.q); this.up.set(0, 1, 0).applyQuaternion(this.q);
@@ -131,8 +137,24 @@ var SF = window.SF || (window.SF = {});
     var asym = (p.wingR - p.wingL) / 100;
     rollIn += asym * 0.25;
     if (this.grounded) { this.stepGround(dt, c); return; }
-    // вращение
-    var pr = pitchIn * turnR, rr = rollIn * rollR, yr = yawIn * turnR * 0.3;
+    // вращение: предел перегрузки по классу, аэродинамический предел у сваливания, инерция тяжёлых машин
+    var FM = FMC[spec.cls] || FMC.def;
+    var dens = Math.exp(-Math.max(0, this.pos.y) / 9000);
+    var stallEff = this.stallU * (1 + 0.5 * (1 - dens)) * Math.sqrt(this.massF);
+    this.stallEff = stallEff;
+    var spdC = Math.max(25, this.speed);
+    var prMax = FM.g * G / (spdC * 1.1), prMin = -FM.gn * G / (spdC * 1.1);
+    var pr = Math.max(prMin, Math.min(prMax, pitchIn * turnR)), rr = rollIn * rollR, yr = yawIn * turnR * 0.3;
+    this.gLimited = pitchIn * turnR > prMax * 1.02;
+    // у сваливания: срыв на крыло при резком взятии ручки
+    this.aoaWarn = this.speed < stallEff * 1.3 && pitchIn > 0.55;
+    if (this.aoaWarn && !this.rollKick && Math.random() < dt * 0.6 * (1.3 - this.speed / stallEff) * 3) this.rollKick = (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random());
+    if (this.rollKick) { rr += this.rollKick; this.rollKick *= Math.exp(-dt * 1.6); if (Math.abs(this.rollKick) < 0.05) this.rollKick = 0; }
+    var kT = Math.min(1, dt / FM.tau);
+    this.prS = (this.prS || 0) + (pr - (this.prS || 0)) * kT;
+    this.rrS = (this.rrS || 0) + (rr - (this.rrS || 0)) * Math.min(1, dt / (FM.tau * 0.8));
+    this.yrS = (this.yrS || 0) + (yr - (this.yrS || 0)) * kT;
+    pr = this.prS; rr = this.rrS; yr = this.yrS;
     this.g = Math.max(-3, Math.min(14, (pr * this.speed) / G * 1.1 + this.up.y));
     // турбулентность
     var tb = this.game.world.weather.turb || 0;
@@ -142,6 +164,7 @@ var SF = window.SF || (window.SF = {});
     this.fwd.set(0, 0, 1).applyQuaternion(this.q); this.up.set(0, 1, 0).applyQuaternion(this.q);
     // сваливание: нос опускается
     var stall = vtolHover ? 0 : this.stallU;
+    if (!vtolHover) stall = this.stallEff;
     if (this.speed < stall && this.fwd.y > -0.85) {
       var k = (1 - this.speed / stall) * 0.9 * dt;
       var right = tv1.crossVectors(this.fwd, UP); if (right.lengthSq() > 1e-4) { right.normalize(); tq.setFromAxisAngle(right, -k); this.q.premultiply(tq).normalize(); }
@@ -152,9 +175,14 @@ var SF = window.SF || (window.SF = {});
     var abT = c.ab && spec.ab && this.fuel > 0 ? 1 : 0;
     this.ab += (abT - this.ab) * Math.min(1, dt * 4);
     var engF = p.engine / 100; if (this.fuel <= 0) engF = 0;
-    var thrust = this.thr * this.throttle * (1 + (this.abMul - 1) * this.ab) * engF / this.massF;
-    var drag = this.kDrag * this.speed * this.speed * (1 + (this.gearT * 0.6) + (this.flaps ? 0.35 : 0) + this.bayT * 0.08 + (this.loadKg / 40000));
-    var induced = Math.abs(pr) * this.speed * 0.35;
+    // тяга падает с высотой, сопротивление тоже; трансзвуковой «горб»
+    var thrust = this.thr * this.throttle * (1 + (this.abMul - 1) * this.ab) * engF / this.massF * Math.pow(dens, 0.7);
+    var mach = this.speed * 2 / 340, trans = mach > 0.88 && mach < 1.12 ? 0.22 * Math.sin(Math.PI * (mach - 0.88) / 0.24) : 0;
+    var drag = this.kDrag * this.speed * this.speed * Math.pow(dens, 0.85) * (1 + trans) * (1 + (this.gearT * 0.6) + (this.flaps ? 0.35 : 0) + this.bayT * 0.08 + (this.loadKg / 40000));
+    // индуктивное сопротивление ~ квадрату перегрузки: затяжной вираж съедает скорость
+    var gl = Math.abs(pr) * this.speed / G * 1.1;
+    var induced = 0.0173 * this.thr * gl * gl * this.massF;
+    this.mach = mach;
     var grav = -G * this.fwd.y;
     this.speed += (thrust - drag - induced + grav) * dt;
     if (this.speed < 0) this.speed = 0;
@@ -351,6 +379,13 @@ var SF = window.SF || (window.SF = {});
     if (!this.alive) return;
     if (this.game.godMode && this.isPlayer) amt *= 0.1;
     this.hp -= amt;
+    // видимые попадания: искры, куски обшивки
+    var fx = this.game.fx;
+    if (amt > 6 && this.pos.distanceTo(this.game.camera.position) < 4000) {
+      tv1.set((Math.random() - 0.5) * this.radius, (Math.random() - 0.3) * this.radius * 0.3, (Math.random() - 0.5) * this.radius).add(this.pos);
+      fx.puff(tv1, null, 0.25, 2, 5, SF.COL.yellow, SF.COL.orange, { fire: 1 });
+      if (amt > 18) for (var pc = 0; pc < (amt > 50 ? 3 : 1); pc++) fx.piece(tv1, this.vel.clone().multiplyScalar(0.85), 0.6 + this.radius * 0.05, SF.COL.gray);
+    }
     if (attacker) this.lastAttacker = attacker;
     if (this.isPlayer) {
       this.damageParts(amt * 0.6);
@@ -438,14 +473,33 @@ var SF = window.SF || (window.SF = {});
     var speedT = ac.vmaxU * this.cruise;
     // угроза ракет
     var threat = g.incomingFor(ac);
-    if (threat && this.evade < -2 && ac.spec.cls !== 'strategic' && ac.spec.cls !== 'stealthb' && ac.spec.cls !== 'special') {
-      this.evade = 2.5 + Math.random() * 2;
-      this.evadeDir = new THREE.Vector3().crossVectors(threat.vel, UP).normalize().multiplyScalar(Math.random() < 0.5 ? 1 : -1);
-      this.evadeDir.y = -0.15;
+    // замечает ли пилот пуск: опытный почти всегда, новичок — не всегда
+    if (threat && !threat._seenBy) threat._seenBy = {};
+    var noticed = threat && (threat._seenBy[ac.id] != null ? threat._seenBy[ac.id] : (threat._seenBy[ac.id] = Math.random() < 0.45 + ac.skill * 0.55));
+    if (threat && noticed && this.evade < -1.5 && ac.spec.cls !== 'strategic' && ac.spec.cls !== 'stealthb' && ac.spec.cls !== 'special') {
+      var md = threat.pos.distanceTo(ac.pos);
+      this.evade = Math.min(6, 1.5 + md / 900);
+      var side = Math.random() < 0.5 ? 1 : -1;
+      if (threat.def.kind === 'radar' || threat.def.kind === 'arm') {
+        // радарная ракета: выход на траверз (notch) со снижением
+        this.evadeDir = new THREE.Vector3().crossVectors(threat.vel, UP).normalize().multiplyScalar(side);
+        this.evadeDir.y = ac.pos.y > 1500 ? -0.35 : 0.05; this.evadeAB = 0;
+      } else {
+        // ИК-ракета: резкий разворот на ракету, газ на минимум
+        this.evadeDir = new THREE.Vector3().copy(threat.pos).sub(ac.pos).normalize().add(new THREE.Vector3().crossVectors(threat.vel, UP).normalize().multiplyScalar(side * 0.8)).normalize();
+        this.evadeDir.y = -0.2; this.evadeAB = -1;
+      }
     }
-    if (threat && Math.random() < dt * 1.5 * ac.skill) g.dropCM(ac, threat.def.kind === 'ir' ? 'flare' : 'chaff');
+    if (threat && noticed && Math.random() < dt * (1 + 2 * ac.skill)) g.dropCM(ac, threat.def.kind === 'ir' ? 'flare' : 'chaff');
+    // выход из боя при тяжёлых повреждениях: уходит домой, отстреливая ловушки, потом может вернуться
+    if (!this.hurt && ac.hp < ac.maxHp * 0.35 && (this.mode === 'cap' || this.mode === 'intercept' || this.mode === 'escort' || this.cmd === 'engage') && !ac.isPlayer && ac.group !== 'wing') {
+      this.hurt = 1; this.fleeT = 25 + Math.random() * 20; this.prevMode = this.mode; this.mode = 'flee'; this.cmd = null;
+      var hm = ac.home || g.homeFor(ac.side); this.fleeDir = hm ? new THREE.Vector3(hm.x - ac.pos.x, 0, hm.z - ac.pos.z).normalize() : ac.fwd.clone();
+      if (ac.side === 'red' && Math.random() < 0.6) g.radioText('awacs', 'Повреждённый бандит выходит из боя, уходит на свою базу — можно добить.');
+    }
+    if (this.mode === 'flee' && this.hurt === 1) { this.fleeT -= dt; if (Math.random() < dt * 0.5) g.dropCM(ac, 'flare'); if (this.fleeT < 0) { this.hurt = 2; this.mode = this.prevMode || 'cap'; } }
     var mode = this.cmd || this.mode;
-    if (this.evade > 0 && this.evadeDir) { d.copy(this.evadeDir); speedT = ac.vmaxU; }
+    if (this.evade > 0 && this.evadeDir) { d.copy(this.evadeDir); speedT = this.evadeAB < 0 ? ac.vmaxU * 0.55 : ac.vmaxU; }
     else switch (mode) {
       case 'route': this.doRoute(d); speedT = ac.vmaxU * this.cruise; break;
       case 'formation': speedT = this.doFormation(d, dt); break;
@@ -581,6 +635,8 @@ var SF = window.SF || (window.SF = {});
       return e;
     }
     var det = Math.max(ac.radar, 18000) * (ac.game.world.weather.vis || 1);
+    // наведение на источник помех: включённая РЭБ игрока видна издалека
+    var P = g.player; if (P && P.alive && P.ecmOn && ac.side !== P.side && ac.pos.distanceTo(P.pos) < 70000 && Math.random() < 0.6) return P;
     return g.nearestEnemyAir(ac, det);
   };
 
@@ -606,7 +662,17 @@ var SF = window.SF || (window.SF = {});
     var dist = rel.length();
     var tgo = dist / Math.max(200, ac.speed + 300);
     var lead = tv2.copy(t.pos).addScaledVector(t.vel, Math.min(2.5, tgo * 0.6));
+    // пара: второй заходит «вилкой» с другого борта
+    if (dist > 2500 && ac.group) {
+      var mates = g.groups[ac.group] || [], self = this, second = false;
+      for (var mi = 0; mi < mates.length; mi++) { var mt = mates[mi]; if (mt !== ac && mt.alive && mt.ai && mt.ai.target === t && mt.id < ac.id) { second = true; break; } }
+      if (second) { var rgt = tv3.crossVectors(rel, UP).normalize(); lead.addScaledVector(rgt, (ac.id % 2 ? 1 : -1) * Math.min(2200, (dist - 2500) * 0.35)); }
+    }
+    // запас высоты: на подходе набирает высоту над целью
+    if (dist > 7000 && ac.spec.cls !== 'attacker') lead.y = Math.max(lead.y, Math.min(t.pos.y + 1200, 11000));
     d.copy(lead).sub(ac.pos).normalize();
+    // после пуска радарной ракеты — «крэнк»: отворот на 45° с подсветкой цели
+    if (this.crankT > 0 && dist > 4000) { this.crankT -= dt; d.applyAxisAngle(UP, this.crankSide * 0.8); }
     // если слишком близко — проскочить и развернуться
     if (dist < 250 && rel.dot(ac.fwd) < 0) { d.copy(ac.fwd).addScaledVector(UP, 0.3).normalize(); }
     var ang = ac.fwd.angleTo(tv3.copy(t.pos).sub(ac.pos));
@@ -624,7 +690,7 @@ var SF = window.SF || (window.SF = {});
       var id = ac.slots[i], w = SF.WEAPONS[id];
       if (!ac.ammo[id]) continue;
       if (w.kind === 'radar' && dist < w.range * 0.75 && dist > 3000 && ang < 35 * DEG && t.kind === 'air') {
-        g.fireMissile(ac, id, t); this.fireCd = (9 + Math.random() * 8) / diff; return;
+        g.fireMissile(ac, id, t); this.fireCd = (9 + Math.random() * 8) / diff; this.crankT = 6 + Math.random() * 4; this.crankSide = Math.random() < 0.5 ? 1 : -1; return;
       }
       if (w.kind === 'ir' && dist < w.range * 0.85 && dist > 500 && ang < 22 * DEG && t.kind === 'air') {
         g.fireMissile(ac, id, t); this.fireCd = (6 + Math.random() * 6) / diff; return;
@@ -745,7 +811,8 @@ var SF = window.SF || (window.SF = {});
     this.cd = 3 + Math.random() * 4;
     this.aaaCd = Math.random();
     this.active = o.active !== false; // РЛС включена
-    this.fight = o.fight || 0; // наземный бой: урон/с по противнику рядом
+    this.fight = o.fight || 0; // наземный бой: множитель огневой мощи
+    this.fightRange = o.fightRange || 0; this.advance = !!o.advance; this.advSpeed = o.advSpeed || 0;
     this.rcs = 1;
     this.placeY();
     this.sync();
@@ -832,17 +899,50 @@ var SF = window.SF || (window.SF = {});
         if (def.ciws) g.ciwsAgainstMissiles(this, 1500);
       }
     }
-    // наземный бой
+    // наземный бой: огневая мощь по типу, дальность, наступление
     if (this.fight) {
-      this.fightCd = (this.fightCd || Math.random() * 2) - dt;
+      var gf = GFIRE[this.type] || GFIRE.def, rng = this.fightRange || gf.r;
+      this.fightCd = (this.fightCd == null ? Math.random() * gf.cd : this.fightCd) - dt;
       if (this.fightCd < 0) {
-        this.fightCd = 1.2 + Math.random() * 1.5;
-        var en = g.nearestEnemyGround(this, this.fightRange || 1600);
-        if (en) {
-          en.damage(this.fight * (0.6 + Math.random() * 0.8), this, 'Наземный бой');
-          g.groundShot(this, en);
+        this.fightCd = gf.cd * (0.8 + Math.random() * 0.5);
+        var en = g.nearestEnemyGround(this, Math.max(rng, this.advance ? 3500 : 0), gf.ship);
+        this.foe = en;
+        if (en && en.pos.distanceTo(this.pos) < rng) {
+          var hitP = gf.acc * (en.speed > 2 ? 0.7 : 1);
+          if (Math.random() < hitP) en.damage(gf.dmg * this.fight * (SF.GROUND_DMG || 1) * (0.7 + Math.random() * 0.6), this, 'Наземный бой');
+          g.groundShot(this, en, gf.splash); this.lastFireT = g.time;
         }
+      }
+      // наступление: подойти к противнику на дистанцию огня и встать
+      if (this.advance && !this.route) {
+        var fo = this.foe && this.foe.alive ? this.foe : null;
+        if (fo) {
+          var dd = fo.pos.distanceTo(this.pos);
+          if (dd > rng * 0.75) { this.hdgTo(fo.pos, dt); this.speed = this.advSpeed || 3.5; }
+          else this.speed = 0;
+        } else this.speed = 0;
       }
     }
   };
+  U.hdgTo = function (p, dt) {
+    var want = Math.atan2(p.x - this.pos.x, p.z - this.pos.z), diff = want - this.hdg;
+    while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+    this.hdg += Math.max(-0.5 * dt, Math.min(0.5 * dt, diff));
+  };
+  // огневая мощь наземных средств: урон за выстрел, дальность, перезарядка, точность
+  var GFIRE = {
+    tank: { dmg: 16, r: 2400, cd: 5, acc: 0.6, splash: 1 },
+    apc: { dmg: 6, r: 1500, cd: 3.5, acc: 0.55 },
+    infantry: { dmg: 3, r: 900, cd: 3, acc: 0.5 },
+    artillery: { dmg: 22, r: 7000, cd: 9, acc: 0.45, splash: 2, ship: 1 },
+    launcher: { dmg: 30, r: 9000, cd: 16, acc: 0.5, splash: 3, ship: 1 },
+    aaa: { dmg: 5, r: 1600, cd: 2.5, acc: 0.5 },
+    bunker: { dmg: 12, r: 2500, cd: 4, acc: 0.55, splash: 1, ship: 1 },
+    boat: { dmg: 6, r: 1500, cd: 3, acc: 0.5, ship: 1 },
+    frigate: { dmg: 25, r: 9000, cd: 8, acc: 0.5, splash: 2 },
+    destroyer: { dmg: 30, r: 10000, cd: 8, acc: 0.5, splash: 2 },
+    cruiser: { dmg: 40, r: 12000, cd: 8, acc: 0.5, splash: 2 },
+    def: { dmg: 4, r: 1200, cd: 4, acc: 0.5 }
+  };
+  SF.GFIRE = GFIRE; SF.GROUND_DMG = 0.6;
 })();

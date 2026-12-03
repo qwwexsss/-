@@ -36,6 +36,15 @@ var SF = window.SF || (window.SF = {});
     air: function (g, id, side, o) {
       o = o || {};
       var n = o.n || 1, list = [], at = o.at || { x: 0, z: 0 }, alt = o.alt || 4000;
+      // реализм: противник, появившийся по ходу боя, не возникает рядом — он подходит издалека
+      if (side === 'red' && g.time > 2 && g.player && !o.near && !(SF.AC[id] && SF.AC[id].cls === 'special')) {
+        var pp = g.player.pos, ddx = at.x - pp.x, ddz = at.z - pp.z, dd = Math.hypot(ddx, ddz) || 1, minD = o.minD || 24000;
+        var rot = (Math.random() - 0.5) * 0.5, ca = Math.cos(rot), sa = Math.sin(rot), rx = ddx * ca - ddz * sa, rz = ddx * sa + ddz * ca;
+        var nd = Math.max(dd, minD + Math.random() * 6000);
+        at = { x: pp.x + rx / dd * nd, z: pp.z + rz / dd * nd };
+        if (o.ai && !o.hdg && !o.toward) o.toward = { x: pp.x, z: pp.z };
+        if (o.ai && o.ai.mode === 'cap') o.ai = Object.assign({}, o.ai, { mode: 'intercept' });
+      }
       var hdg = o.hdg != null ? o.hdg : (o.toward ? K.hdg(at, o.toward) : 0);
       var sp = o.spacing || (SF.AC[id] && (SF.AC[id].cls === 'strategic' || SF.AC[id].cls === 'medium') ? 160 : 90);
       var lead = null;
@@ -71,6 +80,7 @@ var SF = window.SF || (window.SF = {});
     },
     unit: function (g, type, side, p, o) {
       o = Object.assign({}, o || {}); o.x = p.x; o.z = p.z;
+      if (type === 'bridge') SF.buildRiver(g.world, g.scene, p, o.hdg || 0);
       return g.spawnUnit(type, side, o);
     },
     scatter: function (g, type, side, c, r, n, o) {
@@ -154,16 +164,18 @@ var SF = window.SF || (window.SF = {});
       function L(lx, lz) { return { x: c.x + ca * lx + sa * lz, z: c.z - sa * lx + ca * lz }; }
       var bt = o.blue || ['infantry', 'infantry', 'apc', 'tank', 'infantry', 'apc'];
       var rt = o.red || ['tank', 'tank', 'apc', 'artillery', 'aaa', 'infantry', 'tank', 'artillery'];
-      bt.forEach(function (t, i) { K.unit(g, t, 'blue', L((i - bt.length / 2) * 90, -350 - (i % 2) * 60), { group: o.blueGroup || 'friends', hdg: dir, fight: o.blueFight || 0.6, fightRange: 1100, hpMul: o.blueHp || 4, label: t === 'infantry' ? 'Союзная пехота' : undefined }); });
-      rt.forEach(function (t, i) { K.unit(g, t, 'red', L((i - rt.length / 2) * 110, 420 + (i % 3) * 120), { group: o.redGroup || 'enemy', hdg: dir + Math.PI, fight: o.redFight || 0.8, fightRange: 1300, hpMul: 1.5 }); });
+      bt.forEach(function (t, i) { K.unit(g, t, 'blue', L((i - bt.length / 2) * 90, -350 - (i % 2) * 60), { group: o.blueGroup || 'friends', hdg: dir, fight: o.blueFight || 0.6, hpMul: o.blueHp || 4, label: t === 'infantry' ? 'Союзная пехота' : undefined }); });
+      rt.forEach(function (t, i) { K.unit(g, t, 'red', L((i - rt.length / 2) * 110, 420 + (i % 3) * 120), { group: o.redGroup || 'enemy', hdg: dir + Math.PI, fight: o.redFight || 0.8, hpMul: 1.5, advance: o.redAdvance !== false }); });
+      if (o.road !== false) g.scene.add(SF.buildRibbon(g.world, [L(150, -2600), L(0, 0), L(-150, 2600)], 9, 0x5d5a55, 0.55));
       if (o.smoke !== false) g.fx.trail(V3(c.x, g.world.ground(c.x, c.z) + 5, c.z), 30, SF.COL.gray, 20);
     },
     convoy: function (g, side, from, to, types, o) {
       o = o || {};
       var h = K.hdg(from, to), out = [];
+      if (!o.noRoad && g.world.ground(from.x, from.z) > 2) g.scene.add(SF.buildRibbon(g.world, [K.toward(from, to, -1500), from, to].concat(o.next || []), 9, 0x5d5a55, 0.55));
       types.forEach(function (t, i) {
         var p = { x: from.x - Math.sin(h) * i * 45, z: from.z - Math.cos(h) * i * 45 };
-        out.push(K.unit(g, t, side, p, { group: o.group || 'convoy', hdg: h, speed: o.speed || 9, route: [to].concat(o.next || []), objective: o.objective, label: o.label, onArrive: o.onArrive, fight: o.fight, fightRange: 900, hpMul: o.hpMul }));
+        out.push(K.unit(g, t, side, p, { group: o.group || 'convoy', hdg: h, speed: o.speed || 9, route: [to].concat(o.next || []), objective: o.objective, label: o.label, onArrive: o.onArrive, fight: o.fight, hpMul: o.hpMul, advance: side === 'red' && !!o.fight }));
       });
       return out;
     },
@@ -182,6 +194,7 @@ var SF = window.SF || (window.SF = {});
     // «стая»: группа перехватчиков с тревогой на экране и в эфире
     swarm: function (g, id, n, at, o) {
       o = o || {};
+      if (!o._j && !o.now) { o._j = 1; var p0 = g.player, rel0 = { x: at.x - p0.pos.x, z: at.z - p0.pos.z }; K.later(g, Math.random() * 18, function () { var r = (Math.random() - 0.5) * 1.0, c = Math.cos(r), s = Math.sin(r); K.swarm(g, id, n + (Math.random() < 0.25 ? 1 : 0), { x: g.player.pos.x + rel0.x * c - rel0.z * s, z: g.player.pos.z + rel0.x * s + rel0.z * c }, o); }); return []; }
       var p = g.player, dx = at.x - p.pos.x, dz = at.z - p.pos.z;
       var rel = Math.atan2(dx, dz) - p.heading(); while (rel < 0) rel += Math.PI * 2;
       var clock = Math.round(rel / (Math.PI * 2) * 12) % 12; clock = 12 - clock; if (clock === 0) clock = 12; if (clock === 13) clock = 1;
@@ -331,14 +344,14 @@ var SF = window.SF || (window.SF = {});
         g.mission.playerStart = { x: st.x, z: st.z, alt: alt, hdg: K.hdg(st, A) };
         g.groups.pbomb = [g.player]; g.player.group = 'pbomb';
         var h = K.hdg(st, A);
-        K.air(g, o.esc, 'blue', { at: K.off(st, Math.cos(h) * 160 - Math.sin(h) * 120, -Math.sin(h) * 160 - Math.cos(h) * 120), alt: alt + 200, n: 2, each: true, ai: { mode: 'escort', escort: g.player }, group: 'esc', label: o.escName, skill: 0.85, hpMul: 2.6 }).forEach(function (e, i) { if (e.ai) e.ai.offset = new THREE.Vector3(i ? 115 : -95, i ? 35 : 20, i ? -15 : 35); });
+        K.air(g, o.esc, 'blue', { at: K.off(st, Math.cos(h) * 160 - Math.sin(h) * 120, -Math.sin(h) * 160 - Math.cos(h) * 120), alt: alt + 200, n: 2, each: true, ai: { mode: 'escort', escort: g.player }, group: 'esc', label: o.escName, skill: 0.9, hpMul: 3.2 }).forEach(function (e, i) { if (e.ai) e.ai.offset = new THREE.Vector3(i ? 115 : -95, i ? 35 : 20, i ? -15 : 35); });
         var near = function (d, side) { var p = g.player, hh = p.heading(); return { x: p.pos.x + Math.sin(hh) * d + Math.cos(hh) * side, z: p.pos.z + Math.cos(hh) * d - Math.sin(hh) * side }; };
         K.later(g, 30, function () { K.swarm(g, o.red[0], 3, near(12000, 5000), { alt: alt + 800, target: 'pbomb', group: 'sw1', text: 'Стая на перехват бомбардировщика, три борта! ' + o.escName + ', работайте!' }); });
         K.later(g, 34, function () { g.radioText('lead', 'Вижу их! Атакуем, держите курс!'); });
         K.later(g, 95, function () { K.swarm(g, o.red[1], 3, near(-8000, -6000), { alt: alt - 1500, target: 'pbomb', group: 'sw2', text: 'Стая снизу с хвоста, три борта! Идут прямо на вас, ловушки наготове!' }); });
         K.later(g, 160, function () {
           var p = g.player, hh = p.heading();
-          K.air(g, o.esc, 'blue', { at: near(-3500, 900), alt: alt + 400, n: 2, each: true, ai: { mode: 'escort', escort: p }, group: 'esc', label: o.escName + '-2', skill: 0.85, hpMul: 2.6 }).forEach(function (e, i) { if (e.ai) e.ai.offset = new THREE.Vector3(i ? -220 : 230, i ? 90 : 120, i ? 40 : -20); });
+          K.air(g, o.esc, 'blue', { at: near(-3500, 900), alt: alt + 400, n: 2, each: true, ai: { mode: 'escort', escort: p }, group: 'esc', label: o.escName + '-2', skill: 0.9, hpMul: 3.2 }).forEach(function (e, i) { if (e.ai) e.ai.offset = new THREE.Vector3(i ? -220 : 230, i ? 90 : 120, i ? 40 : -20); });
           g.radioText('lead', 'Вторая пара ' + o.escName + ' догоняет вас с хвоста, мы рядом!');
         });
         K.later(g, 175, function () { K.swarm(g, o.red[0], 2, near(10000, -9000), { alt: alt + 2000, target: 'pbomb', group: 'sw3' }); });
@@ -1417,6 +1430,18 @@ var SF = window.SF || (window.SF = {});
     },
 
     // ================= ИТОГИ =================
+    // сводка с фронта: зависит от прогресса кампании
+    frontReport: function (m) {
+      if (!m || m.camp === 'free' || m.camp === 'special') return null;
+      var list = this.list ? this.list(m.camp) : SF.MISSIONS.filter(function (x) { return x.camp === m.camp; });
+      var done = list.filter(function (x) { return SF.Save.missionDone(x.id); }).length, f = list.length ? done / list.length : 0;
+      var T = f < 0.15 ? 'Противник наступает по всему фронту, наши части отходят. Каждый вылет на счету.'
+        : f < 0.4 ? 'Фронт удалось остановить, но противник подтягивает резервы и авиацию. Небо пока за ним.'
+        : f < 0.7 ? 'Инициатива переходит к нам: ПВО противника ослаблена, его колонны идут с потерями.'
+        : f < 1 ? 'Противник отступает. Остались укреплённые узлы и последние полки истребителей.'
+        : 'Кампания завершена. Вылеты — повторные, награды и рекорды остаются.';
+      return T + ' (выполнено ' + done + ' из ' + list.length + ')';
+    },
     debrief: function (g, success, reason) {
       var S = g.stats, m = g.mission, p = g.player, sv = SF.Save.data;
       var prim = g.objectives.filter(function (o) { return o.primary; });
@@ -1457,8 +1482,31 @@ var SF = window.SF || (window.SF = {});
         xp = Math.round((S.airKills * 30 + S.groundKills * 10) + 50);
       }
       credits = Math.max(0, credits - S.friendlyFire * 150);
+      // ---- ставки: ремонт, потеря машины, плен, серия, хардкор ----
+      var notes = [], pil = sv.pilot = sv.pilot || { streak: 0, sorties: 0, best: 0, careers: 0 };
+      var hard = !!sv.settings.hardcore, kia = !p.alive && !g.ejected, capt = false;
+      if (g.ejected && !m.free) {
+        var pp = g.chute && g.chute.g ? g.chute.g.position : p.pos, bb = g.base('blue'), rb = g.base('red');
+        var dB = bb ? Math.hypot(pp.x - bb.x, pp.z - bb.z) : 1e9, dR = rb ? Math.hypot(pp.x - rb.x, pp.z - rb.z) : 1e9;
+        capt = dR < dB || g.entities.some(function (e) { return e.alive && e.side === 'red' && e.kind === 'ground' && e.pos.distanceTo(pp) < 5000; });
+      }
+      var tierCost = 600 + 500 * (p.spec.tier || 1) + (p.spec.cls === 'strategic' || p.spec.cls === 'stealthb' ? 1200 : 0);
+      var repair = m.free ? 0 : p.alive ? Math.round((1 - hpF) * tierCost * 0.6 / 10) * 10 : tierCost;
+      if (!p.alive) notes.push('Самолёт потерян: замена обойдётся в ' + tierCost + ' ₡.');
+      else if (repair > 0) notes.push('Ремонт повреждений: ' + repair + ' ₡.');
+      if (capt) { notes.push('Пилот катапультировался над территорией противника и попал в плен. Награда за вылет не выплачена, обмен пленными стоил 600 ₡.'); credits = 0; repair += 600; }
+      if (kia && !m.free) { notes.push('Пилот погиб. Половина награды удержана.'); credits = Math.round(credits * 0.5 / 10) * 10; }
+      var okSortie = success && p.alive && !g.ejected && !m.free;
+      if (okSortie && pil.streak > 0) { var sb = Math.min(0.5, pil.streak * 0.1); credits = Math.round(credits * (1 + sb) / 10) * 10; notes.push('Серия вылетов без потерь: ' + pil.streak + ' — бонус +' + Math.round(sb * 100) + '%.'); }
+      if (hard && !m.free) { credits = Math.round(credits * 1.5 / 10) * 10; }
+      if (!m.free) { pil.sorties++; pil.streak = okSortie ? pil.streak + 1 : 0; pil.best = Math.max(pil.best, pil.streak); }
+      if (hard && (kia || capt) && !m.free) {
+        sv.credits = Math.round(sv.credits * 0.5); pil.careers++; pil.sorties = 0;
+        notes.push('ХАРДКОР: карьера пилота окончена. Половина накоплений сгорела, начинается новая карьера.');
+      }
+      credits -= repair;
       var prevRank = SF.Save.rank();
-      sv.credits += credits; sv.xp += xp;
+      sv.credits = Math.max(0, sv.credits + credits); sv.xp += xp;
       var st = sv.stats;
       st.airKills += S.airKills; st.groundKills += S.groundKills; st.shipKills += S.shipKills;
       st.bombs += S.bombs; st.bombHits += S.bombHits; st.missiles += S.missiles; st.friendly += S.friendlyFire;
@@ -1468,7 +1516,7 @@ var SF = window.SF || (window.SF = {});
       SF.Save.save();
       return {
         mission: m, success: success && !m.free ? true : (m.free ? null : false), reason: reason, grade: m.free ? '—' : grade, score: score,
-        credits: credits, xp: xp, newly: newly, rankUp: SF.Save.rank() > prevRank ? SF.RANKS[SF.Save.rank()].name : null,
+        credits: credits, repair: repair, notes: notes, xp: xp, newly: newly, rankUp: SF.Save.rank() > prevRank ? SF.RANKS[SF.Save.rank()].name : null,
         objectives: g.objectives.map(function (o) { return { text: o.text, primary: o.primary, state: o.state }; }),
         stats: [
           ['Основные задачи', primDone + ' / ' + prim.length], ['Дополнительные задачи', secDone + ' / ' + sec.length],
