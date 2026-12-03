@@ -3,7 +3,7 @@ var SF = window.SF || (window.SF = {});
 
 (function () {
   var DEG = Math.PI / 180;
-  var tv = new THREE.Vector3(), tv2 = new THREE.Vector3();
+  var tv = new THREE.Vector3(), tv2 = new THREE.Vector3(), hv1 = new THREE.Vector3(), hv2 = new THREE.Vector3();
   var COL = { hud: '#f2fff6', dim: 'rgba(235,250,240,0.68)', red: '#ff5050', blue: '#5ab4ff', yel: '#ffd04a', white: '#ffffff', neutral: '#e0e0e0' };
 
   function el(id) { return document.getElementById(id); }
@@ -98,7 +98,7 @@ var SF = window.SF || (window.SF = {});
           else if (g.camMode === 'pilot') this.pilotHud(g, ctx);
           else this.flightHud(g, ctx);
         }
-        this.radar(g, ctx);
+        if (g.camMode !== 'cockpit' || !p.alive) this.radar(g, ctx);
         this.panel(g, ctx);
         this.warnings(g, ctx);
       }
@@ -267,66 +267,131 @@ var SF = window.SF || (window.SF = {});
       if (!p.grounded && p.speed < (p.stallEff || p.stallU) * 1.05) { ctx.fillStyle = COL.red; ctx.fillText('СВАЛИВАНИЕ', cx, y + 22); }
       else if (!p.grounded && p.altitude() < 150 && p.vel.y < -15 && !p.gearDown) { ctx.fillStyle = COL.red; ctx.fillText('ЗЕМЛЯ! ВЫВОД!', cx, y + 22); }
     },
+
+    // ИЛС в кабине: символика только на стекле коллиматора (на F-35/J-20 — нашлемный дисплей на весь обзор)
+    cockpitHud: function (g, ctx) {
+      var ck = SF.Cockpit; if (!ck || !ck.group) return;
+      if (ck.heavy) { this.pilotHud(g, ctx); return; }
+      var W = this.W, Hh = this.H, hmd = ck.fam === 'pano' || !ck.hudGlass;
+      var R = hmd ? { x: W * 0.28, y: Hh * 0.1, w: W * 0.44, h: Hh * 0.47 } : ck.hudRect(g.camera, W, Hh);
+      if (!R || R.w < 40) return;
+      this.hudSymbols(g, ctx, R, { col: ck.ru ? '#8dffa8' : '#4dff88', ru: ck.ru, clip: true, glow: true });
+    },
+    // вертикальная шкала (скорость слева, высота справа)
+    tape: function (ctx, x, cy, h, val, range, minor, major, left, fmt, box) {
+      var ppu = h / range, start = Math.floor((val - range / 2) / minor) * minor, dir = left ? 1 : -1;
+      ctx.textAlign = left ? 'right' : 'left'; ctx.textBaseline = 'middle';
+      for (var v = start; v <= val + range / 2; v += minor) {
+        var y = cy - (v - val) * ppu; if (Math.abs(y - cy) > h / 2) continue;
+        var mj = Math.abs(v % major) < 1e-6;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dir * (mj ? 10 : 5), y); ctx.stroke();
+        if (mj && Math.abs(y - cy) > box * 0.9) ctx.fillText(fmt(v), x - dir * 5, y);
+      }
+      // окно текущего значения
+      var bw = box * 3.6, bx = left ? x - bw - 4 : x + 4;
+      ctx.save(); ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(bx, cy - box * 0.62, bw, box * 1.24); ctx.restore();
+      ctx.beginPath(); ctx.rect(bx, cy - box * 0.62, bw, box * 1.24); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, cy); ctx.lineTo(x - dir * 4, cy - 4); ctx.lineTo(x - dir * 4, cy + 4); ctx.closePath(); ctx.fill();
+      ctx.textAlign = 'center'; ctx.font = ctx.font.replace(/^\d+ /, '700 '); ctx.fillText(fmt(val, true), bx + bw / 2, cy + 1);
+      ctx.font = ctx.font.replace(/^700 /, '600 ');
+    },
+    hudSymbols: function (g, ctx, R, o) {
+      var p = g.player, ru = o.ru, col = o.col, cam = g.camera, ck = SF.Cockpit;
+      var pxDeg = (this.H / 2) / Math.tan(cam.fov * DEG / 2) * DEG;
+      ctx.save();
+      if (o.clip) { ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip(); }
+      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = o.clip ? 1.3 : 1.5;
+      if (o.glow) { ctx.shadowColor = col; ctx.shadowBlur = 4; ctx.shadowOffsetY = 0; }
+      var fs = Math.round(Math.max(10, Math.min(15, R.h * 0.055)));
+      ctx.font = '600 ' + fs + 'px "Courier New", Consolas, monospace';
+      ctx.textBaseline = 'middle';
+      var vd = hv1.copy(p.speed > 5 ? p.vel : p.fwd).normalize();
+      var bs = this.project(g, hv2.copy(p.pos).addScaledVector(p.fwd, 3000));
+      bs = bs && { x: bs.x, y: bs.y };
+      var fpm = this.project(g, hv2.copy(p.pos).addScaledVector(vd, 3000));
+      fpm = fpm && { x: fpm.x, y: fpm.y };
+      // крест линии визирования (пушечный)
+      if (bs) {
+        ctx.beginPath();
+        if (ru) { ctx.moveTo(bs.x - 9, bs.y); ctx.lineTo(bs.x + 9, bs.y); ctx.moveTo(bs.x, bs.y - 9); ctx.lineTo(bs.x, bs.y + 9); }
+        else { ctx.moveTo(bs.x - 16, bs.y); ctx.lineTo(bs.x - 8, bs.y); ctx.lineTo(bs.x - 4, bs.y + 5); ctx.lineTo(bs.x, bs.y); ctx.lineTo(bs.x + 4, bs.y + 5); ctx.lineTo(bs.x + 8, bs.y); ctx.lineTo(bs.x + 16, bs.y); }
+        ctx.stroke();
+      }
+      // лестница тангажа относительно вектора скорости, повёрнута на угол крена
+      var anc = fpm || bs;
+      if (anc) {
+        var fpa = Math.asin(Math.max(-1, Math.min(1, vd.y))) / DEG;
+        var bank = Math.atan2(p.up.x * Math.cos(p.heading()) - p.up.z * Math.sin(p.heading()), p.up.y);
+        var lim = o.chase ? R.h * 0.42 : R.h * 0.9;
+        ctx.save(); ctx.translate(anc.x, anc.y); ctx.rotate(bank);
+        ctx.textAlign = 'left';
+        for (var a = -90; a <= 90; a += 5) {
+          var y = (fpa - a) * pxDeg; if (Math.abs(y) > lim) continue;
+          var gap = R.w * 0.07, w = a === 0 ? R.w * 0.42 : R.w * 0.13;
+          if (a === 0) { ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(-gap - w, y); ctx.lineTo(-gap, y); ctx.moveTo(gap, y); ctx.lineTo(gap + w, y); ctx.stroke(); continue; }
+          ctx.setLineDash(a < 0 ? [5, 4] : []);
+          var tk = a > 0 ? 6 : -6;
+          ctx.beginPath(); ctx.moveTo(-gap, y + tk); ctx.lineTo(-gap, y); ctx.lineTo(-gap - w, y); ctx.moveTo(gap, y + tk); ctx.lineTo(gap, y); ctx.lineTo(gap + w, y); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillText(Math.abs(a), gap + w + 4, y); ctx.textAlign = 'right'; ctx.fillText(Math.abs(a), -gap - w - 4, y); ctx.textAlign = 'left';
+        }
+        ctx.setLineDash([]); ctx.restore();
+      }
+      // символ вектора скорости
+      if (fpm) {
+        ctx.beginPath(); ctx.arc(fpm.x, fpm.y, 6, 0, 7);
+        ctx.moveTo(fpm.x - 17, fpm.y); ctx.lineTo(fpm.x - 6, fpm.y); ctx.moveTo(fpm.x + 6, fpm.y); ctx.lineTo(fpm.x + 17, fpm.y); ctx.moveTo(fpm.x, fpm.y - 6); ctx.lineTo(fpm.x, fpm.y - 12); ctx.stroke();
+      }
+      // шкалы: скорость и высота (в западных кабинах — узлы и футы, в российских — км/ч и метры)
+      var kmh = SF.kmh(p.speed), th = R.h * (o.chase ? 0.5 : 0.46), tcy = R.y + R.h * (o.chase ? 0.46 : 0.4), bx = fs * 1.15;
+      var spd = ru ? kmh : kmh / 1.852, alt = ru ? p.pos.y : p.pos.y * 3.281;
+      this.tape(ctx, R.x + R.w * 0.16, tcy, th, spd, ru ? 300 : 160, 10, 50, true, function (v, cur) { return Math.round(v); }, bx);
+      this.tape(ctx, R.x + R.w * 0.84, tcy, th, alt, ru ? 1000 : 3000, ru ? 50 : 100, ru ? 200 : 500, false, function (v, cur) { var n = Math.round(v); return ru ? n : (cur ? n.toLocaleString('en-US') : (n / 1000).toFixed(1)); }, bx);
+      ctx.textAlign = 'center';
+      ctx.fillText(ru ? 'КМ/Ч' : 'KTS', R.x + R.w * 0.16 - bx * 1.9, tcy - th / 2 - fs);
+      ctx.fillText(ru ? 'М' : 'FT', R.x + R.w * 0.84 + bx * 1.9, tcy - th / 2 - fs);
+      // курс: у западных ИЛС внизу, у ИЛС-31 вверху
+      var hd = ((p.heading() / DEG) % 360 + 360) % 360, hy = ru || o.chase ? R.y + fs * 1.1 : R.y + R.h - fs * 1.4, hw = R.w * 0.42, hpd = hw / 40;
+      ctx.beginPath();
+      for (var k = Math.ceil((hd - 20) / 5) * 5; k <= hd + 20; k += 5) {
+        var hx = R.x + R.w / 2 + (k - hd) * hpd, big = k % 10 === 0;
+        ctx.moveTo(hx, hy); ctx.lineTo(hx, hy + (ru || o.chase ? (big ? 8 : 4) : -(big ? 8 : 4)));
+        if (big && Math.abs(hx - R.x - R.w / 2) > fs * 1.6) { var lb = ((k % 360) + 360) % 360 / 10; ctx.fillText(lb < 10 ? '0' + lb : lb, hx, hy + (ru || o.chase ? 17 : -15)); }
+      }
+      ctx.stroke();
+      ctx.font = '700 ' + fs + 'px "Courier New", Consolas, monospace';
+      ctx.fillText(('00' + Math.round(hd) % 360).slice(-3), R.x + R.w / 2, hy + (ru || o.chase ? 17 : -15));
+      ctx.beginPath(); ctx.moveTo(R.x + R.w / 2, hy); ctx.lineTo(R.x + R.w / 2 - 4, hy + (ru || o.chase ? -5 : 5)); ctx.lineTo(R.x + R.w / 2 + 4, hy + (ru || o.chase ? -5 : 5)); ctx.closePath(); ctx.fill();
+      ctx.font = '600 ' + fs + 'px "Courier New", Consolas, monospace';
+      // блоки данных
+      ctx.textAlign = 'left';
+      var lx = R.x + R.w * 0.04, rx = R.x + R.w * 0.96, by = tcy + th / 2 + fs * 1.2;
+      this.gMaxHud = Math.max(this.gMaxHud || 1, p.g);
+      ctx.fillText((ru ? 'М ' : 'M ') + (p.speed / 170).toFixed(2), lx, by);
+      ctx.fillText((ru ? 'n ' : 'G ') + p.g.toFixed(1), lx, by + fs * 1.25);
+      ctx.fillText((ru ? 'nmax ' : '') + this.gMaxHud.toFixed(1), lx, by + fs * 2.5);
+      var ralt = p.altitude();
+      if (ralt < 1500) { ctx.textAlign = 'right'; ctx.fillText('R ' + Math.round(ru ? ralt : ralt * 3.281), rx, tcy + th / 2 + fs * 1.4); }
+      ctx.textAlign = 'right';
+      var w = p.weapon && p.weapon(), wy = by + fs * 1.25;
+      if (w && w.def) ctx.fillText((w.def.name || '').toUpperCase().slice(0, 12) + ' ' + (p.ammo[p.slots[p.sel]] != null ? p.ammo[p.slots[p.sel]] : ''), rx, wy);
+      else ctx.fillText((ru ? 'ПУШКА ' : 'GUN ') + (p.gunAmmo || 0), rx, wy);
+      var lt = g.lockTarget;
+      if (lt && lt.alive) { var d = lt.pos.distanceTo(p.pos); ctx.fillText((ru ? 'Д ' + (d / 1000).toFixed(1) : 'RNG ' + (d / 1852).toFixed(1)), rx, wy + fs * 1.25); }
+      ctx.textAlign = 'left';
+      if (!o.chase) ctx.fillText(ru ? 'ГОТОВ' : 'ARM', lx, R.y + fs * (ru ? 2.8 : 1.4));
+      ctx.restore();
+    },
     flightHud: function (g, ctx) {
       var p = g.player, W = this.W, Hh = this.H, cx = W / 2, cy = Hh / 2;
       var cockpit = g.camMode === 'cockpit';
-      ctx.strokeStyle = COL.hud; ctx.fillStyle = COL.hud;
-      // вектор скорости / прицельная марка
-      var fp = this.project(g, tv2.copy(p.pos).addScaledVector(p.fwd, 2000));
-      if (fp) {
-        ctx.beginPath(); ctx.arc(fp.x, fp.y, 7, 0, 7); ctx.moveTo(fp.x - 18, fp.y); ctx.lineTo(fp.x - 7, fp.y); ctx.moveTo(fp.x + 7, fp.y); ctx.lineTo(fp.x + 18, fp.y); ctx.moveTo(fp.x, fp.y - 7); ctx.lineTo(fp.x, fp.y - 13); ctx.stroke();
-        // пушечный прицел
-        if (p.gunAmmo > 0) {
-          var gp = this.project(g, tv2.copy(p.pos).addScaledVector(p.fwd, 800).addScaledVector(p.up, -6));
-          if (gp) { ctx.strokeStyle = COL.dim; ctx.beginPath(); ctx.arc(gp.x, gp.y, 3, 0, 7); ctx.stroke(); ctx.strokeStyle = COL.hud; }
-        }
+      if (cockpit) this.cockpitHud(g, ctx);
+      else {
+        var tch = this.touch, rw = tch ? Math.min(W * 0.46, 440) : Math.min(W * 0.5, 640), rh = tch ? Hh * 0.52 : Hh * 0.6;
+        this.hudSymbols(g, ctx, { x: cx - rw / 2, y: tch ? Hh * 0.1 : Hh * 0.16, w: rw, h: rh }, { col: COL.hud, ru: true, clip: false, chase: true });
       }
-      // шкала тангажа (кабина/камера сзади)
-      if (cockpit || g.camMode === 'chase') {
-        var pitch = Math.asin(Math.max(-1, Math.min(1, p.fwd.y))) / DEG;
-        var roll = Math.atan2(-tv2.set(1, 0, 0).applyQuaternion(p.q).y, p.up.y);
-        ctx.save(); ctx.translate(cx, cy); ctx.rotate(-roll * 0); ctx.restore();
-        ctx.save();
-        ctx.translate(cx, cy);
-        var bank = Math.atan2(p.up.x * Math.cos(p.heading()) - p.up.z * Math.sin(p.heading()), p.up.y);
-        ctx.rotate(bank);
-        var pxDeg = Hh / g.camera.fov;
-        ctx.strokeStyle = COL.dim; ctx.fillStyle = COL.dim; ctx.textAlign = 'left';
-        for (var a = -80; a <= 80; a += 10) {
-          var y = (pitch - a) * pxDeg; if (Math.abs(y) > Hh * 0.32) continue;
-          var w = a === 0 ? 160 : 60;
-          ctx.setLineDash(a < 0 ? [6, 5] : []);
-          ctx.beginPath(); ctx.moveTo(-w - 40, y); ctx.lineTo(-40, y); ctx.moveTo(40, y); ctx.lineTo(w + 40, y); ctx.stroke();
-          if (a) { ctx.fillText(a, w + 46, y); }
-        }
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
-      // лента скорости и высоты
-      var spd = Math.round(SF.kmh(p.speed)), alt = Math.round(p.pos.y), ralt = Math.round(p.altitude());
-      ctx.strokeStyle = COL.hud; ctx.fillStyle = COL.hud; ctx.lineWidth = 1.5;
-      ctx.font = '700 18px Rubik, Arial'; ctx.textAlign = 'right';
-      // на телефоне табло выше и ближе к центру, чтобы не попадать под кнопки
-      var by = this.touch ? Math.max(92, cy - Hh * 0.24) : cy, bo = this.touch ? 150 : 250, bi = bo - 84, bj = bo - 90;
-      ctx.strokeRect(cx - bo, by - 15, 90, 30); ctx.fillText(spd, cx - bi, by + 1);
-      ctx.textAlign = 'left'; ctx.strokeRect(cx + bj, by - 15, 90, 30); ctx.fillText(alt, cx + bj + 6, by + 1);
-      ctx.font = '600 12px Rubik, Arial';
-      ctx.textAlign = 'right'; ctx.fillText('км/ч', cx - bi, by - 26); ctx.fillText('M ' + (p.speed / 340).toFixed(2), cx - bi, by + 28);
-      ctx.textAlign = 'left'; ctx.fillText('м', cx + bj + 6, by - 26); ctx.fillText('РВ ' + ralt, cx + bj + 6, by + 28);
-      // вертикальная скорость
-      ctx.fillText('VS ' + Math.round(p.vel.y) + ' м/с', cx + bj + 6, by + 44);
-      ctx.textAlign = 'right'; ctx.fillText('G ' + p.g.toFixed(1), cx - bi, by + 44);
-      // курс
-      var hd = ((p.heading() / DEG) % 360 + 360) % 360;
-      ctx.textAlign = 'center';
-      ctx.strokeRect(cx - 30, 22, 60, 24); ctx.font = '700 15px Rubik, Arial'; ctx.fillText(('00' + Math.round(hd)).slice(-3), cx, 35);
-      ctx.font = '600 11px Rubik, Arial';
-      for (var k = -30; k <= 30; k += 10) {
-        var hv = Math.round(hd / 10) * 10 + k, xx = cx + (hv - hd) * 5;
-        if (Math.abs(xx - cx) < 34) continue;
-        var lbl = ((hv % 360) + 360) % 360; lbl = { 0: 'С', 90: 'В', 180: 'Ю', 270: 'З' }[lbl] || lbl;
-        ctx.fillText(lbl, xx, 35);
-      }
+      ctx.strokeStyle = COL.hud; ctx.fillStyle = COL.hud; ctx.lineWidth = 1.5; ctx.textAlign = 'center';
+      var ralt = Math.round(p.altitude());
       // предупреждение срыва/земли
       if (!p.grounded && p.speed < (p.stallEff || p.stallU) * 1.05) { ctx.fillStyle = COL.red; ctx.font = '700 16px Rubik'; ctx.fillText('СВАЛИВАНИЕ', cx, cy + 90); }
       else if (!p.grounded && p.aoaWarn) { ctx.fillStyle = COL.yel; ctx.font = '700 15px Rubik'; ctx.fillText('БОЛЬШОЙ УГОЛ АТАКИ', cx, cy + 90); }

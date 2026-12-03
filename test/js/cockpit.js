@@ -394,24 +394,44 @@ var SF = window.SF || (window.SF = {});
       }
       // ИЛС
       var hud = S.hud;
+      this.hudGlass = null;
       if (hud !== 'none') {
-        var hz = panZ + PH * 0.5 * Math.sin(tilt) + 0.02, hy = topY + 0.02;
-        if (hud === 'ru') {
-          // ИЛС-31 / АСП: массивный блок и наклонное стекло
-          mg.box(0x1a1c1d, 0.22, 0.09, 0.16, 0, hy + 0.01, hz + 0.02);
-          mg.box(0x111213, 0.16, 0.012, 0.012, 0, hy + 0.06, hz + 0.09);
-          var gl = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.17), M.glassRu); gl.position.set(0, hy + 0.14, hz + 0.02); gl.rotation.x = 0.35; g.add(gl);
-          mg.box(0x1a1c1d, 0.012, 0.17, 0.012, -0.1, hy + 0.14, hz + 0.02, 0.35, 0, 0);
-          mg.box(0x1a1c1d, 0.012, 0.17, 0.012, 0.1, hy + 0.14, hz + 0.02, 0.35, 0, 0);
-        } else {
-          var wide = hud === 'wide';
-          mg.box(0x1a1c1d, wide ? 0.2 : 0.17, 0.06, 0.12, 0, hy, hz);
-          var gl2 = new THREE.Mesh(new THREE.PlaneGeometry(wide ? 0.17 : 0.15, wide ? 0.19 : 0.14), M.glass); gl2.position.set(0, hy + (wide ? 0.12 : 0.1), hz + 0.02); gl2.rotation.x = 0.22; g.add(gl2);
-          mg.box(0x1a1c1d, 0.01, wide ? 0.2 : 0.15, 0.01, -(wide ? 0.09 : 0.08), hy + (wide ? 0.12 : 0.1), hz + 0.02, 0.22, 0, 0);
-          mg.box(0x1a1c1d, 0.01, wide ? 0.2 : 0.15, 0.01, (wide ? 0.09 : 0.08), hy + (wide ? 0.12 : 0.1), hz + 0.02, 0.22, 0, 0);
-          if (wide) mg.box(0x1a1c1d, 0.18, 0.01, 0.01, 0, hy + 0.215, hz + 0.04, 0.22, 0, 0);
-        }
+        // стекло ИЛС по реальному полю зрения: широкий ИЛС F-16 ~28°, ИЛС-31 ~26°, обычный ~24°
+        var hz = panZ + PH * 0.5 * Math.sin(tilt) + 0.05, hy = topY + 0.02, dist = -hz;
+        var fw = hud === 'wide' ? 31 : hud === 'ru' ? 29 : 27, fh = hud === 'wide' ? 24 : hud === 'ru' ? 22 : 21;
+        var gw = 2 * dist * Math.tan(fw / 2 * D2R), gh = 2 * dist * Math.tan(fh / 2 * D2R);
+        var gy = Math.max(hy + gh / 2 + 0.035, -0.03), tg = hud === 'ru' ? 0.3 : 0.2;
+        // корпус проектора и линза
+        mg.box(0x1a1c1d, gw * 0.62, 0.07, 0.17, 0, hy, hz + 0.04);
+        mg.box(0x0b0c0d, gw * 0.46, 0.008, 0.1, 0, hy + 0.036, hz + 0.04);
+        if (hud === 'ru') { mg.box(0x1a1c1d, gw * 0.7, 0.045, 0.05, 0, hy + 0.05, hz + 0.12); mg.box(0x111213, gw * 0.3, 0.02, 0.02, 0, hy + 0.08, hz + 0.13); }
+        else mg.box(0x222527, gw * 0.5, 0.03, 0.05, 0, hy + 0.045, hz + 0.11);
+        var glm = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), hud === 'ru' ? M.glassRu : M.glass);
+        glm.position.set(0, gy, hz); glm.rotation.x = tg; g.add(glm);
+        glm.userData.w = gw; glm.userData.h = gh; this.hudGlass = glm;
+        var postH = gy + gh / 2 - hy;
+        mg.box(0x1a1c1d, 0.012, postH, 0.014, -(gw / 2 + 0.007), hy + postH / 2, hz, tg * 0.6, 0, 0);
+        mg.box(0x1a1c1d, 0.012, postH, 0.014, gw / 2 + 0.007, hy + postH / 2, hz, tg * 0.6, 0, 0);
+        mg.box(0x1a1c1d, gw + 0.026, 0.012, 0.014, 0, gy + gh / 2 * Math.cos(tg), hz - gh / 2 * Math.sin(tg), tg, 0, 0);
       }
+      // стекло фонаря: царапины, разводы и блик солнца (аддитивно поверх вида)
+      var ccv = document.createElement('canvas'); ccv.width = 512; ccv.height = 256;
+      var cc = ccv.getContext('2d'), seed = 7, rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      cc.lineCap = 'round';
+      for (var sc = 0; sc < 70; sc++) {
+        var sx0 = rnd() * 512, sy0 = rnd() * 256, ln = 10 + rnd() * 90, an = rnd() * Math.PI;
+        cc.strokeStyle = 'rgba(255,255,255,' + (0.05 + rnd() * 0.12) + ')'; cc.lineWidth = 0.6 + rnd() * 0.8;
+        cc.beginPath(); cc.moveTo(sx0, sy0); cc.quadraticCurveTo(sx0 + Math.cos(an) * ln * 0.5 + (rnd() - 0.5) * 20, sy0 + Math.sin(an) * ln * 0.5, sx0 + Math.cos(an) * ln, sy0 + Math.sin(an) * ln); cc.stroke();
+      }
+      for (var sm = 0; sm < 7; sm++) {
+        var mx2 = rnd() * 512, my2 = rnd() * 256, mr = 30 + rnd() * 70, rg = cc.createRadialGradient(mx2, my2, 0, mx2, my2, mr);
+        rg.addColorStop(0, 'rgba(255,255,255,0.07)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); cc.fillStyle = rg; cc.fillRect(0, 0, 512, 256);
+      }
+      var eg = cc.createLinearGradient(0, 0, 0, 256); eg.addColorStop(0, 'rgba(160,190,220,0.12)'); eg.addColorStop(0.4, 'rgba(0,0,0,0)'); cc.fillStyle = eg; cc.fillRect(0, 0, 512, 256);
+      var ctex = new THREE.CanvasTexture(ccv); ctex.colorSpace = THREE.SRGBColorSpace;
+      this.canopyMat = new THREE.MeshBasicMaterial({ map: ctex, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      var cpl = new THREE.Mesh(new THREE.PlaneGeometry(heavy ? 3.2 : 2.2, 1.1), this.canopyMat);
+      cpl.position.set(heavy ? 0.55 : 0, topY + 0.55, heavy ? -0.9 : -0.66); cpl.rotation.x = 0.35; g.add(cpl);
       // второй пилот справа (тяжёлые)
       if (heavy) {
         var cpx = 1.1, hc = ru ? 0x3d6fc0 : 0x6c7072;
@@ -482,19 +502,40 @@ var SF = window.SF || (window.SF = {});
       this.mc.position.set(panX + (heavy ? -0.4 : -0.24), topY - 0.01, hoodZ + 0.05); g.add(this.mc);
 
       g.traverse(function (o) { if (o.isMesh) { o.renderOrder = 5; o.frustumCulled = false; } });
-      game.camera.add(g);
-      if (game.camera.parent !== game.scene) game.scene.add(game.camera);
+      // кабина закреплена в самолёте, а не на камере: голова поворачивается внутри неподвижной кабины
+      game.scene.add(g);
+      if (this.pose) { g.position.copy(this.pose.p); g.quaternion.copy(this.pose.q); }
       this.group = g; this.game = game; this.owner = p; this.scene = game.scene; this.heavy = heavy; this.t = 0;
       this.fam = fam; this.ru = ru; this.items = items; this.cv = cv; this.ctx = cv.getContext('2d'); this.bg = bg; this.tex = tex;
       this.stickG = stickG; this.thrG = thrG; this.stickBase = stickG.position.clone(); this.thrBase = thrG.position.clone(); this.stickType = S.stick;
+      this.night = game.mission && game.mission.time === 'night'; this.panelMat = pm;
+      pm.emissiveIntensity = this.night ? 0.95 : 0.4;
       this.drawBg(panCol, edgeCol);
       g.visible = false;
     },
 
+    // базовое положение глаза пилота (без поворота головы и тряски) — сюда ставится кабина
+    place: function (pos, q) {
+      if (!this.pose) this.pose = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+      this.pose.p.copy(pos); this.pose.q.copy(q);
+      if (this.group) { this.group.position.copy(pos); this.group.quaternion.copy(q); this.group.updateMatrixWorld(true); }
+    },
+    // прямоугольник стекла ИЛС на экране: символика рисуется только внутри него
+    hudRect: function (cam, W, H) {
+      var m = this.hudGlass; if (!m || !this.group || !this.group.visible) return null;
+      var w = m.userData.w, h = m.userData.h, v = new THREE.Vector3(), x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, bad = false;
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (c) {
+        v.set(c[0] * w / 2, c[1] * h / 2, 0).applyMatrix4(m.matrixWorld).project(cam);
+        if (v.z > 1) bad = true;
+        var x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      });
+      return bad ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    },
     dispose: function () {
       if (!this.group) return;
       this.group.traverse(function (o) { if (o.isMesh) { o.geometry.dispose(); if (o.material && o.material.map && o.material !== (MAT && MAT.vc)) o.material.map.dispose(); } });
-      this.group = null;
+      if (this.group.parent) this.group.parent.remove(this.group);
+      this.group = null; this.hudGlass = null;
     },
 
     // текстура боковых пультов: блоки переключателей с надписями
@@ -561,6 +602,11 @@ var SF = window.SF || (window.SF = {});
       this.thrG.position.z = this.thrBase.z + 0.07 - p.throttle * 0.15 - (p.ab ? 0.03 : 0);
       var inc = game.incomingFor ? game.incomingFor(p) : null;
       this.mc.material.color.setHex((inc || p.parts.engine < 50 || p.parts.fuel < 60) && (game.time * 3 % 1) < 0.6 ? 0xffaa20 : 0x3a2010);
+      // блик солнца на остеклении: сильнее, когда смотришь в сторону солнца
+      if (this.canopyMat && game.world && game.world.sunDir) {
+        var cf = new THREE.Vector3(0, 0, -1).applyQuaternion(game.camera.quaternion), sd = Math.max(0, cf.dot(game.world.sunDir));
+        this.canopyMat.opacity = this.night ? 0.12 : 0.22 + Math.pow(sd, 3) * 0.9;
+      }
       this.t -= dt; if (this.t > 0) return; this.t = SF.isMobile ? 0.15 : 0.1;
       this.drawPanel(game, p, inc);
       this.tex.needsUpdate = true;
@@ -570,6 +616,7 @@ var SF = window.SF || (window.SF = {});
     drawPanel: function (g, p, inc) {
       var c = this.ctx, W = this.cv.width, H = this.cv.height, self = this;
       c.drawImage(this.bg, 0, 0);
+      if (this.night) { c.fillStyle = 'rgba(0,0,0,0.62)'; c.fillRect(0, 0, W, H); }
       var st = this.state(g, p, inc);
       this.items.forEach(function (it) {
         c.save();

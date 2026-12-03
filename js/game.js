@@ -811,11 +811,18 @@ SF.Game = SF.Game || {};
         cam.position.copy(p.pos).addScaledVector(p.fwd, cz).addScaledVector(p.up, cy);
         if (SF.Cockpit && SF.Cockpit.heavy && SF.Cockpit.owner === p) cam.position.addScaledVector(tv.crossVectors(p.up, p.fwd), 0.55);
         cam.quaternion.copy(p.q).multiply(tq.setFromAxisAngle(UP, Math.PI));
+        if (SF.Cockpit) SF.Cockpit.place(cam.position, cam.quaternion);
+        // голова пилота: перегрузка вдавливает вниз, крен качает голову, в вираже взгляд уходит в сторону поворота
+        var hgl = p.alive && !p.grounded ? Math.max(0, Math.min(1, (p.g - 1) / 8)) : 0, hro = this.ctl ? this.ctl.roll : 0;
+        this.hG = (this.hG || 0) + (hgl - (this.hG || 0)) * Math.min(1, dt * 3);
+        this.hR = (this.hR || 0) + (hro - (this.hR || 0)) * Math.min(1, dt * 2.5);
+        cam.position.addScaledVector(p.up, -this.hG * 0.06).addScaledVector(p.fwd, this.hG * 0.02);
         // обзор головой: правая кнопка мыши / свободный взгляд
         if (this.mouse.rdown) { this.headLook = this.headLook || { y: 0, p: 0 }; this.headLook.y = Math.max(-2.4, Math.min(2.4, this.headLook.y - this.mouse.dx * 0.005)); this.headLook.p = Math.max(-0.6, Math.min(1.2, this.headLook.p - this.mouse.dy * 0.005)); }
         else if (this.headLook) { this.headLook.y *= 0.88; this.headLook.p *= 0.88; }
         if (this.headLook) { cam.rotateY(this.headLook.y); cam.rotateX(this.headLook.p); }
-        cam.up.copy(p.up);
+        if (!this.mouse.rdown) cam.rotateY(-this.hR * this.hG * 0.35);
+        cam.rotateX(-this.hG * 0.025); cam.rotateZ(this.hR * 0.03);
         cam.near = 0.05;
         var shake = this.fx.shake + (p.g > 7 ? (p.g - 7) * 0.02 : 0);
         if (shake > 0.01) cam.rotateX((Math.random() - 0.5) * shake * 0.02);
