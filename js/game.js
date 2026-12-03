@@ -24,7 +24,7 @@ SF.Game = SF.Game || {};
   };
 
   var RADIO = {
-    names: { cmd: 'Командование', awacs: 'Оператор радара «Око»', lead: 'Ведущий', wing: 'Ведомый', carrier: 'Авианосец', ground: 'Наземные силы', self: 'Борт', bomber: 'Бомбардировщики', tower: 'Вышка', tanker: 'Заправщик' },
+    names: { jtac: 'Авианаводчик «Гранит»', cmd: 'Командование', awacs: 'Оператор радара «Око»', lead: 'Ведущий', wing: 'Ведомый', carrier: 'Авианосец', ground: 'Наземные силы', self: 'Борт', bomber: 'Бомбардировщики', tower: 'Вышка', tanker: 'Заправщик' },
     contact: ['Внимание, обнаружена воздушная цель.', 'Контакт! Самолёты противника на радаре.', 'Новые отметки на радаре, принадлежность — противник.', 'Группа противника входит в зону, будьте внимательны.'],
     missile_warn: ['Ракета! Манёвр!', 'Пуск по вам! Уходите!', 'Ракета на хвосте, ловушки!'],
     kill: ['Цель сбита!', 'Есть попадание, противник падает.', 'Подтверждаю поражение.', 'Отличный выстрел!'],
@@ -160,7 +160,7 @@ SF.Game = SF.Game || {};
       this.touch.thr = null; this.touch.pitch = 0; this.touch.roll = 0; this.touch.yaw = 0; this.touch.buttons = {}; this.headLook = null;
       this.flags = {}; this.hasFlown = false; this.checkpoints = null; this.cpIdx = 0; this.infiniteFuel = false; this._endT = 0; this.landedAt = null;
       this.stats = { cityHits: 0, shots: 0, hits: 0, missiles: 0, bombs: 0, bombHits: 0, bombImpacts: 0, rounds: 0, gunHits: 0, airKills: 0, groundKills: 0, shipKills: 0, friendlyFire: 0, friendlyKilled: 0, alliesLost: 0, start: 0 };
-      this.showMap = false; this.showInfo = false; this.cmdMenu = false; this.launchJolt = null; this.slowT = 0;
+      this.showMap = false; this.showInfo = false; this.cmdMenu = false; this.launchJolt = null; this.jtacMark = null; this.jtacT = null; this.slowT = 0;
       var m = mission;
       this.world = new SF.World(m.map, {});
       this.world.build(this.scene, this.quality);
@@ -295,6 +295,10 @@ SF.Game = SF.Game || {};
     // ---------- события ----------
     onDestroyed: function (e, killer, cause) {
       var byPlayer = killer && killer.isPlayer;
+      if (this.jtacMark && this.jtacMark.e === e) {
+        this.jtacMark.t = Math.min(this.jtacMark.t, 8); this.jtacMark.e = null; this.jtacT = Math.min(this.jtacT || 0, 10);
+        if (byPlayer) this.radioText('jtac', ['Есть! Прямо по дыму, цель уничтожена!', 'Попадание! Цель горит, спасибо, небо!', 'Точно в цель! Пехота поднимается!'][Math.floor(Math.random() * 3)], 0.8);
+      }
       if (e.kind === 'air' && !e.isPlayer && this.player && (byPlayer || cause === 'Столкновение в воздухе') && e.pos.distanceTo(this.camera.position) < 2500 && SF.Save.data.settings.slowmo !== false) this.slowT = 1.3;
       var S = this.stats;
       if (e.isPlayer) {
@@ -481,6 +485,51 @@ SF.Game = SF.Game || {};
         }
         if (seen) { if (!e.spotT || t - e.spotT > 25) e.firstSpot = t; e.spotT = t; }
       }
+    },
+    // авианаводчик: при поддержке пехоты обозначает цель цветным дымом и наводит голосом (направление и дальность от своих)
+    jtac: function (dt) {
+      var p = this.player; if (!p || !p.alive) return;
+      var M = this.jtacMark;
+      if (M) {
+        M.t -= dt;
+        if (M.e && M.e.alive) { M.pos.copy(M.e.pos); M.e.spotT = this.time; }
+        // столб дыма: густой у земли, ветер сносит в сторону
+        M.acc = (M.acc || 0) + dt;
+        while (M.acc > 0.12 && M.t > 0) {
+          M.acc -= 0.12;
+          var gy = this.world.ground(M.pos.x, M.pos.z) + 1;
+          this.fx.puff(new THREE.Vector3(M.pos.x + (Math.random() - 0.5) * 3, gy, M.pos.z + (Math.random() - 0.5) * 3), new THREE.Vector3(1.5 + Math.random(), 5 + Math.random() * 3, 0.6), 11 + Math.random() * 4, 5, 26 + Math.random() * 12, M.col, M.col2, { drag: 0.12, rise: 4 });
+        }
+        if (M.t <= 0) this.jtacMark = M = null;
+      }
+      this.jtacT = (this.jtacT == null ? 6 : this.jtacT) - dt;
+      if (this.jtacT > 0 || (M && M.e && M.e.alive)) return;
+      this.jtacT = 30 + Math.random() * 15;
+      // свои, которые ведут наземный бой и находятся в пределах досягаемости
+      var self = this, best = null, bd = 1e9, ally = null;
+      this.entities.forEach(function (a) {
+        if (!a.alive || a.side !== 'blue' || a.kind === 'air' || !a.fight) return;
+        if (Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) > 11000) return;
+        self.entities.forEach(function (e) {
+          if (!e.alive || e.side !== 'red' || e.kind === 'air' || e.hidden || e.kind === 'ship') return;
+          var d = Math.hypot(e.pos.x - a.pos.x, e.pos.z - a.pos.z);
+          if (d < 3500 && d < bd) { bd = d; best = e; ally = a; }
+        });
+      });
+      if (!best) return;
+      var reds = [[0xd8442a, 0x8a3a2a, 'красным'], [0xe28a22, 0x9a6a3a, 'оранжевым'], [0xc8c23a, 0x8e8a52, 'жёлтым']], pick = reds[Math.floor(Math.random() * reds.length)];
+      this.jtacMark = { e: best, pos: best.pos.clone(), t: 45, col: new THREE.Color(pick[0]), col2: new THREE.Color(pick[1]) };
+      best.spotT = this.time;
+      var dx = best.pos.x - ally.pos.x, dz = best.pos.z - ally.pos.z;
+      var dirs = ['север', 'северо-восток', 'восток', 'юго-восток', 'юг', 'юго-запад', 'запад', 'северо-запад'];
+      var az = (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360, dir = dirs[Math.round(az / 45) % 8];
+      var nm = (best.label || best.name || 'техника').toLowerCase(), dist = Math.round(bd / 50) * 50;
+      var lines = [
+        'Небо, я «Гранит». Цель — ' + nm + ', обозначаю ' + pick[2] + ' дымом. ' + dir[0].toUpperCase() + dir.slice(1) + ', ' + dist + ' метров от нас. Работайте по дыму!',
+        '«Гранит» — небу: нас держит ' + nm + '. Дым ' + pick[2] + ', ' + dist + ' метров на ' + dir + ' от наших позиций. Свои — ' + dirs[(Math.round(az / 45) + 4) % 8] + 'нее дыма, не ближе ' + Math.max(100, Math.round(bd / 100) * 50) + ' метров. Заход вдоль линии фронта!',
+        'Небо, видите ' + (pick[2] === 'красным' ? 'красный' : pick[2] === 'жёлтым' ? 'жёлтый' : 'оранжевый') + ' дым? Это цель — ' + nm + '. ' + dist + ' метров ' + dir + ' от нас. Разрешаю работу!'
+      ];
+      this.radioText('jtac', lines[Math.floor(Math.random() * lines.length)]);
     },
     linked: function (e) { return this.known(e) || (e.linkT != null && this.time - e.linkT < 2); },
     // кормовые стрелки бомбардировщиков (игрок и ИИ): очередь по истребителю в заднюю полусферу
@@ -757,6 +806,7 @@ SF.Game = SF.Game || {};
       // таймеры
       for (var i = this.timers.length - 1; i >= 0; i--) { var tm = this.timers[i]; tm.t -= dt; if (tm.t <= 0) { this.timers.splice(i, 1); tm.fn(); } }
       this.airCollisions();
+      this.jtac(dt);
       // игрок
       if (p.alive) {
         if (this.gs && !p.grounded) {
@@ -769,7 +819,13 @@ SF.Game = SF.Game || {};
             p.gunCd -= dt;
             var rate = p.spec.gun && p.spec.gun.heavy ? 0.035 : 0.045;
             while (p.gunCd <= 0) { p.gunCd += rate; this.fireGun(p, null); }
-          } else p.gunCd = 0;
+            // отдача: тяжёлая пушка заметно тормозит самолёт и трясёт нос
+            var heavyG = p.spec.gun && p.spec.gun.heavy;
+            p.vel.addScaledVector(p.fwd, -(heavyG ? 5.5 : 2.2) * dt);
+            if (!p.firingT) p.firingT = 0; p.firingT += dt;
+            this.fx.shake = Math.max(this.fx.shake, heavyG ? 0.35 : 0.18);
+            p.gunBuzz = heavyG ? 1 : 0.5;
+          } else { p.gunCd = 0; p.gunBuzz = 0; }
         }
         this.updateLock(dt);
         this.spot(dt);
@@ -860,7 +916,7 @@ SF.Game = SF.Game || {};
       // вибрация: двигатель, скоростной напор, бафтинг, перегрузка, пуск
       H.t += dt;
       var q = p.alive ? Math.min(1, p.speed / Math.max(1, p.vmaxU)) : 0;
-      var vib = 0.0006 + q * q * 0.0012 + (p.buffet || 0) * 0.012 + Math.max(0, ay - 5) * 0.0007 + (p.ab || 0) * 0.0008 + (this.fx ? this.fx.shake * 0.02 : 0);
+      var vib = 0.0006 + q * q * 0.0012 + (p.gunBuzz || 0) * 0.006 + (p.buffet || 0) * 0.012 + Math.max(0, ay - 5) * 0.0007 + (p.ab || 0) * 0.0008 + (this.fx ? this.fx.shake * 0.02 : 0);
       if (p.grounded) vib += Math.min(1, p.speed / 40) * 0.004;
       var t = H.t, o = H.out;
       o.x = H.x; o.y = H.y + Math.sin(t * 71) * vib * 0.6; o.z = H.z;
@@ -944,7 +1000,7 @@ SF.Game = SF.Game || {};
         fov = 45;
       } else {
         // погоня
-        var dist2 = (R * 2.4 + 9) * this.camDist;
+        var dist2 = (R * 1.8 + 7) * this.camDist;
         var look = (mode === 'chase' && (this.mouse.rdown)) ? 1 : 0;
         if (look) { this.orbit.yaw -= this.mouse.dx * 0.006; this.orbit.pitch = Math.max(-1.2, Math.min(1.2, this.orbit.pitch + this.mouse.dy * 0.006)); }
         else { this.orbit.yaw *= 0.9; this.orbit.pitch += (0.15 - this.orbit.pitch) * 0.1; }

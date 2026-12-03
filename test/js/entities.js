@@ -237,6 +237,11 @@ var SF = window.SF || (window.SF = {});
   SF.AERO = AERO;
   var fA = new THREE.Vector3(), fB = new THREE.Vector3(), fC = new THREE.Vector3(), fD = new THREE.Vector3();
   A.stepFlight = function (dt, c, rollIn, pitchIn, yawIn, eff, ctrlF, lost) {
+    // момент крена от несимметричной подвески (кг·м, «+» — тянет вправо)
+    var st = this.mesh.userData.stores, am = 0;
+    if (st) for (var si = 0; si < st.length; si++) { var so = st[si]; if (!so.mesh.visible || so.mesh.userData.hiddenByBay) continue; var wd = SF.WEAPONS[so.id]; if (wd) am += (wd.mass || 100) * so.mesh.position.x; }
+    if (this.asymM0 == null) this.asymM0 = am; // стартовая загрузка сбалансирована триммером
+    this.asymM = am - this.asymM0; // локальная ось x — влево: масса слева даёт am > 0 → крен влево (rr < 0 — влево)
     var n = dt > 0.026 ? 2 : 1, h = dt / n;
     for (var i = 0; i < n; i++) this.flightSub(h, c, rollIn, pitchIn, yawIn, eff, ctrlF, lost);
     // РУД и форсаж
@@ -304,6 +309,10 @@ var SF = window.SF || (window.SF = {});
     // крен: на больших углах атаки эффективность элеронов падает; скольжение кренит самолёт
     var hiA = Math.max(0, Math.min(1, (Math.abs(alpha) / aS - 0.6) / 0.4));
     var rr = rollIn * this.rollR * eff * ctrlF * (0.5 + 0.5 * Math.min(p.wingL, p.wingR) / 100) / sqm * (1 - 0.55 * hiA) - beta * AE.dih;
+    // несимметричная подвеска: тяжёлое крыло опускается (момент от массы подвесок, растёт с перегрузкой)
+    rr -= (this.asymM || 0) * Math.max(0.5, Math.abs(L / G)) * 0.00004 / this.massF;
+    // нос «гуляет» от очередей тяжёлой пушки
+    if (this.gunBuzz) { pr += (Math.random() - 0.5) * 0.05 * this.gunBuzz; yr += (Math.random() - 0.5) * 0.04 * this.gunBuzz; }
     this.rrS = (this.rrS || 0) + (rr - (this.rrS || 0)) * Math.min(1, h / (FM.tau * 0.8));
     rr = this.rrS;
     // срыв: тряска, сваливание на крыло

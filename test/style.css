@@ -7,8 +7,9 @@ button { font-family: inherit; }
 /* ---------- HUD ---------- */
 #hudwrap { position: fixed; inset: 0; pointer-events: none; display: none; }
 #hud { position: absolute; inset: 0; }
-#objectives { position: absolute; left: 16px; top: 34px; max-width: 420px; font-size: 13px; text-shadow: 0 1px 2px #000; }
-.obj { margin: 2px 0; color: #dff; }
+#objectives { position: absolute; left: calc(14px + env(safe-area-inset-left, 0px)); top: 30px; max-width: 400px; font-size: 12.5px; text-shadow: 0 1px 2px rgba(0,0,0,.6); background: linear-gradient(180deg, rgba(22,36,46,.5), rgba(8,16,22,.42)); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 6px 11px; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+#objectives:empty { display: none; }
+.obj { margin: 2px 0; color: #e6f2f8; line-height: 1.3; }
 .obj.done { color: var(--ok); }
 .obj.failed { color: var(--bad); text-decoration: line-through; }
 .obj.sec { color: #b9c8d6; font-size: 0.95em; }
@@ -308,3 +309,26 @@ kbd { background: #13222f; border: 1px solid var(--line); border-radius: 3px; pa
 #touch .tcal small { font-size: 9px; opacity: .8; font-weight: 400; }
 #touch.tiltmode .tcal { display: block; }
 #touch.tiltmode .stick, #touch.tiltmode .tzone { display: none; }
+
+/* ---------- сенсорное управление: стеклянный стиль ---------- */
+#touch .tb, #touch .tsm, #touch .tped, #touch .tthr, #touch .tcal { background: linear-gradient(180deg, rgba(30,46,58,.5), rgba(8,16,22,.5)); border: 1px solid rgba(255,255,255,.2); box-shadow: 0 4px 14px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.12); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#touch .tb span { font-size: 10.5px; letter-spacing: .06em; font-weight: 700; }
+#touch .tb.on, #touch .tsm.on { transform: scale(.94); filter: brightness(1.35); }
+#touch .tfire { background: radial-gradient(circle at 50% 35%, rgba(255,110,80,.75), rgba(170,30,20,.7)); border-color: rgba(255,190,170,.55); }
+#touch .tgun { background: radial-gradient(circle at 50% 35%, rgba(255,205,90,.7), rgba(170,110,20,.65)); border-color: rgba(255,230,170,.5); }
+#touch .tsm { width: 42px; height: 42px; }
+#touch .tsm span { font-size: 14px; }
+#touch .tsm small { font-size: 7.5px; letter-spacing: .04em; }
+#touch .stick { background: radial-gradient(circle, rgba(255,255,255,.04) 0, rgba(255,255,255,.1) 70%, rgba(255,255,255,.16) 100%); border: 1px solid rgba(255,255,255,.35); box-shadow: none; }
+#touch .stick i { width: 54px; height: 54px; margin: -27px; background: radial-gradient(circle at 40% 35%, #ffffff, #d9e3ea); box-shadow: 0 3px 10px rgba(0,0,0,.35); }
+#touch .tthr { width: 46px; border-radius: 23px; }
+#touch .tthr b { height: 22px; border-radius: 11px; }
+#touch .tthr i { background: linear-gradient(0deg, rgba(120,200,255,.25), rgba(170,225,255,.5)); }
+#touch .tthr-ab { background: linear-gradient(180deg, rgba(255,140,60,.55), rgba(255,140,60,.15)); font-size: 9px; letter-spacing: .06em; }
+#touch .tped { height: 30px; border-radius: 15px; font-size: 9px; letter-spacing: .12em; color: rgba(255,255,255,.6); }
+#touch .tped b { top: 3px; width: 22px; height: 22px; margin-left: -11px; }
+.rmsg { background: linear-gradient(180deg, rgba(22,36,46,.6), rgba(8,16,22,.55)); border: 1px solid rgba(255,255,255,.08); border-left: 3px solid var(--acc2); font-size: 13px; }
+body.touchmode #objectives { max-width: 330px; font-size: 11.5px; padding: 5px 9px; }
+body.touchmode #radio { width: 330px; bottom: 190px; font-size: 12px; }
+body.touchmode .obj.sec { display: none; }
+.rmsg.s-jtac { border-color: #6dffa0; } .rmsg.s-jtac b { color: #6dffa0; }
