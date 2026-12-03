@@ -179,6 +179,19 @@ var SF = window.SF || (window.SF = {});
       list.forEach(function (a) { if (o.onArrive) a.ai.onArrive = o.onArrive; });
       return list;
     },
+    // «стая»: группа перехватчиков с тревогой на экране и в эфире
+    swarm: function (g, id, n, at, o) {
+      o = o || {};
+      var p = g.player, dx = at.x - p.pos.x, dz = at.z - p.pos.z;
+      var rel = Math.atan2(dx, dz) - p.heading(); while (rel < 0) rel += Math.PI * 2;
+      var clock = Math.round(rel / (Math.PI * 2) * 12) % 12; clock = 12 - clock; if (clock === 0) clock = 12; if (clock === 13) clock = 1;
+      var hw = clock === 1 ? 'ЧАС' : clock < 5 ? 'ЧАСА' : 'ЧАСОВ';
+      var alt = o.alt || 3000, low = alt < p.pos.y - 600 ? ', НИЗКО' : alt > p.pos.y + 600 ? ', ВЫШЕ НАС' : '';
+      SF.HUD.flash('СТАЯ! ' + n + ' БОРТ' + (n < 5 ? 'А' : 'ОВ') + ' · НА ' + clock + ' ' + hw + low, '#ff5a4a');
+      SF.Audio.beep(1250, 0.12, 0.2); K.later(g, 0.2, function () { SF.Audio.beep(1250, 0.12, 0.2); }); K.later(g, 0.4, function () { SF.Audio.beep(1250, 0.2, 0.2); });
+      g.radioText(o.who || 'awacs', o.text || ('Бандиты, ' + n + ' бортов, на ' + clock + ' ' + hw.toLowerCase() + low.toLowerCase() + '! Идут на бомбардировщики!'));
+      return K.air(g, id, 'red', { at: at, alt: alt, n: n, ai: o.ai || { mode: 'intercept', targetGroup: o.target || 'bombers' }, group: o.group || 'swarm', skill: o.skill, spacing: 140, engageNear: true });
+    },
     cruiseSalvo: function (g, side, from, targetGroup, n, o) {
       o = o || {};
       var out = [];
@@ -270,6 +283,35 @@ var SF = window.SF || (window.SF = {});
       K.obj(g, { type: 'destroy', group: 'tgt', n: 3, text: 'Бомбардировщики должны поразить завод (не менее 3 объектов)' });
       K.obj(g, { type: 'custom', text: 'Бомбардировщики вернулись в район базы', check: function (g) { var b = g.groupAlive('bombers'); return b.length && b.every(function (x) { return x.despawned || x.pos.distanceTo(V3(home.x, x.pos.y, home.z)) < 8000; }) || g.groupAll('bombers').some(function (x) { return x.despawned; }); }, after: ['o1'] });
       K.obj(g, { type: 'kills', n: 4, text: 'Сбить 4 перехватчика', secondary: true });
+    } });
+
+  add({ id: 'rain1', camp: 'us', order: 1.5, bonus: 1, name: 'Стальной дождь', type: 'escort', era: 'mod', label: 'fic', side: 'США (вымышленная операция)',
+    desc: 'Низкий проход над островами: три B-1B идут на военный порт, вы — их единственное прикрытие. Противник бросит в бой несколько стай перехватчиков. Держитесь рядом с «Молотами», а у цели подавите ЗРК — бомбардировщики должны дойти до сброса. Окно «камера бомбы» покажет, как ложатся их бомбы.',
+    ac: ['f16c', 'f15c', 'f15e', 'fa18e', 'f22', 'f35a', 'f15ex', 'f14d'], rec: 'f15e', map: 'ocean', time: 'day', weather: 'clear', start: 'air', reward: 3200,
+    win: 'Порт разрушен, уцелело не меньше 2 B-1B', fail: 'Сбито 2 и более бомбардировщика',
+    escortGroup: 'bombers', allyBombCam: 'bombers',
+    intro: [['bomber', 'Здесь «Молот-1», три B-1B, высота полторы тысячи. Прикрытие, держитесь рядом, без вас нас разорвут.'], ['awacs', 'Говорит «Око». Вижу активность на аэродромах противника. Ждите стаи.']],
+    playerStart: null,
+    build: function (g) {
+      var home = K.B(g, 'blue'), tgt = K.land(g, K.P(g, 'port'));
+      K.port(g, 'red', tgt, { group: 'tgt', ad: false });
+      K.sams(g, 'red', K.off(tgt, -1800, 1200), { group: 'ad', n: 2, aaa: 3 });
+      K.scatter(g, 'aaa', 'red', tgt, 900, 3, { group: 'ad' });
+      var start = K.toward(tgt, home, 26000), alt = 1500;
+      var bmb = K.raid(g, 'b1b', 'blue', start, tgt, 3, { bombTargets: 'tgt', back: home, alt: alt, label: 'B-1B «Молот»', hpMul: 1.6, cruise: 0.62,
+        onTarget: function () { if (!K.flag(g, 'drop')) { K.flag(g, 'drop', 1); g.radioText('bomber', 'Сброс! Сброс! Смотрите, как ложатся!'); } } });
+      var ps = K.toward(start, home, 500); g.mission.playerStart = { x: ps.x + 250, z: ps.z, alt: alt + 250, hdg: K.hdg(start, tgt) };
+      K.wing(g, 'f16c', 1);
+      var near = function (d, side) { var b = g.groupAlive('bombers')[0] || g.player; var h = b.heading(); return { x: b.pos.x + Math.sin(h) * d + Math.cos(h) * side, z: b.pos.z + Math.cos(h) * d - Math.sin(h) * side }; };
+      K.later(g, 28, function () { K.swarm(g, 'mig29smt', 4, near(11000, -6000), { alt: 1800, group: 'sw1' }); });
+      K.later(g, 75, function () { K.swarm(g, 'su27sm', 3, near(9000, 8000), { alt: 600, group: 'sw2', text: 'Вторая стая! Низко над водой, справа! Они прячутся за островами!' }); });
+      K.later(g, 120, function () { g.radioText('bomber', 'Подходим к цели, ЗРК в районе порта! Прикрытие, подавите их!'); SF.HUD.flash('ПОДАВИТЬ ЗРК У ПОРТА!', '#ffd23a'); });
+      K.later(g, 150, function () { K.swarm(g, pick(['su35s', 'su30sm2']), 4, near(-9000, -5000), { alt: 2600, group: 'sw3', text: 'Стая с хвоста! Четыре борта, догоняют бомбардировщиков!' }); });
+      K.later(g, 230, function () { if (g.groupAlive('bombers').length) K.swarm(g, 'mig31bm', 2, near(14000, 3000), { alt: 5000, group: 'sw4', text: 'Перехватчики дальнего радиуса, идут на отход! Последняя волна!' }); });
+      K.obj(g, { type: 'protect', group: 'bombers', min: 2, text: 'Не допустить потери более одного B-1B' });
+      K.obj(g, { type: 'destroy', group: 'tgt', n: 3, text: 'Разрушить порт (не менее 3 объектов, можно помочь своими бомбами)' });
+      K.obj(g, { type: 'destroy', group: 'ad', n: 4, text: 'Подавить ПВО у порта', secondary: true });
+      K.obj(g, { type: 'kills', n: 8, text: 'Сбить 8 перехватчиков', secondary: true });
     } });
 
   add({ id: 'sup1', camp: 'us', order: 2, name: 'Чистое небо', type: 'air', era: 'mod', label: 'fic', side: 'США (вымышленная операция)',
@@ -1191,7 +1233,8 @@ var SF = window.SF || (window.SF = {});
     // доступность миссии: предыдущая по порядку в кампании пройдена
     available: function (m) {
       if (m.camp === 'free' || m.camp === 'special' || m.camp === 'hist') return true;
-      var prev = M.filter(function (x) { return x.camp === m.camp && x.order < m.order; }).sort(function (a, b) { return b.order - a.order; })[0];
+      if (m.bonus) return true;
+      var prev = M.filter(function (x) { return x.camp === m.camp && x.order < m.order && !x.bonus; }).sort(function (a, b) { return b.order - a.order; })[0];
       return !prev || SF.Save.missionDone(prev.id) || SF.Save.missionDone(m.id);
     },
     aircraftFor: function (m) {

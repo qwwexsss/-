@@ -101,6 +101,7 @@ var SF = window.SF || (window.SF = {});
         this.panel(g, ctx);
         this.warnings(g, ctx);
       }
+      if (g.pipOn) this.pipFrame(g, ctx);
       this.objectivesPanel(g);
       el('mapwrap').style.display = g.showMap ? 'flex' : 'none';
       if (g.showMap) this.drawMap(g);
@@ -109,6 +110,27 @@ var SF = window.SF || (window.SF = {});
       el('cmdmenu').style.display = g.cmdMenu ? 'block' : 'none';
       el('endprompt').style.display = (g.missionDoneFlag || (g.mission.free)) && !g.over ? 'block' : 'none';
       if (g.timeScale > 1) { ctx.fillStyle = COL.yel; ctx.textAlign = 'center'; ctx.fillText('УСКОРЕНИЕ ×' + g.timeScale, W / 2, 70); }
+    },
+
+    // рамка окна камеры бомбы с подписью и итогом
+    pipFrame: function (g, ctx) {
+      var r = g.pipRect(), b = g.lastBomb, e = g.lastBombEnd;
+      ctx.save(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(240,255,245,0.9)'; ctx.lineWidth = 2; ctx.strokeRect(r.x, r.y, r.w, r.h);
+      ctx.fillStyle = 'rgba(10,20,28,0.65)'; ctx.fillRect(r.x, r.y, r.w, 20);
+      ctx.fillStyle = '#f2fff6'; ctx.textAlign = 'left'; ctx.font = '700 12px Rubik, Arial, sans-serif';
+      var name = b ? (b.def.name || 'Бомба') : '';
+      ctx.fillText((b && b.ally ? 'БОМБА СОЮЗНИКА' : 'КАМЕРА БОМБЫ') + (name ? ' · ' + name : ''), r.x + 8, r.y + 10);
+      if (b) {
+        var gy = g.world.ground(b.pos.x, b.pos.z), h = Math.max(0, b.pos.y - gy);
+        ctx.textAlign = 'right'; ctx.fillText(Math.round(h) + ' м', r.x + r.w - 8, r.y + 10);
+      } else if (e) {
+        ctx.font = '800 22px Rubik, Arial, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillStyle = e.hit ? '#ffd23a' : '#ff6b5e';
+        ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowBlur = 4;
+        ctx.fillText(e.hit ? 'ПОПАДАНИЕ' : 'ПРОМАХ', r.x + r.w / 2, r.y + r.h - 22);
+      }
+      ctx.restore();
     },
 
     project: function (g, pos) {
