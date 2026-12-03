@@ -1252,7 +1252,7 @@ var SF = window.SF || (window.SF = {});
     Object.keys(groups).forEach(function (id) {
       var arr = groups[id]; var left = ammo[id] || 0; var tot = arr[0].total;
       var showN = Math.ceil(arr.length * left / Math.max(1, tot));
-      arr.forEach(function (s, i) { if (!s.mesh.userData.hiddenByBay) s.mesh.visible = i < showN; });
+      arr.forEach(function (s, i) { if (!s.mesh.userData.hiddenByBay) s.mesh.visible = i < showN && !s.lost; });
     });
   };
   SF.setSweep = function (g, t) {

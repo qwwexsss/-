@@ -176,8 +176,8 @@ var SF = window.SF || (window.SF = {});
     c.fillStyle = 'rgb(200,200,200)'; c.fillRect(0, 0, S, S);
     // лоскуты полей / пятна грунта (с переносом через край — текстура бесшовная)
     var tint = function (k) {
-      var v = Math.round(160 + r() * 70);
-      if (desert) return 'rgb(' + (v + 8) + ',' + (v - 2) + ',' + (v - 14) + ')';
+      var v = Math.round(desert || snow ? 188 + r() * 28 : 160 + r() * 70);
+      if (desert) return 'rgb(' + (v + 6) + ',' + (v + 4) + ',' + (v - 4) + ')';
       if (snow) return 'rgb(' + v + ',' + v + ',' + (v + 6) + ')';
       var t = r(); return t < 0.33 ? 'rgb(' + (v - 10) + ',' + (v + 8) + ',' + (v - 20) + ')' : t < 0.66 ? 'rgb(' + (v + 12) + ',' + (v + 6) + ',' + (v - 22) + ')' : 'rgb(' + v + ',' + v + ',' + (v - 8) + ')';
     };
@@ -272,7 +272,7 @@ var SF = window.SF || (window.SF = {});
     geo.computeVertexNormals();
     // мелкая детализация земли (поля, межи, кусты, шум) — даёт ощущение скорости у земли
     var TILE = 1400, uv = new Float32Array(N1 * N1 * 2);
-    for (var u = 0; u < N1 * N1; u++) { uv[u * 2] = pos[u * 3] / TILE; uv[u * 2 + 1] = pos[u * 3 + 2] / TILE; col[u * 3] *= 1.28; col[u * 3 + 1] *= 1.28; col[u * 3 + 2] *= 1.28; }
+    for (var u = 0; u < N1 * N1; u++) { uv[u * 2] = pos[u * 3] / TILE; uv[u * 2 + 1] = pos[u * 3 + 2] / TILE; var lu = (col[u * 3] + col[u * 3 + 1] + col[u * 3 + 2]) / 3; for (var cc = 0; cc < 3; cc++) col[u * 3 + cc] = (col[u * 3 + cc] * 0.8 + lu * 0.2) * 1.22; }
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     var mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: SF.groundDetailTex(m.pal, quality) });
     this.terrain = new THREE.Mesh(geo, mat);

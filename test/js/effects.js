@@ -28,6 +28,7 @@ var SF = window.SF || (window.SF = {});
     this.shake = 0;
     this.parachutes = [];
     this.columns = [];
+    this.wrecks = [];
     this.rings = []; this.ringI = 0;
     for (var r = 0; r < 6; r++) {
       var rm = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
@@ -116,8 +117,29 @@ var SF = window.SF || (window.SF = {});
     return p;
   };
 
+  // оторванная часть самолёта (крыло, хвост): настоящий кусок модели кувыркается, горит и падает
+  P.wreck = function (mesh, vel, spin) {
+    this.scene.add(mesh);
+    this.wrecks.push({ m: mesh, v: vel.clone(), w: spin, t: 0 });
+    if (this.wrecks.length > 12) { var o = this.wrecks.shift(); this.scene.remove(o.m); o.m.geometry.dispose(); }
+  };
+  P.updateWrecks = function (dt, world) {
+    for (var i = this.wrecks.length - 1; i >= 0; i--) {
+      var o = this.wrecks[i]; o.t += dt;
+      o.v.y -= 9.8 / 2 * dt; o.v.multiplyScalar(Math.exp(-0.35 * dt));
+      o.m.position.addScaledVector(o.v, dt);
+      o.m.rotation.x += o.w.x * dt; o.m.rotation.y += o.w.y * dt; o.m.rotation.z += o.w.z * dt;
+      if (o.t < 6 && Math.random() < 0.7) { this.trail(o.m.position, 3, COL.dark, 3); if (Math.random() < 0.5) this.fireTrail(o.m.position, 2); }
+      var gy = world ? world.ground(o.m.position.x, o.m.position.z) : 0;
+      if (o.m.position.y < gy + 1 || o.t > 40) {
+        if (o.m.position.y < gy + 1) this.explosion(o.m.position, 8, { ground: gy > 1, water: gy <= 1 });
+        this.scene.remove(o.m); o.m.geometry.dispose(); this.wrecks.splice(i, 1);
+      }
+    }
+  };
   P.update = function (dt, world) {
     var self = this;
+    this.updateWrecks(dt, world);
     [this.smoke, this.fire, this.debrisPool].forEach(function (pool) {
       var arr = pool.p, n = 0;
       for (var i = arr.length - 1; i >= 0; i--) {
