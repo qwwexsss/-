@@ -36,6 +36,15 @@ var SF = window.SF || (window.SF = {});
     air: function (g, id, side, o) {
       o = o || {};
       var n = o.n || 1, list = [], at = o.at || { x: 0, z: 0 }, alt = o.alt || 4000;
+      // реализм: противник, появившийся по ходу боя, не возникает рядом — он подходит издалека
+      if (side === 'red' && g.time > 2 && g.player && !o.near && !(SF.AC[id] && SF.AC[id].cls === 'special')) {
+        var pp = g.player.pos, ddx = at.x - pp.x, ddz = at.z - pp.z, dd = Math.hypot(ddx, ddz) || 1, minD = o.minD || 24000;
+        var rot = (Math.random() - 0.5) * 0.5, ca = Math.cos(rot), sa = Math.sin(rot), rx = ddx * ca - ddz * sa, rz = ddx * sa + ddz * ca;
+        var nd = Math.max(dd, minD + Math.random() * 6000);
+        at = { x: pp.x + rx / dd * nd, z: pp.z + rz / dd * nd };
+        if (o.ai && !o.hdg && !o.toward) o.toward = { x: pp.x, z: pp.z };
+        if (o.ai && o.ai.mode === 'cap') o.ai = Object.assign({}, o.ai, { mode: 'intercept' });
+      }
       var hdg = o.hdg != null ? o.hdg : (o.toward ? K.hdg(at, o.toward) : 0);
       var sp = o.spacing || (SF.AC[id] && (SF.AC[id].cls === 'strategic' || SF.AC[id].cls === 'medium') ? 160 : 90);
       var lead = null;
@@ -182,6 +191,7 @@ var SF = window.SF || (window.SF = {});
     // «стая»: группа перехватчиков с тревогой на экране и в эфире
     swarm: function (g, id, n, at, o) {
       o = o || {};
+      if (!o._j && !o.now) { o._j = 1; var p0 = g.player, rel0 = { x: at.x - p0.pos.x, z: at.z - p0.pos.z }; K.later(g, Math.random() * 18, function () { var r = (Math.random() - 0.5) * 1.0, c = Math.cos(r), s = Math.sin(r); K.swarm(g, id, n + (Math.random() < 0.25 ? 1 : 0), { x: g.player.pos.x + rel0.x * c - rel0.z * s, z: g.player.pos.z + rel0.x * s + rel0.z * c }, o); }); return []; }
       var p = g.player, dx = at.x - p.pos.x, dz = at.z - p.pos.z;
       var rel = Math.atan2(dx, dz) - p.heading(); while (rel < 0) rel += Math.PI * 2;
       var clock = Math.round(rel / (Math.PI * 2) * 12) % 12; clock = 12 - clock; if (clock === 0) clock = 12; if (clock === 13) clock = 1;
