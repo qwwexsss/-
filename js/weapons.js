@@ -36,18 +36,37 @@ SF.Game = SF.Game || {};
         turn: def.turn * 0.5 * (owner.isPlayer ? owner.mods.mturn : 1), burn: def.kind === 'cruise' || def.kind === 'ship' ? 6 : 3,
         active: def.kind !== 'radar', trackT: 0, isMissile: true, dmg: def.dmg || 70
       };
-      // отделение от носителя
+      // отделение от носителя: ракета сходит с той точки подвески, где реально висела
       if (owner.kind === 'air') {
-        var drop = tv.copy(owner.up).multiplyScalar(-2.5);
-        m.pos.add(drop);
+        var spot = typeof wid === 'string' ? this.launchStore(owner, wid) : null;
+        if (spot) { m.pos.copy(spot.pos); m.side = spot.side; } else m.pos.addScaledVector(owner.up, -2.5);
         m.dir = owner.fwd.clone();
-        if (def.kind === 'cruise' || (def.kind === 'ship' && def.speed < 400)) m.dropT = 1.0; else m.dropT = 0.25;
+        if (def.kind === 'cruise' || (def.kind === 'ship' && def.speed < 400)) m.dropT = 1.0;
+        else {
+          m.dropT = 0;
+          // тепловые и ракеты «воздух-земля» — с направляющей (мотор сразу), тяжёлые радарные — отстрел вниз, зажигание через ~0.45 с
+          var rail = def.kind === 'ir' || def.kind === 'agm' || def.kind === 'arm';
+          m.preT = rail ? 0.06 : 0.45; m.rail = rail;
+          m.ownVel = owner.vel ? owner.vel.clone() : new THREE.Vector3();
+          m.drift = tv.copy(owner.up).multiplyScalar(rail ? -1 : -7).clone();
+          if (owner.isPlayer) {
+            this.fx.shake = Math.max(this.fx.shake, rail ? 0.35 : 0.55);
+            owner.rollKick = (owner.rollKick || 0) + (m.side || (Math.random() < 0.5 ? 1 : -1)) * (rail ? 0.12 : 0.2);
+            this.launchJolt = { t: 0, side: m.side || 0, heavy: !rail };
+          }
+        }
       } else {
         m.pos.y += 6; m.dir = new THREE.Vector3(0, 1, 0); m.speed = 80; m.dropT = 0;
         if (target) { m.dir.copy(target.pos).sub(m.pos).normalize(); m.dir.y = Math.max(0.5, m.dir.y); m.dir.normalize(); }
       }
       var mesh = SF.storeMesh(typeof wid === 'string' ? wid : 'r77') || new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 4, 6), SF.mats().missile);
       if (owner.kind !== 'air') mesh.scale.setScalar(1.4);
+      // факел двигателя: яркое ядро позади ракеты
+      var plume = new THREE.Sprite(this.plumeMat()); plume.scale.set(5, 5, 1); plume.position.z = -((mesh.userData && mesh.userData.len) || 3.5) / 2 - 1.6; plume.visible = false;
+      mesh.add(plume); m.plume = plume;
+      mesh.position.copy(m.pos); tq.setFromUnitVectors(Z, m.dir); mesh.quaternion.copy(tq);
+      if (owner.kind !== 'air' || m.dropT > 0) m.preT = 0;
+      if (!m.preT && owner.kind !== 'air') plume.visible = true;
       this.scene.add(mesh); m.mesh = mesh;
       this.missiles.push(m);
       SF.Audio.missile();
@@ -55,6 +74,40 @@ SF.Game = SF.Game || {};
       if (target && target.isPlayer) this.onMissileLaunched(m);
       if (owner.isPlayer && target) this.radioCall(def.kind);
       return m;
+    },
+    plumeMat: function () {
+      if (this._plumeMat) return this._plumeMat;
+      var cv = document.createElement('canvas'); cv.width = cv.height = 64; var c = cv.getContext('2d');
+      var g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,240,1)'); g.addColorStop(0.25, 'rgba(255,220,140,0.9)'); g.addColorStop(0.6, 'rgba(255,140,40,0.35)'); g.addColorStop(1, 'rgba(255,100,20,0)');
+      c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+      this._plumeMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+      return this._plumeMat;
+    },
+    // точка подвески, с которой уходит ракета (та, что пропадёт после списания боезапаса)
+    launchStore: function (owner, wid) {
+      var ud = owner.mesh && owner.mesh.userData; if (!ud || !ud.stores) return null;
+      var arr = ud.stores.filter(function (st) { return st.id === wid && !st.lost; }); if (!arr.length) return null;
+      var tot = arr[0].total || arr.length, left = (owner.ammo[wid] || 0) + 1;
+      var idx = Math.min(arr.length - 1, Math.max(0, Math.ceil(arr.length * left / Math.max(1, tot)) - 1));
+      var st = arr[idx]; if (!st.mesh) return null;
+      owner.mesh.updateMatrixWorld(true);
+      var pos = st.mesh.getWorldPosition(new THREE.Vector3());
+      if (st.mesh.userData.internal) pos.addScaledVector(owner.up, -1.5);
+      return { pos: pos, side: st.mesh.position.x > 0.3 ? 1 : st.mesh.position.x < -0.3 ? -1 : 0 };
+    },
+    // зажигание двигателя: вспышка, клубы дыма у самолёта, толчок
+    igniteMissile: function (m) {
+      var fx = this.fx, own = m.owner;
+      m.plume.visible = true; m.ignT = 0;
+      fx.flash.position.copy(m.pos); fx.flash.color.setHex(0xffb060); fx.flash.intensity = 3; fx.flash.distance = 260; fx.flashT = 0.18;
+      var back = tv3.copy(m.dir).multiplyScalar(-1);
+      for (var i = 0; i < 7; i++) {
+        var v = back.clone().multiplyScalar(8 + Math.random() * 20).add(new THREE.Vector3((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 10));
+        fx.puff(m.pos, v, 3.5 + Math.random() * 2.5, 2 + Math.random() * 2, 9 + Math.random() * 7, SF.COL.white, SF.COL.gray, { drag: 1.6 });
+      }
+      fx.puff(m.pos, null, 0.25, 3, 6, SF.COL.yellow, SF.COL.orange, { fire: 1 });
+      if (own && own.isPlayer) { fx.shake = Math.max(fx.shake, m.rail ? 0.45 : 0.7); this.launchJolt = { t: 0, side: m.side || 0, heavy: !m.rail, missile: m }; }
+      SF.Audio.missile && m.rail === false && SF.Audio.missile();
     },
     launchSam: function (unit, target, mdef) {
       unit.lastFireT = this.time;
@@ -70,6 +123,17 @@ SF.Game = SF.Game || {};
         if (!m.alive) { this.scene.remove(m.mesh); this.missiles.splice(i, 1); continue; }
         m.t += dt;
         var def = m.def;
+        if (m.preT > 0) {
+          // до зажигания: летит вместе с носителем, проседает от отстрела и тяжести
+          m.preT -= dt; m.drift.y -= 9.8 * 0.5 * dt;
+          m.pos.addScaledVector(m.ownVel, dt).addScaledVector(m.drift, dt);
+          if (m.owner && m.owner.fwd) m.dir.lerp(m.owner.fwd, Math.min(1, dt * 4)).normalize();
+          m.speed = m.ownVel.length();
+          m.mesh.position.copy(m.pos); tq.setFromUnitVectors(Z, m.dir); m.mesh.quaternion.copy(tq);
+          if (m.preT <= 0) this.igniteMissile(m);
+          continue;
+        }
+        if (m.ignT != null) m.ignT += dt;
         if (m.t > def.life) { this.missileDetonate(m, null); continue; }
         // скорость
         if (m.t < m.burn) m.speed += (def.speed * 1.05 - m.speed) * Math.min(1, dt * 1.6);
@@ -128,8 +192,14 @@ SF.Game = SF.Game || {};
         // след
         if (m.t < m.burn + (def.kind === 'cruise' ? 999 : 2) && m.dropT <= 0) {
           m.trailT = (m.trailT || 0) - dt;
-          if (m.trailT < 0) { m.trailT = def.kind === 'cruise' ? 0.08 : 0.025; this.fx.trail(m.pos, def.kind === 'cruise' ? 1.2 : 2.2, SF.COL.white, def.kind === 'cruise' ? 1.2 : 2.4); this.fx.fireTrail(m.pos, 1.2); }
-        }
+          if (m.trailT < 0) {
+            m.trailT = def.kind === 'cruise' ? 0.08 : 0.022;
+            var early = m.ignT != null && m.ignT < 1.2, mine = m.owner && m.owner.isPlayer;
+            this.fx.trail(m.pos, def.kind === 'cruise' ? 1.2 : early ? 3.4 : 2.2, SF.COL.white, def.kind === 'cruise' ? 1.2 : mine ? 6 : 3.5);
+            this.fx.fireTrail(m.pos, 1.2);
+          }
+          if (m.plume) { m.plume.visible = true; var fl = 4.5 + Math.random() * 2.5; m.plume.scale.set(fl, fl, 1); }
+        } else if (m.plume && m.plume.visible) m.plume.visible = false;
       }
     },
     missileDetonate: function (m, target, ground) {

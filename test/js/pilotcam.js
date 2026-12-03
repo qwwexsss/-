@@ -131,7 +131,10 @@ var SF = window.SF || (window.SF = {});
       var cam = g.camera;
       // голова: на цель в захвате / ракету / в сторону виража, иногда «проверка шестого»
       var L = this.look, tgt = null, inc = g.incomingFor ? g.incomingFor(p) : null;
-      if (inc) tgt = inc.pos; else if (g.lockTarget && g.lockTarget.alive) tgt = g.lockTarget.pos;
+      var lj = g.launchJolt;
+      if (inc) tgt = inc.pos;
+      else if (lj && lj.missile && lj.missile.alive && lj.t < 1.6) tgt = lj.missile.pos; // провожает взглядом свою ракету
+      else if (g.lockTarget && g.lockTarget.alive) tgt = g.lockTarget.pos;
       var wy = 0, wp = 0;
       if (tgt) {
         tv.copy(tgt).sub(p.pos).applyQuaternion(tq.copy(p.q).invert());
