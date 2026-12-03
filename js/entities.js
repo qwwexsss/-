@@ -136,6 +136,9 @@ var SF = window.SF || (window.SF = {});
     // асимметрия крыла — увод по крену
     var asym = (p.wingR - p.wingL) / 100;
     rollIn += asym * 0.25;
+    // оторванная часть крыла: подъёмная сила с одной стороны пропала — сильный крен в сторону потери
+    var wl = this.wingLoss || null, lossL = wl ? wl[1] : 0, lossR = wl ? wl[-1] : 0, lost = lossL + lossR;
+    if (lost) rollIn += (lossR - lossL) * 1.8;
     if (this.grounded) { this.stepGround(dt, c); return; }
     // вращение: предел перегрузки по классу, аэродинамический предел у сваливания, инерция тяжёлых машин
     var FM = FMC[spec.cls] || FMC.def;
@@ -198,8 +201,13 @@ var SF = window.SF || (window.SF = {});
     } else {
       if (this.speed < stall) sink = (stall - this.speed) / stall * 30;
       sink += (1 - Math.max(0, this.up.y)) * 4 * Math.max(0, 1 - Math.abs(pitchIn));
+      if (lost) sink += lost * 22;
     }
-    this.vel.copy(this.fwd).multiplyScalar(this.speed);
+    // угол атаки: нос выше вектора скорости — тем сильнее, чем больше перегрузка и меньше скорость
+    var nz = pr * this.speed / G * 1.1 + this.up.y, sr = stallEff / Math.max(20, this.speed);
+    var alpha = vtolHover ? 0 : Math.max(-0.12, Math.min(0.42, 0.24 * nz * sr * sr));
+    this.alpha = (this.alpha || 0) + (alpha - (this.alpha || 0)) * Math.min(1, dt * 5);
+    this.vel.copy(this.fwd).multiplyScalar(Math.cos(this.alpha)).addScaledVector(this.up, -Math.sin(this.alpha)).multiplyScalar(this.speed);
     this.vel.y -= sink;
     if (this.game.world.wind) this.vel.addScaledVector(this.game.world.wind, 1);
     this.pos.addScaledVector(this.vel, dt);
@@ -363,11 +371,68 @@ var SF = window.SF || (window.SF = {});
     this.destroy(reason || 'Крушение');
   };
 
+  // ---------- отрыв крыла: вырезаем треугольники модели за линией разлома и сбрасываем их обломком ----------
+  // side: +1 — левое крыло (локальная +x), -1 — правое; frac — какая доля полуразмаха отрывается (0.2–1)
+  A.loseWing = function (side, frac) {
+    var ud = this.mesh.userData, P = ud.P, body = ud.body;
+    this.wingLoss = this.wingLoss || { 1: 0, '-1': 0 };
+    if (!P || !P.wing || P.flying || P.vg || !body || this.wingLoss[side] >= frac) return false;
+    var w = P.wing, xc = w.o.x + w.s * (1 - frac), geo = body.geometry, roles = geo.userData.roles;
+    var pos = geo.attributes.position.array, col = geo.attributes.color.array, nrm = geo.attributes.normal.array;
+    // область крыла по z (по треугольникам 'w' за линией разлома)
+    var z0 = 1e9, z1 = -1e9, t, i;
+    for (t = 0; t < roles.length; t++) { if (roles[t] !== 'w') continue; i = t * 9; var cx = (pos[i] + pos[i + 3] + pos[i + 6]) / 3 * side; if (cx < xc) continue; var cz = (pos[i + 2] + pos[i + 5] + pos[i + 8]) / 3; z0 = Math.min(z0, cz); z1 = Math.max(z1, cz); }
+    if (z0 > z1) return false;
+    z0 -= 0.6; z1 += 0.6;
+    var P2 = [], C2 = [], N2 = [], nT = 0;
+    for (t = 0; t < roles.length; t++) {
+      i = t * 9;
+      var mx = (pos[i] + pos[i + 3] + pos[i + 6]) / 3, mz = (pos[i + 2] + pos[i + 5] + pos[i + 8]) / 3;
+      if (mx * side < xc || (roles[t] !== 'w' && (mz < z0 || mz > z1))) continue;
+      if (pos[i] === 0 && pos[i + 1] === 0 && pos[i + 2] === 0 && pos[i + 3] === 0) continue;
+      for (var k = 0; k < 9; k++) { P2.push(pos[i + k]); C2.push(col[i + k]); N2.push(nrm[i + k]); pos[i + k] = 0; }
+      nT++;
+    }
+    if (!nT) return false;
+    geo.attributes.position.needsUpdate = true; geo.computeBoundingSphere();
+    // центр обломка — середина отрезанной части
+    var cxm = 0, cym = 0, czm = 0; for (i = 0; i < P2.length; i += 3) { cxm += P2[i]; cym += P2[i + 1]; czm += P2[i + 2]; }
+    var nV = P2.length / 3; cxm /= nV; cym /= nV; czm /= nV;
+    for (i = 0; i < P2.length; i += 3) { P2[i] -= cxm; P2[i + 1] -= cym; P2[i + 2] -= czm; }
+    var g2 = new THREE.BufferGeometry();
+    g2.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3));
+    g2.setAttribute('color', new THREE.Float32BufferAttribute(C2, 3));
+    g2.setAttribute('normal', new THREE.Float32BufferAttribute(N2, 3));
+    var piece = new THREE.Mesh(g2, body.material);
+    this.mesh.updateMatrixWorld(true);
+    var wp = new THREE.Vector3(cxm, cym, czm).applyMatrix4(body.matrixWorld);
+    piece.scale.copy(body.getWorldScale(new THREE.Vector3()));
+    piece.position.copy(wp); body.getWorldQuaternion(piece.quaternion);
+    var sideV = new THREE.Vector3(side, 0, 0).applyQuaternion(this.q);
+    this.game.fx.wreck(piece, this.vel.clone().multiplyScalar(0.8).addScaledVector(sideV, 12).add(new THREE.Vector3(0, 6, 0)), new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3, side * (3 + Math.random() * 4)));
+    // подвески и знаки на оторванной части исчезают
+    this.mesh.children.forEach(function (o) { if (o !== body && o.position && o.position.x * side > xc - 0.3 && o.position.z > z0 - 1 && o.position.z < z1 + 1 && !o.userData.gear) o.visible = false; if (o.userData && o.userData.lost == null && o.position && o.position.x * side > xc - 0.3) o.userData.lost = 1; });
+    var self = this;
+    (ud.stores || []).forEach(function (st) {
+      if (!st.lost && st.mesh && st.mesh.position.x * side > xc - 0.3) {
+        st.lost = true; st.mesh.visible = false;
+        var n = ud.stores.filter(function (o) { return o.id === st.id; }).length;
+        if (self.ammo && self.ammo[st.id] > 0) self.ammo[st.id] = Math.max(0, self.ammo[st.id] - Math.max(1, Math.round((st.total || n) / n)));
+      }
+    });
+    this.wingLoss[side] = frac;
+    this.parts[side > 0 ? 'wingL' : 'wingR'] = Math.min(this.parts[side > 0 ? 'wingL' : 'wingR'], Math.round((1 - frac) * 40));
+    this.game.fx.explosion(wp, 6 + this.radius * 0.2, { debris: 6 });
+    if (this.isPlayer) { this.game.radio('self', 'wing_hit'); if (this.game.hint) this.game.hint(frac > 0.55 ? 'Оторвано крыло! Катапультируйтесь (крен не удержать)' : 'Потеряна часть крыла — держите ручку против крена, сбросьте скорость'); }
+    return true;
+  };
+
   A.damageParts = function (amt, part) {
     var p = this.parts;
     var keys = ['engine', 'wingL', 'wingR', 'tail', 'gear', 'fuel', 'controls'];
     var k = part || keys[Math.floor(Math.random() * keys.length)];
     p[k] = Math.max(0, p[k] - amt * (2.2 + Math.random()));
+    if ((k === 'wingL' || k === 'wingR') && p[k] <= 0 && !(this.wingLoss && this.wingLoss[k === 'wingL' ? 1 : -1])) this.loseWing(k === 'wingL' ? 1 : -1, 0.35 + Math.random() * 0.4);
     if (this.isPlayer) {
       if (k === 'engine' && p.engine < 50 && !this._engWarn) { this._engWarn = 1; this.game.radio('self', 'engine_hit'); }
       if (k === 'fuel' && p.fuel < 60 && !this._fuelWarn) { this._fuelWarn = 1; this.game.radio('self', 'fuel_leak'); }
@@ -390,6 +455,7 @@ var SF = window.SF || (window.SF = {});
     if (this.isPlayer) {
       this.damageParts(amt * 0.6);
       if (amt > 20) this.damageParts(amt * 0.4);
+      if (amt > 35 && this.alive && Math.random() < 0.35) this.loseWing(Math.random() < 0.5 ? 1 : -1, 0.25 + Math.random() * 0.5);
       this.game.onPlayerHit(amt, cause);
     } else if (this.ai) this.ai.onHit(attacker);
     if (this.hp <= 0) this.destroy(cause, attacker);
@@ -402,6 +468,10 @@ var SF = window.SF || (window.SF = {});
     this.falling = !this.grounded;
     this.fallVel = this.vel.clone();
     this.spin = (Math.random() - 0.5) * 3;
+    if (this.falling && this.kind === 'air' && this.radius < 40 && Math.random() < 0.65 && this.pos.distanceTo(this.game.camera.position) < 6000) {
+      var sd = Math.random() < 0.5 ? 1 : -1;
+      if (this.loseWing(sd, 0.4 + Math.random() * 0.6)) this.spin = sd * (3 + Math.random() * 3);
+    }
     this.game.onDestroyed(this, this.killer, cause);
   };
 
@@ -909,7 +979,9 @@ var SF = window.SF || (window.SF = {});
         this.foe = en;
         if (en && en.pos.distanceTo(this.pos) < rng) {
           var hitP = gf.acc * (en.speed > 2 ? 0.7 : 1);
-          if (Math.random() < hitP) en.damage(gf.dmg * this.fight * (SF.GROUND_DMG || 1) * (0.7 + Math.random() * 0.6), this, 'Наземный бой');
+          // пока игрок далеко (>7 км), бой идёт вяло — свои ждут авиаподдержку и не «выигрывают за игрока»
+          var pl = g.player, far = pl && pl.alive && Math.hypot(pl.pos.x - this.pos.x, pl.pos.z - this.pos.z) > 7000 ? (this.side === 'blue' ? 0.1 : 0.35) : 1;
+          if (Math.random() < hitP) en.damage(gf.dmg * this.fight * far * (SF.GROUND_DMG || 1) * (0.7 + Math.random() * 0.6), this, 'Наземный бой');
           g.groundShot(this, en, gf.splash); this.lastFireT = g.time;
         }
       }
