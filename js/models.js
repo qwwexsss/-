@@ -1,0 +1,978 @@
+// SKYFRONT — процедурные low-poly модели самолётов.
+// Нос модели смотрит в +Z, верх +Y. Длины в метрах.
+var SF = window.SF || (window.SF = {});
+
+(function () {
+  var V = function (x, y, z) { return new THREE.Vector3(x, y, z); };
+  var DEG = Math.PI / 180;
+
+  // ---------- накопитель треугольников с ролями (для покраски) ----------
+  function Acc() { this.p = []; this.r = []; }
+  Acc.prototype.tri = function (a, b, c, role) {
+    this.p.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); this.r.push(role || 'b');
+  };
+  Acc.prototype.quad = function (a, b, c, d, role) { this.tri(a, b, c, role); this.tri(a, c, d, role); };
+  Acc.prototype.geo = function (g, m, role) {
+    var gg = g.index ? g.toNonIndexed() : g;
+    if (m) gg.applyMatrix4(m);
+    var pa = gg.attributes.position.array;
+    for (var i = 0; i < pa.length; i += 9) {
+      this.p.push(pa[i], pa[i + 1], pa[i + 2], pa[i + 3], pa[i + 4], pa[i + 5], pa[i + 6], pa[i + 7], pa[i + 8]);
+      this.r.push(role || 'b');
+    }
+  };
+  Acc.prototype.build = function () {
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(this.p.length), 3));
+    g.computeVertexNormals();
+    g.userData.roles = this.r.slice();
+    return g;
+  };
+
+  function mtx(pos, rot, scl) {
+    var m = new THREE.Matrix4();
+    var q = new THREE.Quaternion();
+    if (rot) q.setFromEuler(new THREE.Euler(rot[0] || 0, rot[1] || 0, rot[2] || 0));
+    m.compose(pos || V(0, 0, 0), q, scl || V(1, 1, 1));
+    return m;
+  }
+
+  // ---------- общие материалы ----------
+  var MAT = {};
+  function mats() {
+    if (MAT.body) return MAT;
+    MAT.body = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    MAT.glass = new THREE.MeshPhongMaterial({ color: 0x2b5c93, specular: 0x99ccff, shininess: 90, flatShading: true });
+    MAT.dark = new THREE.MeshLambertMaterial({ color: 0x2a2d31, side: THREE.DoubleSide });
+    MAT.tire = new THREE.MeshLambertMaterial({ color: 0x18191b });
+    MAT.metal = new THREE.MeshLambertMaterial({ color: 0x8a8f94 });
+    MAT.flame = new THREE.MeshBasicMaterial({ color: 0xffd23a, transparent: true, opacity: 0.9, depthWrite: false });
+    MAT.flameCore = new THREE.MeshBasicMaterial({ color: 0xfff6d0, transparent: true, opacity: 0.95, depthWrite: false });
+    MAT.prop = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide });
+    MAT.navR = new THREE.MeshBasicMaterial({ color: 0xff3030 });
+    MAT.navG = new THREE.MeshBasicMaterial({ color: 0x30ff60 });
+    MAT.white = new THREE.MeshLambertMaterial({ color: 0xf2f2f2 });
+    MAT.missile = new THREE.MeshLambertMaterial({ color: 0xe9ecee });
+    MAT.bomb = new THREE.MeshLambertMaterial({ color: 0x5b6449 });
+    MAT.bombGray = new THREE.MeshLambertMaterial({ color: 0x7c8186 });
+    MAT.yellow = new THREE.MeshLambertMaterial({ color: 0xd9b23a });
+    return MAT;
+  }
+  SF.mats = mats;
+
+  // ---------- фюзеляж (лофт по сечениям) ----------
+  // st: [{z, w, h, y}] от носа к хвосту; n — число граней сечения
+  function loft(acc, st, n, role, capTail) {
+    n = n || 8;
+    var rings = st.map(function (s) {
+      var ring = [];
+      for (var i = 0; i < n; i++) {
+        var a = (i / n) * Math.PI * 2 + Math.PI / n;
+        var cx = Math.cos(a), cy = Math.sin(a);
+        var yy = cy < 0 ? cy * (s.fb || 0.85) : cy; // приплюснутое днище
+        ring.push(V(cx * s.w * 0.5, s.y + yy * s.h * 0.5, s.z));
+      }
+      return ring;
+    });
+    for (var k = 0; k < rings.length - 1; k++) {
+      var A = rings[k], B = rings[k + 1];
+      for (var i = 0; i < n; i++) {
+        var j = (i + 1) % n;
+        acc.quad(A[i], A[j], B[j], B[i], k === 0 ? (st[0].noseRole || role) : role);
+      }
+    }
+    // носовой конус
+    var tip = V(0, st[0].y, st[0].z + (st[0].tip || 0));
+    for (var i = 0; i < n; i++) acc.tri(tip, rings[0][(i + 1) % n], rings[0][i], st[0].noseRole || role);
+    if (capTail !== false) {
+      var L = rings[rings.length - 1], c = V(0, st[st.length - 1].y, st[st.length - 1].z);
+      for (var i = 0; i < n; i++) acc.tri(c, L[i], L[(i + 1) % n], 'd');
+    }
+  }
+
+  function stations(L, W, H, o) {
+    o = o || {};
+    var n = o.n != null ? o.n : 0.25, tf = o.tf != null ? o.tf : 0.2, ts = o.ts != null ? o.ts : 0.5;
+    var wf = o.wf != null ? o.wf : 0.75, wr = o.wr != null ? o.wr : 1, hf = o.hf != null ? o.hf : 0.85, hr = o.hr != null ? o.hr : 0.8;
+    var T = o.T || [0.02, 0.07, 0.14, 0.24, 0.36, 0.5, 0.65, 0.8, 0.9, 1];
+    if (T.indexOf(n) < 0) { T = T.concat([n]).sort(function (a, b) { return a - b; }); }
+    return T.map(function (t) {
+      var s;
+      if (t < n) s = Math.max(0.06, Math.pow(t / n, o.np || 0.55));
+      else if (t > 1 - tf) s = 1 + (ts - 1) * ((t - (1 - tf)) / tf);
+      else s = 1;
+      var fw = t < 0.5 ? wf + (1 - wf) * (t / 0.5) : 1 + (wr - 1) * ((t - 0.5) / 0.5);
+      var fh = t < 0.5 ? hf + (1 - hf) * (t / 0.5) : 1 + (hr - 1) * ((t - 0.5) / 0.5);
+      var y = 0;
+      if (o.droop && t < n) y = -o.droop * H * (1 - t / n);
+      if (o.rise && t > 0.6) y = o.rise * H * ((t - 0.6) / 0.4);
+      return { z: L / 2 - t * L, w: W * s * fw, h: H * s * fh, y: y, fb: o.fb, noseRole: o.noseRole, tip: 0 };
+    });
+  }
+
+  // ---------- несущая поверхность (крыло / оперение) ----------
+  // origin: корень передней кромки; span: вектор до законцовки; sw: смещение законцовки назад (по -Z)
+  // r/t: хорды; th: толщина; up: направление толщины
+  function panel(acc, origin, span, sw, r, t, th, up, role, mirror) {
+    var m = mirror ? -1 : 1;
+    var o = V(origin.x * m, origin.y, origin.z);
+    var s = V(span.x * m, span.y, span.z);
+    var u = V(up.x * m, up.y, up.z).normalize();
+    var tipLE = o.clone().add(s).add(V(0, 0, -sw));
+    function sec(le, c, thick) {
+      return [
+        le.clone(),
+        le.clone().add(V(0, 0, -c * 0.38)).addScaledVector(u, thick * 0.5),
+        le.clone().add(V(0, 0, -c)),
+        le.clone().add(V(0, 0, -c * 0.38)).addScaledVector(u, -thick * 0.5)
+      ];
+    }
+    var R = sec(o, r, th), T = sec(tipLE, t, th * 0.45);
+    for (var i = 0; i < 4; i++) {
+      var j = (i + 1) % 4;
+      acc.quad(R[i], R[j], T[j], T[i], role);
+    }
+    acc.quad(R[0], R[3], R[2], R[1], role);
+    acc.quad(T[0], T[1], T[2], T[3], role);
+    return { tipLE: tipLE, rootLE: o };
+  }
+  function panel2(acc, origin, span, sw, r, t, th, up, role) {
+    panel(acc, origin, span, sw, r, t, th, up, role, false);
+    panel(acc, origin, span, sw, r, t, th, up, role, true);
+  }
+  function box(acc, cx, cy, cz, w, h, l, role, taperF) {
+    var tf = taperF || 1;
+    var x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2, z0 = cz - l / 2, z1 = cz + l / 2;
+    var fw = w * tf / 2, fh = h * tf / 2;
+    var a = [V(cx - fw, cy - fh, z1), V(cx + fw, cy - fh, z1), V(cx + fw, cy + fh, z1), V(cx - fw, cy + fh, z1)];
+    var b = [V(x0, y0, z0), V(x1, y0, z0), V(x1, y1, z0), V(x0, y1, z0)];
+    for (var i = 0; i < 4; i++) { var j = (i + 1) % 4; acc.quad(a[i], b[i], b[j], a[j], role); }
+    acc.quad(a[0], a[1], a[2], a[3], role);
+    acc.quad(b[3], b[2], b[1], b[0], role);
+  }
+  function cyl(acc, x, y, z, r, len, role, n, r2) {
+    var g = new THREE.CylinderGeometry(r2 != null ? r2 : r, r, len, n || 8, 1, false);
+    acc.geo(g, mtx(V(x, y, z), [Math.PI / 2, 0, 0]), role);
+  }
+
+  // ---------- архетипы ----------
+  // Возвращают описание: stations, панели, гондолы и т.д. Всё в метрах.
+  function arche(m) {
+    var L = m.L, S = m.span / 2, a = m.a;
+    var P = { L: L, parts: [], noz: [], intakes: [], pods: [], props: [], canopy: null, windows: null, gear: null, vt: [], hard: [], vg: null, bay: null, flame: [] };
+    var zf = function (f) { return L / 2 - f * L; }; // позиция по доле длины от носа
+    P.zf = zf;
+    var W, H;
+    switch (a) {
+      case 'f16':
+        W = L * 0.075; H = L * 0.085;
+        P.st = stations(L, W, H, { n: 0.22, tf: 0.12, ts: 0.75, wf: 0.7, hf: 0.75, noseRole: 'n' });
+        P.wing = { o: V(W * 0.4, -H * 0.05, zf(0.43)), s: S - W * 0.4, sw: (S - W * 0.4) * 0.8, r: L * 0.3, t: L * 0.07, th: 0.35, d: 0 };
+        P.lerx = { o: V(W * 0.35, -H * 0.05, zf(0.24)), s: W * 0.4, sw: L * 0.19, r: L * 0.2, t: L * 0.02 };
+        P.ht = { o: V(W * 0.35, -H * 0.05, zf(0.83)), s: S * 0.55, sw: S * 0.35, r: L * 0.13, t: L * 0.05, d: -8 };
+        P.vt.push({ o: V(0, H * 0.4, zf(0.68)), h: L * 0.2, sw: L * 0.16, r: L * 0.2, t: L * 0.07, cant: 0 });
+        P.noz.push({ x: 0, y: 0, z: zf(1), r: W * 0.42 });
+        P.intakes.push({ x: 0, y: -H * 0.55, z: zf(0.37), w: W * 0.75, h: H * 0.5, l: L * 0.22, chin: 1 });
+        P.canopy = { z: zf(0.2), l: L * 0.17, w: W * 0.62, h: H * 0.5, y: H * 0.35 };
+        break;
+      case 'eagle':
+        W = L * 0.1; H = L * 0.075;
+        P.st = stations(L, W * 0.55, H, { n: 0.22, tf: 0.1, ts: 0.8, wf: 0.8, wr: 1.6, hf: 0.9, noseRole: 'n' });
+        P.body = { w: W * 1.3, h: H * 0.7, z1: zf(0.3), z2: zf(1), y: -H * 0.1 };
+        P.wing = { o: V(W * 0.6, 0, zf(0.42)), s: S - W * 0.6, sw: (S - W * 0.6) * 0.62, r: L * 0.3, t: L * 0.09, th: 0.4, d: -1 };
+        P.ht = { o: V(W * 0.6, -H * 0.05, zf(0.86)), s: S * 0.42, sw: S * 0.3, r: L * 0.13, t: L * 0.06, d: 0 };
+        P.vt.push({ o: V(W * 0.45, H * 0.3, zf(0.76)), h: L * 0.16, sw: L * 0.1, r: L * 0.16, t: L * 0.07, cant: 0, pair: 1 });
+        P.noz.push({ x: W * 0.32, y: -H * 0.05, z: zf(1), r: W * 0.26 }, { x: -W * 0.32, y: -H * 0.05, z: zf(1), r: W * 0.26 });
+        P.intakes.push({ x: W * 0.62, y: -H * 0.05, z: zf(0.36), w: W * 0.5, h: H * 0.85, l: L * 0.18, pair: 1, rake: 1 });
+        P.canopy = { z: zf(0.18), l: L * (m.tandem ? 0.2 : 0.13), w: W * 0.4, h: H * 0.55, y: H * 0.35 };
+        if (m.cft) P.cft = 1;
+        break;
+      case 'hornet':
+        W = L * 0.08; H = L * 0.08;
+        P.st = stations(L, W, H, { n: 0.22, tf: 0.12, ts: 0.85, wf: 0.75, wr: 1.25, noseRole: 'n' });
+        P.wing = { o: V(W * 0.55, -H * 0.05, zf(0.45)), s: S - W * 0.55, sw: (S - W * 0.55) * 0.38, r: L * 0.24, t: L * 0.1, th: 0.35, d: -2 };
+        P.lerx = { o: V(W * 0.4, 0, zf(0.2)), s: W * 0.5, sw: L * 0.24, r: L * 0.25, t: L * 0.02 };
+        P.ht = { o: V(W * 0.6, -H * 0.05, zf(0.86)), s: S * 0.38, sw: S * 0.25, r: L * 0.12, t: L * 0.06, d: -2 };
+        P.vt.push({ o: V(W * 0.5, H * 0.35, zf(0.66)), h: L * 0.17, sw: L * 0.1, r: L * 0.15, t: L * 0.07, cant: 20, pair: 1 });
+        P.noz.push({ x: W * 0.3, y: 0, z: zf(1), r: W * 0.28 }, { x: -W * 0.3, y: 0, z: zf(1), r: W * 0.28 });
+        P.intakes.push({ x: W * 0.55, y: -H * 0.3, z: zf(0.43), w: W * 0.4, h: H * 0.5, l: L * 0.15, pair: 1 });
+        P.canopy = { z: zf(0.2), l: L * (m.tandem ? 0.2 : 0.14), w: W * 0.6, h: H * 0.5, y: H * 0.38 };
+        break;
+      case 'raptor':
+        W = L * 0.1; H = L * 0.065;
+        P.st = stations(L, W, H, { n: 0.26, tf: 0.1, ts: 0.8, wf: 0.6, wr: 1.25, fb: 0.6, noseRole: 'b' }); P.sides = 6;
+        P.wing = { o: V(W * 0.45, 0, zf(0.38)), s: S - W * 0.45, sw: (S - W * 0.45) * 0.85, r: L * 0.42, t: L * 0.05, th: 0.35, d: 0 };
+        P.ht = { o: V(W * 0.5, 0, zf(0.86)), s: S * 0.42, sw: S * 0.4, r: L * 0.16, t: L * 0.04, d: 0 };
+        P.vt.push({ o: V(W * 0.55, H * 0.4, zf(0.68)), h: L * 0.15, sw: L * 0.12, r: L * 0.18, t: L * 0.06, cant: 27, pair: 1 });
+        P.noz.push({ x: W * 0.28, y: 0, z: zf(1), r: W * 0.22, sq: 1 }, { x: -W * 0.28, y: 0, z: zf(1), r: W * 0.22, sq: 1 });
+        P.intakes.push({ x: W * 0.55, y: -H * 0.05, z: zf(0.36), w: W * 0.45, h: H * 0.9, l: L * 0.2, pair: 1, rake: 1 });
+        P.canopy = { z: zf(0.2), l: L * 0.16, w: W * 0.4, h: H * 0.6, y: H * 0.4, gold: 1 };
+        if (m.kf21) { P.vt[0].cant = 18; P.wing.sw *= 0.8; }
+        break;
+      case 'f35':
+        W = L * 0.11; H = L * 0.09;
+        P.st = stations(L, W, H, { n: 0.24, tf: 0.15, ts: 0.6, wf: 0.6, hf: 0.8, fb: 0.7 }); P.sides = 6;
+        P.wing = { o: V(W * 0.45, 0, zf(0.45)), s: S - W * 0.45, sw: (S - W * 0.45) * 0.6, r: L * 0.32, t: L * 0.07, th: 0.4, d: 0 };
+        P.ht = { o: V(W * 0.35, 0, zf(0.86)), s: S * 0.45, sw: S * 0.35, r: L * 0.14, t: L * 0.05, d: 0 };
+        P.vt.push({ o: V(W * 0.4, H * 0.4, zf(0.72)), h: L * 0.15, sw: L * 0.1, r: L * 0.15, t: L * 0.07, cant: 25, pair: 1 });
+        if (m.twinEng) P.noz.push({ x: W * 0.2, y: 0, z: zf(1), r: W * 0.18 }, { x: -W * 0.2, y: 0, z: zf(1), r: W * 0.18 });
+        else P.noz.push({ x: 0, y: 0, z: zf(1), r: W * 0.3 });
+        P.intakes.push({ x: W * 0.5, y: H * 0.05, z: zf(0.35), w: W * 0.35, h: H * 0.6, l: L * 0.15, pair: 1, rake: 1 });
+        P.canopy = { z: zf(0.22), l: L * 0.17, w: W * 0.36, h: H * 0.55, y: H * 0.42 };
+        break;
+      case 'su57':
+        W = L * 0.12; H = L * 0.05;
+        P.st = stations(L, W * 0.5, H * 1.2, { n: 0.24, tf: 0.1, ts: 0.6, wf: 1, hf: 0.9, noseRole: 'b' }); P.sides = 6;
+        P.body = { w: W * 1.2, h: H * 0.8, z1: zf(0.34), z2: zf(0.92), y: -H * 0.1 };
+        P.wing = { o: V(W * 0.6, 0, zf(0.38)), s: S - W * 0.6, sw: (S - W * 0.6) * 0.8, r: L * 0.36, t: L * 0.06, th: 0.35, d: 0 };
+        P.lerx = { o: V(W * 0.4, 0, zf(0.24)), s: W * 0.55, sw: L * 0.12, r: L * 0.15, t: L * 0.03 };
+        P.ht = { o: V(W * 0.7, 0, zf(0.86)), s: S * 0.4, sw: S * 0.35, r: L * 0.14, t: L * 0.05, d: 0 };
+        P.vt.push({ o: V(W * 0.55, H * 0.3, zf(0.75)), h: L * 0.12, sw: L * 0.08, r: L * 0.13, t: L * 0.06, cant: 26, pair: 1 });
+        P.noz.push({ x: W * 0.45, y: -H * 0.1, z: zf(0.96), r: W * 0.17 }, { x: -W * 0.45, y: -H * 0.1, z: zf(0.96), r: W * 0.17 });
+        P.intakes.push({ x: W * 0.45, y: -H * 0.6, z: zf(0.38), w: W * 0.36, h: H * 0.8, l: L * 0.12, pair: 1, rake: 1 });
+        P.canopy = { z: zf(0.18), l: L * 0.16, w: W * 0.32, h: H * 0.9, y: H * 0.5 };
+        break;
+      case 'flanker':
+      case 'fulcrum':
+        var fl = a === 'flanker';
+        W = L * (fl ? 0.07 : 0.075); H = L * 0.08;
+        P.st = stations(L, W, H, { n: m.su34 ? 0.2 : 0.24, tf: 0.12, ts: 0.6, wf: m.su34 ? 1.15 : 0.8, hf: 0.8, droop: m.su34 ? 0.15 : 0.1, noseRole: 'n' });
+        P.nac = { x: W * (fl ? 0.95 : 0.85), w: W * 0.8, h: H * 0.75, z1: zf(0.38), z2: zf(0.93), y: -H * 0.35 };
+        P.wing = { o: V(W * 0.6, 0, zf(0.45)), s: S - W * 0.6, sw: (S - W * 0.6) * 0.75, r: L * 0.24, t: L * 0.06, th: 0.35, d: -2 };
+        P.lerx = { o: V(W * 0.45, 0, zf(0.22)), s: W * 0.7, sw: L * 0.2, r: L * 0.24, t: L * 0.02 };
+        P.ht = { o: V(W * 1.3, -H * 0.25, zf(0.86)), s: S * 0.42, sw: S * 0.3, r: L * 0.13, t: L * 0.05, d: 0 };
+        P.vt.push({ o: V(W * (fl ? 1.05 : 0.95), H * 0.15, zf(0.72)), h: L * 0.16, sw: L * 0.12, r: L * 0.15, t: L * 0.06, cant: fl ? 0 : 9, pair: 1 });
+        P.noz.push({ x: P.nac.x, y: P.nac.y, z: zf(0.97), r: P.nac.w * 0.42 }, { x: -P.nac.x, y: P.nac.y, z: zf(0.97), r: P.nac.w * 0.42 });
+        P.intakes.push({ x: P.nac.x, y: P.nac.y - H * 0.05, z: zf(0.43), w: P.nac.w * 1.05, h: P.nac.h * 1.05, l: L * 0.1, pair: 1, rake: 1 });
+        P.canopy = { z: zf(m.su34 ? 0.15 : 0.2), l: L * (m.tandem ? 0.17 : 0.12), w: W * (m.su34 ? 1.0 : 0.6), h: H * 0.55, y: H * 0.38 };
+        if (m.canard) P.cn = { o: V(W * 0.5, 0, zf(0.27)), s: S * 0.25, sw: S * 0.18, r: L * 0.06, t: L * 0.025 };
+        P.stinger = 1;
+        break;
+      case 'delta':
+        W = L * 0.075; H = L * 0.09;
+        P.st = stations(L, W, H, { n: 0.24, tf: 0.12, ts: 0.75, wf: 0.65, noseRole: 'n' });
+        P.wing = { o: V(W * 0.4, -H * 0.1, zf(0.38)), s: S - W * 0.4, sw: (S - W * 0.4) * 1.15, r: L * 0.52, t: L * 0.05, th: 0.35, d: 0 };
+        P.vt.push({ o: V(0, H * 0.4, zf(0.67)), h: L * 0.18, sw: L * 0.18, r: L * 0.24, t: L * 0.07, cant: 0 });
+        if (m.twin) P.noz.push({ x: W * 0.27, y: 0, z: zf(1), r: W * 0.27 }, { x: -W * 0.27, y: 0, z: zf(1), r: W * 0.27 });
+        else P.noz.push({ x: 0, y: 0, z: zf(1), r: W * 0.4 });
+        if (m.chin) P.intakes.push({ x: 0, y: -H * 0.55, z: zf(0.36), w: W * 0.9, h: H * 0.5, l: L * 0.18, chin: 1 });
+        else P.intakes.push({ x: W * 0.55, y: -H * 0.05, z: zf(0.34), w: W * 0.35, h: H * 0.6, l: L * 0.17, pair: 1, round: 1 });
+        if (m.canard) P.cn = { o: V(W * 0.45, H * (m.chin ? 0 : 0.15), zf(0.3)), s: S * 0.35, sw: S * 0.25, r: L * 0.1, t: L * 0.035 };
+        P.canopy = { z: zf(0.2), l: L * 0.16, w: W * 0.6, h: H * 0.5, y: H * 0.38 };
+        break;
+      case 'j20':
+        W = L * 0.08; H = L * 0.075;
+        P.st = stations(L, W, H, { n: 0.24, tf: 0.12, ts: 0.8, wf: 0.6, wr: 1.3, fb: 0.6 }); P.sides = 6;
+        P.wing = { o: V(W * 0.5, 0, zf(0.5)), s: S - W * 0.5, sw: (S - W * 0.5) * 1.0, r: L * 0.42, t: L * 0.05, th: 0.3, d: 0 };
+        P.cn = { o: V(W * 0.5, H * 0.1, zf(0.3)), s: S * 0.38, sw: S * 0.35, r: L * 0.1, t: L * 0.03 };
+        P.vt.push({ o: V(W * 0.55, H * 0.35, zf(0.78)), h: L * 0.12, sw: L * 0.1, r: L * 0.13, t: L * 0.05, cant: 20, pair: 1 });
+        P.noz.push({ x: W * 0.3, y: 0, z: zf(1), r: W * 0.26 }, { x: -W * 0.3, y: 0, z: zf(1), r: W * 0.26 });
+        P.intakes.push({ x: W * 0.55, y: 0, z: zf(0.32), w: W * 0.4, h: H * 0.8, l: L * 0.16, pair: 1, rake: 1 });
+        P.canopy = { z: zf(0.18), l: L * 0.14, w: W * 0.5, h: H * 0.55, y: H * 0.4, gold: 1 };
+        break;
+      case 'mig25':
+        W = L * 0.1; H = L * 0.075;
+        P.st = stations(L, W * 0.55, H, { n: 0.2, tf: 0.1, ts: 0.9, wf: 0.8, wr: 1.8, noseRole: 'n' });
+        P.body = { w: W * 1.4, h: H * 0.9, z1: zf(0.27), z2: zf(1), y: -H * 0.05 };
+        P.wing = { o: V(W * 0.7, H * 0.25, zf(0.5)), s: S - W * 0.7, sw: (S - W * 0.7) * 0.6, r: L * 0.25, t: L * 0.07, th: 0.35, d: -4 };
+        P.ht = { o: V(W * 0.7, 0, zf(0.88)), s: S * 0.45, sw: S * 0.3, r: L * 0.11, t: L * 0.05, d: 0 };
+        P.vt.push({ o: V(W * 0.5, H * 0.4, zf(0.76)), h: L * 0.18, sw: L * 0.12, r: L * 0.15, t: L * 0.07, cant: 8, pair: 1 });
+        P.noz.push({ x: W * 0.35, y: 0, z: zf(1), r: W * 0.33 }, { x: -W * 0.35, y: 0, z: zf(1), r: W * 0.33 });
+        P.intakes.push({ x: W * 0.72, y: 0, z: zf(0.3), w: W * 0.45, h: H * 1.0, l: L * 0.08, pair: 1, rake: 1 });
+        P.canopy = { z: zf(0.16), l: L * (m.m31 ? 0.18 : 0.1), w: W * 0.4, h: H * 0.5, y: H * 0.35 };
+        break;
+      case 'vg':
+        var sub = m.vgSub;
+        W = L * (sub === 'b1' ? 0.07 : sub === 'tu160' ? 0.065 : sub === 'tu22' ? 0.07 : 0.085); H = L * (sub === 'b1' || sub === 'tu160' ? 0.07 : 0.085);
+        P.st = stations(L, W, H, { n: sub === 'tu22' ? 0.18 : 0.22, tf: 0.15, ts: sub === 'b1' || sub === 'tu160' || sub === 'tu22' ? 0.35 : 0.75, wf: 0.8, hf: 0.75, droop: sub === 'su24' || sub === 'mig27' ? 0.25 : 0.05, noseRole: 'n' });
+        var gl = sub === 'b1' || sub === 'tu160' ? 0.22 : sub === 'tu22' ? 0.18 : 0.15;
+        P.glove = { o: V(W * 0.45, H * 0.15, zf(0.3)), s: S * gl, sw: S * gl * 1.4, r: L * 0.36, t: L * 0.25 };
+        var pivX = W * 0.45 + S * gl;
+        P.vg = { pivot: V(pivX, H * 0.15, zf(0.3) - S * gl * 1.4 - L * 0.03), s: S - pivX, r: L * 0.15, t: L * 0.06, th: 0.4 };
+        P.vt.push({ o: V(0, H * 0.4, zf(0.68)), h: L * (sub === 'tu22' || sub === 'tu160' ? 0.2 : sub === 'b1' ? 0.17 : 0.2), sw: L * 0.15, r: L * 0.24, t: L * 0.09, cant: 0 });
+        P.ht = { o: V(W * 0.4, sub === 'b1' ? H * 0.3 : 0, zf(0.86)), s: S * (sub === 'b1' || sub === 'tu160' ? 0.32 : 0.45), sw: S * 0.3, r: L * 0.13, t: L * 0.06, d: 0 };
+        if (sub === 'tu160') P.ht.o = V(0, H * 0.4 + L * 0.12, zf(0.86));
+        if (sub === 'f14') { P.vt = [{ o: V(W * 0.55, H * 0.35, zf(0.72)), h: L * 0.17, sw: L * 0.12, r: L * 0.2, t: L * 0.08, cant: 8, pair: 1 }]; P.ht.o = V(W * 0.55, 0, zf(0.88)); }
+        P.canopy = { z: zf(0.17), l: L * 0.12, w: W * (sub === 'su24' || sub === 'f111' ? 0.85 : 0.55), h: H * 0.5, y: H * 0.38 };
+        if (sub === 'b1' || sub === 'tu160') {
+          P.canopy = null; P.windows = { z: zf(0.1), y: H * 0.25 };
+          P.pods.push({ x: W * 1.0, y: -H * 0.55, z: zf(0.68), r: L * 0.022, len: L * 0.28, n: 2, sep: L * 0.04, box: 1 });
+          P.bay = { z: zf(0.45), l: L * 0.3, w: W * 0.7 };
+        } else if (sub === 'tu22') {
+          P.canopy = null; P.windows = { z: zf(0.1), y: H * 0.25 };
+          P.intakes.push({ x: W * 0.6, y: H * 0.2, z: zf(0.35), w: W * 0.45, h: H * 0.9, l: L * 0.18, pair: 1, rake: 1 });
+          P.noz.push({ x: W * 0.22, y: 0, z: zf(1), r: W * 0.2 }, { x: -W * 0.22, y: 0, z: zf(1), r: W * 0.2 });
+          P.bay = { z: zf(0.5), l: L * 0.2, w: W * 0.7 };
+        } else if (sub === 'mig27') {
+          P.noz.push({ x: 0, y: 0, z: zf(1), r: W * 0.38 });
+          P.intakes.push({ x: W * 0.55, y: 0, z: zf(0.36), w: W * 0.4, h: H * 0.8, l: L * 0.18, pair: 1, rake: 1 });
+        } else {
+          P.noz.push({ x: W * 0.25, y: 0, z: zf(1), r: W * 0.24 }, { x: -W * 0.25, y: 0, z: zf(1), r: W * 0.24 });
+          P.intakes.push({ x: W * 0.58, y: 0, z: zf(0.36), w: W * 0.4, h: H * 0.8, l: L * 0.18, pair: 1, rake: 1 });
+        }
+        break;
+      case 'a10':
+        W = L * 0.085; H = L * 0.1;
+        P.st = stations(L, W, H, { n: 0.12, tf: 0.3, ts: 0.3, wf: 0.8, hf: 0.9, noseRole: 'b' });
+        P.wing = { o: V(W * 0.4, -H * 0.3, zf(0.4)), s: S - W * 0.4, sw: 0.4, r: L * 0.17, t: L * 0.11, th: 0.5, d: 5 };
+        P.ht = { o: V(W * 0.1, 0, zf(0.88)), s: S * 0.38, sw: 0.1, r: L * 0.11, t: L * 0.1, d: 0 };
+        P.a10tail = 1;
+        P.pods.push({ x: W * 0.95, y: H * 0.55, z: zf(0.7), r: L * 0.038, len: L * 0.2, n: 1, fan: 1 });
+        P.canopy = { z: zf(0.12), l: L * 0.1, w: W * 0.6, h: H * 0.45, y: H * 0.38 };
+        P.gunBarrel = 1;
+        break;
+      case 'su25':
+        W = L * 0.075; H = L * 0.09;
+        P.st = stations(L, W, H, { n: 0.18, tf: 0.2, ts: 0.4, wf: 0.75, noseRole: 'b' });
+        P.nac = { x: W * 0.9, w: W * 0.75, h: H * 0.75, z1: zf(0.33), z2: zf(0.82), y: 0 };
+        P.wing = { o: V(W * 1.2, H * 0.2, zf(0.43)), s: S - W * 1.2, sw: (S - W * 1.2) * 0.35, r: L * 0.2, t: L * 0.09, th: 0.45, d: -2 };
+        P.ht = { o: V(W * 0.3, H * 0.1, zf(0.88)), s: S * 0.33, sw: S * 0.15, r: L * 0.1, t: L * 0.06, d: 5 };
+        P.vt.push({ o: V(0, H * 0.4, zf(0.75)), h: L * 0.18, sw: L * 0.1, r: L * 0.17, t: L * 0.07, cant: 0 });
+        P.noz.push({ x: P.nac.x, y: 0, z: zf(0.84), r: P.nac.w * 0.38 }, { x: -P.nac.x, y: 0, z: zf(0.84), r: P.nac.w * 0.38 });
+        P.intakes.push({ x: P.nac.x, y: 0, z: zf(0.36), w: P.nac.w * 1.05, h: P.nac.h * 1.05, l: L * 0.06, pair: 1 });
+        P.canopy = { z: zf(0.15), l: L * 0.1, w: W * 0.6, h: H * 0.42, y: H * 0.36 };
+        break;
+      case 'harrier':
+        W = L * 0.09; H = L * 0.1;
+        P.st = stations(L, W, H, { n: 0.2, tf: 0.3, ts: 0.3, wf: 0.6, noseRole: 'n' });
+        P.wing = { o: V(W * 0.4, H * 0.42, zf(0.42)), s: S - W * 0.4, sw: (S - W * 0.4) * 0.55, r: L * 0.24, t: L * 0.08, th: 0.4, d: -12 };
+        P.ht = { o: V(W * 0.2, H * 0.1, zf(0.9)), s: S * 0.4, sw: S * 0.3, r: L * 0.1, t: L * 0.05, d: -12 };
+        P.vt.push({ o: V(0, H * 0.4, zf(0.76)), h: L * 0.18, sw: L * 0.12, r: L * 0.15, t: L * 0.06, cant: 0 });
+        P.intakes.push({ x: W * 0.6, y: H * 0.1, z: zf(0.28), w: W * 0.5, h: H * 0.8, l: L * 0.15, pair: 1, round: 1 });
+        P.harrierNoz = 1;
+        P.canopy = { z: zf(0.17), l: L * 0.12, w: W * 0.55, h: H * 0.5, y: H * 0.42 };
+        break;
+      case 'f117':
+        W = L * 0.14; H = L * 0.07;
+        P.st = stations(L, W, H, { n: 0.45, np: 1, tf: 0.2, ts: 0.5, wf: 0.8, fb: 0.4 }); P.sides = 4;
+        P.wing = { o: V(W * 0.4, 0, zf(0.35)), s: S - W * 0.4, sw: (S - W * 0.4) * 1.45, r: L * 0.4, t: L * 0.1, th: 0.6, d: 0 };
+        P.vt.push({ o: V(W * 0.25, H * 0.4, zf(0.82)), h: L * 0.14, sw: L * 0.1, r: L * 0.12, t: L * 0.07, cant: 42, pair: 1 });
+        P.noz.push({ x: W * 0.25, y: 0, z: zf(0.98), r: W * 0.12, sq: 1 }, { x: -W * 0.25, y: 0, z: zf(0.98), r: W * 0.12, sq: 1 });
+        P.canopy = { z: zf(0.3), l: L * 0.12, w: W * 0.4, h: H * 0.6, y: H * 0.3, facet: 1 };
+        P.noFlame = 1;
+        break;
+      case 'b52': case 'b47': case 'b36': case 'tu95': case 'herc': case 'b707': case 'il76': case 'm50':
+        var big = { b52: [0.06, 0.08], b47: [0.065, 0.07], b36: [0.08, 0.08], tu95: [0.065, 0.065], herc: [0.14, 0.14], b707: [0.09, 0.09], il76: [0.13, 0.13], m50: [0.06, 0.065] }[a];
+        W = L * big[0]; H = L * big[1];
+        var tailUp = a === 'herc' || a === 'il76';
+        P.st = stations(L, W, H, { n: a === 'herc' || a === 'il76' ? 0.1 : a === 'm50' ? 0.2 : 0.12, np: 0.45, tf: 0.3, ts: tailUp ? 0.2 : 0.25, wf: 1, hf: 0.95, rise: tailUp ? 0.6 : 0.15, noseRole: 'b' });
+        var hiW = a === 'b52' || a === 'b47' || a === 'herc' || a === 'il76' || a === 'm50';
+        var swp = { b52: 0.55, b47: 0.6, b36: 0.12, tu95: 0.6, herc: 0.05, b707: 0.6, il76: 0.4, m50: 0.95 }[a];
+        var root = { b52: 0.2, b47: 0.18, b36: 0.3, tu95: 0.18, herc: 0.14, b707: 0.2, il76: 0.17, m50: 0.32 }[a];
+        var wz = { b52: 0.38, b47: 0.38, b36: 0.4, tu95: 0.4, herc: 0.35, b707: 0.4, il76: 0.38, m50: 0.48 }[a];
+        P.wing = { o: V(W * 0.4, hiW ? H * 0.38 : -H * 0.3, zf(wz)), s: S - W * 0.4, sw: (S - W * 0.4) * swp, r: L * root, t: L * root * 0.35, th: a === 'herc' ? 0.9 : 0.8, d: a === 'b52' ? -4 : a === 'il76' ? -3 : 2 };
+        var vtH = { b52: 0.22, b47: 0.16, b36: 0.18, tu95: 0.2, herc: 0.25, b707: 0.2, il76: 0.2, m50: 0.16 }[a];
+        P.vt.push({ o: V(0, H * 0.35 + (tailUp ? H * 0.3 : 0), zf(0.78)), h: L * vtH, sw: L * 0.12, r: L * 0.18, t: L * 0.08, cant: 0 });
+        if (a === 'il76') P.ht = { o: V(0, H * 0.65 + L * vtH, zf(0.92)), s: S * 0.35, sw: S * 0.2, r: L * 0.1, t: L * 0.05, d: -3 };
+        else P.ht = { o: V(W * 0.3, H * (tailUp ? 0.6 : 0.2), zf(0.86)), s: S * (a === 'herc' ? 0.32 : 0.3), sw: S * 0.15, r: L * 0.11, t: L * 0.06, d: 0 };
+        if (a === 'b47') P.canopy = { z: zf(0.12), l: L * 0.1, w: W * 0.55, h: H * 0.45, y: H * 0.4 };
+        else P.windows = { z: zf(0.04), y: H * 0.18 };
+        P.bay = { z: zf(0.5), l: L * 0.18, w: W * 0.7 };
+        // двигатели
+        var wingX = function (f) { return W * 0.4 + (S - W * 0.4) * f; };
+        var wingZ = function (f) { return zf(wz) - (S - W * 0.4) * swp * f; };
+        var wingY = function (f) { return P.wing.o.y + (S - W * 0.4) * f * Math.tan(P.wing.d * DEG); };
+        var podY = hiW ? -1.4 : -1.2;
+        if (a === 'b52') { [0.22, 0.45].forEach(function (f) { P.pods.push({ x: wingX(f), y: wingY(f) + podY * 1.5, z: wingZ(f) + L * 0.05, r: L * 0.016, len: L * 0.1, n: 2, sep: L * 0.035, pylon: 1 }); }); }
+        else if (a === 'b47') { P.pods.push({ x: wingX(0.25), y: wingY(0.25) - 2.2, z: wingZ(0.25) + L * 0.04, r: L * 0.022, len: L * 0.12, n: 2, sep: L * 0.045, pylon: 1 }); P.pods.push({ x: wingX(0.72), y: wingY(0.72) - 1.6, z: wingZ(0.72) + L * 0.02, r: L * 0.022, len: L * 0.12, n: 1, pylon: 1 }); }
+        else if (a === 'b36') { [0.15, 0.3, 0.45].forEach(function (f) { P.props.push({ x: wingX(f), y: wingY(f), z: wingZ(f) - L * root * (1 - f * 0.4) - 0.8, r: L * 0.05, back: 1 }); }); P.pods.push({ x: wingX(0.75), y: wingY(0.75) - 1.6, z: wingZ(0.75), r: L * 0.016, len: L * 0.08, n: 2, sep: L * 0.035, pylon: 1 }); }
+        else if (a === 'tu95' || a === 'herc') { [0.22, 0.5].forEach(function (f) { var zz = wingZ(f) + (a === 'tu95' ? L * 0.06 : L * 0.04); P.pods.push({ x: wingX(f), y: wingY(f) - 0.6, z: zz - L * 0.03, r: L * (a === 'herc' ? 0.022 : 0.02), len: L * 0.14, n: 1, prop: 1 }); P.props.push({ x: wingX(f), y: wingY(f) - 0.6, z: zz + L * 0.045, r: L * (a === 'herc' ? 0.07 : 0.06), contra: a === 'tu95' }); }); P.noFlame = 1; }
+        else if (a === 'b707' || a === 'il76') { [0.3, 0.55].forEach(function (f) { P.pods.push({ x: wingX(f), y: wingY(f) - (hiW ? 2 : 1.8), z: wingZ(f) + L * 0.04, r: L * 0.022, len: L * 0.1, n: 1, pylon: 1 }); }); P.noFlame = 1; }
+        else if (a === 'm50') { P.pods.push({ x: wingX(0.35), y: wingY(0.35) - 1.8, z: wingZ(0.35) + L * 0.02, r: L * 0.018, len: L * 0.12, n: 1, pylon: 1 }); P.pods.push({ x: wingX(1.0), y: wingY(1.0), z: wingZ(1.0) - L * 0.02, r: L * 0.017, len: L * 0.12, n: 1 }); }
+        if (a === 'herc') { P.herc = 1; if (m.gunship) P.gunship = 1; }
+        if (a === 'b707') P.boom = 1;
+        if (a === 'il76') P.windows = { z: zf(0.05), y: H * 0.15, nav: 1 };
+        break;
+      case 'xb70':
+        W = L * 0.05; H = L * 0.05;
+        P.st = stations(L, W, H, { n: 0.2, np: 0.5, tf: 0.05, ts: 0.9, wf: 1, noseRole: 'b' });
+        P.body = { w: L * 0.09, h: L * 0.045, z1: zf(0.4), z2: zf(1), y: -H * 0.8, wedge: 1 };
+        P.wing = { o: V(L * 0.04, -H * 0.4, zf(0.45)), s: S - L * 0.04, sw: (S - L * 0.04) * 1.35, r: L * 0.55, t: L * 0.06, th: 0.6, d: 0, droopTip: 1 };
+        P.cn = { o: V(W * 0.45, 0, zf(0.15)), s: L * 0.06, sw: L * 0.04, r: L * 0.06, t: L * 0.03 };
+        P.vt.push({ o: V(L * 0.025, 0, zf(0.84)), h: L * 0.1, sw: L * 0.08, r: L * 0.12, t: L * 0.05, cant: 0, pair: 1 });
+        for (var i = 0; i < 6; i++) P.noz.push({ x: (i - 2.5) * L * 0.013, y: -H * 0.8, z: zf(1), r: L * 0.0065 });
+        P.windows = { z: zf(0.17), y: H * 0.3, small: 1 };
+        P.bay = { z: zf(0.6), l: L * 0.15, w: L * 0.05, y: -H * 1.2 };
+        break;
+      case 'b2': case 'b21':
+        P.flying = a;
+        W = L * 0.2; H = L * 0.08;
+        P.st = null;
+        P.canopy = null;
+        P.windows = { z: L * 0.28, y: H * 0.75, fw: 1 };
+        P.bay = { z: -L * 0.05, l: L * 0.3, w: L * 0.2, y: -H * 0.25 };
+        P.noFlame = 1;
+        break;
+      case 'drone':
+        W = L * 0.08; H = L * 0.08;
+        P.st = stations(L, W, H, { n: 0.25, tf: 0.3, ts: 0.3 });
+        P.wing = { o: V(W * 0.4, H * 0.2, zf(0.45)), s: S - W * 0.4, sw: 0.4, r: L * 0.12, t: L * 0.07, th: 0.2, d: 2 };
+        P.vt.push({ o: V(0, H * 0.2, zf(0.9)), h: L * 0.15, sw: 0.6, r: L * 0.1, t: L * 0.06, cant: 45, pair: 1 });
+        P.props.push({ x: 0, y: 0, z: zf(1.02), r: L * 0.12, back: 1 });
+        P.noFlame = 1;
+        break;
+      case 'cruise':
+        W = L * 0.09; H = L * 0.09;
+        P.st = stations(L, W, H, { n: 0.15, tf: 0.1, ts: 0.6 });
+        P.wing = { o: V(W * 0.4, 0, zf(0.45)), s: S - W * 0.4, sw: 0.3, r: L * 0.1, t: L * 0.07, th: 0.08, d: 0 };
+        P.vt.push({ o: V(0, H * 0.3, zf(0.88)), h: L * 0.1, sw: 0.2, r: L * 0.1, t: L * 0.05, cant: 0 });
+        P.noz.push({ x: 0, y: 0, z: zf(1), r: W * 0.3 });
+        break;
+      case 'balloon':
+        P.balloon = 1; P.noFlame = 1;
+        break;
+    }
+    P.W = W; P.H = H;
+    return P;
+  }
+
+  // ---------- сборка ----------
+  // opts: {skin, loadout:[{id,count}], noGear, lod}
+  SF.buildAircraft = function (spec, opts) {
+    opts = opts || {};
+    mats();
+    var m = spec.m;
+    var P = arche(m);
+    var g = new THREE.Group();
+    var acc = new Acc();
+    var dark = new Acc();
+    var L = P.L, W = P.W, H = P.H;
+
+    if (P.balloon) {
+      var sp = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 1), MAT.white); sp.scale.set(1, 1.1, 1); g.add(sp);
+      var gon = new THREE.Mesh(new THREE.BoxGeometry(2, 1.5, 2), MAT.metal); gon.position.y = -13; g.add(gon);
+      g.userData = { P: P, gearH: 5, radius: 12, flames: [], spec: spec };
+      return g;
+    }
+
+    if (P.flying) buildFlyingWing(acc, P, m);
+    else loft(acc, P.st, P.sides || 8, 'b');
+
+    if (P.body) {
+      if (P.body.wedge) {
+        box(acc, 0, P.body.y, (P.body.z1 + P.body.z2) / 2, P.body.w, P.body.h, P.body.z1 - P.body.z2, 'b', 0.6);
+      } else box(acc, 0, P.body.y, (P.body.z1 + P.body.z2) / 2, P.body.w, P.body.h, P.body.z1 - P.body.z2, 'b', 0.85);
+    }
+    if (P.nac) {
+      [1, -1].forEach(function (s) { box(acc, s * P.nac.x, P.nac.y, (P.nac.z1 + P.nac.z2) / 2, P.nac.w, P.nac.h, P.nac.z1 - P.nac.z2, 'b', 1); });
+      box(acc, 0, P.nac.y + P.nac.h * 0.2, (P.nac.z1 + P.nac.z2) / 2, P.nac.x * 2, P.nac.h * 0.5, (P.nac.z1 - P.nac.z2) * 0.9, 'b', 1);
+    }
+    if (P.cft) [1, -1].forEach(function (s) { box(acc, s * W * 0.75, H * 0.05, P.zf(0.55), W * 0.35, H * 0.5, L * 0.32, 'b', 0.7); });
+    if (P.stinger) cyl(acc, 0, 0, P.zf(1.02), W * 0.18, L * 0.12, 'b', 6, W * 0.25);
+
+    // крыло
+    var up = V(0, 1, 0);
+    if (P.wing) {
+      var w = P.wing, d = w.d * DEG;
+      if (w.droopTip) {
+        var f = 0.62;
+        panel2(acc, w.o, V(w.s * f, 0, 0), w.sw * f, w.r, w.r - (w.r - w.t) * f, w.th, up, 'w');
+        var o2 = V(w.o.x + w.s * f, w.o.y, w.o.z - w.sw * f);
+        var s2 = w.s * (1 - f);
+        panel2(acc, o2, V(s2 * Math.cos(35 * DEG), -s2 * Math.sin(35 * DEG), 0), w.sw * (1 - f), w.r - (w.r - w.t) * f, w.t, w.th * 0.5, V(Math.sin(35 * DEG), Math.cos(35 * DEG), 0), 'w');
+      } else panel2(acc, w.o, V(w.s * Math.cos(d), w.s * Math.sin(d), 0), w.sw, w.r, w.t, w.th, V(-Math.sin(d), Math.cos(d), 0), 'w');
+    }
+    if (P.lerx) panel2(acc, P.lerx.o, V(P.lerx.s, 0, 0), P.lerx.sw, P.lerx.r, P.lerx.t, 0.15, up, 'w');
+    if (P.glove) panel2(acc, P.glove.o, V(P.glove.s, 0, 0), P.glove.sw, P.glove.r, P.glove.t, 0.6, up, 'w');
+    if (P.ht) { var hd = (P.ht.d || 0) * DEG; panel2(acc, P.ht.o, V(P.ht.s * Math.cos(hd), P.ht.s * Math.sin(hd), 0), P.ht.sw, P.ht.r, P.ht.t, 0.25, V(-Math.sin(hd), Math.cos(hd), 0), 'w'); }
+    if (P.cn) panel2(acc, P.cn.o, V(P.cn.s, 0, 0), P.cn.sw, P.cn.r, P.cn.t, 0.15, up, 'w');
+    P.vt.forEach(function (v) {
+      var c = v.cant * DEG;
+      var spanV = V(Math.sin(c) * v.h, Math.cos(c) * v.h, 0);
+      var upV = V(Math.cos(c), -Math.sin(c), 0);
+      if (v.pair) panel2(acc, v.o, spanV, v.sw, v.r, v.t, 0.25, upV, 'b');
+      else panel(acc, v.o, spanV, v.sw, v.r, v.t, 0.3, V(1, 0, 0), 'b', false);
+    });
+    if (P.a10tail) {
+      var hx = P.ht.o.x + P.ht.s, hz = P.ht.o.z - 0.1;
+      [1, -1].forEach(function (s) {
+        panel(acc, V(s * hx, -L * 0.04, hz + 0.3), V(0, L * 0.18, 0), 0.4, L * 0.12, L * 0.09, 0.25, V(1, 0, 0), 'b', false);
+      });
+    }
+    // воздухозаборники
+    P.intakes.forEach(function (it) {
+      var xs = it.pair ? [it.x, -it.x] : [it.x];
+      xs.forEach(function (x) {
+        box(acc, x, it.y, it.z, it.w, it.h, it.l, 'b', it.rake ? 1 : 0.95);
+        var q = new THREE.Mesh(new THREE.PlaneGeometry(it.w * 0.8, it.h * 0.8), MAT.dark);
+        q.position.set(x, it.y, it.z + it.l / 2 + 0.02); g.add(q);
+      });
+    });
+    // гондолы двигателей
+    P.pods.forEach(function (pd) {
+      [1, -1].forEach(function (s) {
+        var cnt = pd.n || 1;
+        for (var k = 0; k < cnt; k++) {
+          var x = s * (pd.x + (cnt > 1 ? (k - (cnt - 1) / 2) * pd.sep : 0));
+          if (pd.box) box(acc, x, pd.y, pd.z, pd.r * 2.2, pd.r * 2, pd.len, 'b', 1);
+          else cyl(acc, x, pd.y, pd.z, pd.r, pd.len, 'b', 8, pd.fan ? pd.r * 1.05 : pd.r * 0.9);
+          if (!pd.prop) {
+            var inl = new THREE.Mesh(new THREE.CircleGeometry(pd.r * 0.82, 8), MAT.dark);
+            inl.position.set(x, pd.y, pd.z + pd.len / 2 + 0.02); g.add(inl);
+            P.noz.push({ x: x, y: pd.y, z: pd.z - pd.len / 2, r: pd.r * 0.7, pod: 1, small: !pd.fan });
+          }
+        }
+        if (pd.pylon) box(acc, s * pd.x, pd.y + pd.r + 0.5, pd.z + 0.2, 0.25, 1.2, pd.len * 0.6, 'b', 1);
+      });
+    });
+    // сопла
+    var flames = [];
+    P.noz.forEach(function (n) {
+      var len = n.r * 1.6;
+      var noz = new THREE.Mesh(new THREE.CylinderGeometry(n.r * (n.sq ? 1 : 0.92), n.r * 1.05, len, n.sq ? 4 : 8, 1, true), MAT.dark);
+      noz.rotation.x = Math.PI / 2; if (n.sq) noz.rotation.y = Math.PI / 4;
+      noz.position.set(n.x, n.y, n.z - len * 0.35); g.add(noz);
+      var inner = new THREE.Mesh(new THREE.CircleGeometry(n.r * 0.85, 8), MAT.tire);
+      inner.position.set(n.x, n.y, n.z - len * 0.2); inner.rotation.y = Math.PI; g.add(inner);
+      if (!P.noFlame && !n.small && spec.ab) {
+        var fl = new THREE.Group();
+        var c1 = new THREE.Mesh(new THREE.ConeGeometry(n.r * 0.85, n.r * 5, 8, 1, true), MAT.flame);
+        c1.rotation.x = -Math.PI / 2; c1.position.z = -n.r * 2.5; fl.add(c1);
+        var c2 = new THREE.Mesh(new THREE.ConeGeometry(n.r * 0.5, n.r * 3, 6, 1, true), MAT.flameCore);
+        c2.rotation.x = -Math.PI / 2; c2.position.z = -n.r * 1.5; fl.add(c2);
+        fl.position.set(n.x, n.y, n.z - len * 0.85);
+        fl.visible = false; g.add(fl); flames.push(fl);
+      }
+    });
+    if (P.harrierNoz) {
+      [1, -1].forEach(function (s) { [0.33, 0.5].forEach(function (f) { cyl(dark, s * W * 0.62, -H * 0.25, P.zf(f), W * 0.15, W * 0.4, 'd', 6); }); });
+    }
+    // винты
+    var propsArr = [];
+    P.props.forEach(function (pr) {
+      [1, -1].forEach(function (s) {
+        if (pr.x === 0 && s < 0) return;
+        var hub = new THREE.Mesh(new THREE.ConeGeometry(pr.r * 0.15, pr.r * 0.45, 8), MAT.metal);
+        hub.rotation.x = pr.back ? -Math.PI / 2 : Math.PI / 2; hub.position.set(s * pr.x, pr.y, pr.z); g.add(hub);
+        var disc = new THREE.Mesh(new THREE.CircleGeometry(pr.r, 16), MAT.prop);
+        disc.position.set(s * pr.x, pr.y, pr.z + (pr.back ? 0.2 : -0.2)); g.add(disc);
+        var bl = new THREE.Group();
+        for (var b = 0; b < 4; b++) {
+          var blade = new THREE.Mesh(new THREE.BoxGeometry(pr.r * 0.12, pr.r, 0.08), MAT.dark);
+          blade.position.y = pr.r * 0.5; var hold = new THREE.Group(); hold.rotation.z = b * Math.PI / 2; hold.add(blade); bl.add(hold);
+        }
+        bl.position.copy(disc.position); g.add(bl); propsArr.push(bl);
+        if (pr.contra) { var bl2 = bl.clone(); bl2.position.z -= 0.6; g.add(bl2); bl2.userData.rev = 1; propsArr.push(bl2); }
+      });
+    });
+    // кабина
+    if (P.canopy) {
+      var c = P.canopy;
+      var cg = new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
+      var cm = new THREE.Mesh(cg, c.gold ? new THREE.MeshPhongMaterial({ color: 0x8a7a3a, specular: 0xffeeaa, shininess: 80, flatShading: true }) : MAT.glass);
+      cm.scale.set(c.w / 2, c.h, c.l / 2); cm.position.set(0, c.y, c.z); g.add(cm);
+      if (c.facet) { cm.geometry = new THREE.SphereGeometry(1, 4, 2, Math.PI / 4, Math.PI * 2, 0, Math.PI / 2); }
+    }
+    if (P.windows) {
+      var wn = P.windows;
+      var ww = new THREE.Mesh(new THREE.BoxGeometry(wn.fw ? L * 0.18 : (P.W || 3) * (wn.small ? 0.6 : 0.85), 0.5, wn.small ? 1.2 : 1.6), MAT.glass);
+      ww.position.set(0, wn.y + (wn.fw ? 0 : 0), wn.z); ww.rotation.x = -0.35; g.add(ww);
+    }
+    if (P.gunBarrel) { var gb = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2, 6), MAT.dark); gb.rotation.x = Math.PI / 2; gb.position.set(0, -H * 0.15, L / 2 + 0.6); g.add(gb); }
+    if (P.gunship) {
+      [[0.3, 0.35], [0.45, 0.25]].forEach(function (gp) {
+        var br = new THREE.Mesh(new THREE.CylinderGeometry(gp[1], gp[1], 3, 6), MAT.dark);
+        br.rotation.z = Math.PI / 2; br.position.set(W * 0.55, -H * 0.15, P.zf(gp[0])); g.add(br);
+      });
+    }
+    if (P.boom) { var bm = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 12, 6), MAT.metal); bm.rotation.x = Math.PI / 2 + 0.5; bm.position.set(0, -H * 0.6, P.zf(1) - 4); g.add(bm); }
+
+    // изменяемая стреловидность
+    var vgPiv = [];
+    if (P.vg) {
+      [1, -1].forEach(function (s) {
+        var a2 = new Acc();
+        panel(a2, V(0, 0, 0), V(P.vg.s, 0, 0), P.vg.s * 0.15, P.vg.r, P.vg.t, P.vg.th, up, 'w', s < 0);
+        var geo = a2.build();
+        var piv = new THREE.Group(); piv.position.set(s * P.vg.pivot.x, P.vg.pivot.y, P.vg.pivot.z + P.vg.r * 0.5);
+        var mesh = new THREE.Mesh(geo, MAT.body); mesh.position.z = -0; piv.add(mesh); g.add(piv);
+        piv.userData.side = s; vgPiv.push(piv);
+      });
+    }
+
+    // отсек вооружения
+    var bayDoors = [];
+    if (P.bay && (spec.bay || spec.bayInt)) {
+      var by = P.bay.y != null ? P.bay.y : -(H || 2) * 0.48;
+      [1, -1].forEach(function (s) {
+        var piv = new THREE.Group(); piv.position.set(s * P.bay.w / 2, by, P.bay.z);
+        var door = new THREE.Mesh(new THREE.BoxGeometry(P.bay.w / 2, 0.08, P.bay.l), MAT.dark);
+        door.position.x = -s * P.bay.w / 4; piv.add(door); piv.userData.side = s; g.add(piv); bayDoors.push(piv);
+      });
+      var cavity = new THREE.Mesh(new THREE.BoxGeometry(P.bay.w * 0.95, 0.06, P.bay.l * 0.98), MAT.tire);
+      cavity.position.set(0, by + 0.05, P.bay.z); g.add(cavity);
+    } else if (spec.bayInt) {
+      // внутренние отсеки истребителей
+      var bz = L * 0.05, bw = (W || 2) * 0.6, bl = L * 0.25, byy = -(H || 1.5) * 0.45;
+      P.bay = { z: bz, l: bl, w: bw, y: byy };
+      [1, -1].forEach(function (s) {
+        var piv = new THREE.Group(); piv.position.set(s * bw / 2, byy, bz);
+        var door = new THREE.Mesh(new THREE.BoxGeometry(bw / 2, 0.06, bl), MAT.dark);
+        door.position.x = -s * bw / 4; piv.add(door); piv.userData.side = s; g.add(piv); bayDoors.push(piv);
+      });
+    }
+
+    // шасси
+    var gear = new THREE.Group();
+    var gearH = Math.max(1.4, (H || 2) * 0.55 + 1.2);
+    if (P.flying) gearH = L * 0.12 + 1;
+    if (L > 30) gearH = Math.max(gearH, 3.2);
+    var mainX = P.flying ? m.span * 0.1 : (L > 30 ? (W || 3) * 1.4 : (P.nac ? P.nac.x : (W || 2) * 0.9));
+    if (P.herc) mainX = W * 0.55;
+    var mainZ = P.wing ? P.wing.o.z - P.wing.r * 0.6 : -L * 0.1;
+    var noseZ = L / 2 - L * 0.15;
+    function leg(x, z, h, big) {
+      var st = new THREE.Mesh(new THREE.BoxGeometry(0.18 * (big ? 2 : 1), h, 0.18 * (big ? 2 : 1)), MAT.metal);
+      st.position.set(x, -h / 2, z); gear.add(st);
+      var wr = big ? 0.75 : 0.42;
+      var wh = new THREE.Mesh(new THREE.CylinderGeometry(wr, wr, big ? 0.6 : 0.3, 10), MAT.tire);
+      wh.rotation.z = Math.PI / 2; wh.position.set(x, -h + wr * 0.6, z); gear.add(wh);
+    }
+    leg(0, noseZ, gearH, L > 30);
+    leg(mainX, mainZ, gearH, L > 25); leg(-mainX, mainZ, gearH, L > 25);
+    if (L > 40 && !P.flying) { leg(mainX, mainZ - 4, gearH, true); leg(-mainX, mainZ - 4, gearH, true); }
+    gear.visible = !opts.noGear; g.add(gear);
+
+    // навигационные огни
+    if (P.wing) {
+      var tipX = P.wing.o.x + P.wing.s, tipZ = P.wing.o.z - P.wing.sw;
+      var nr = new THREE.Mesh(new THREE.SphereGeometry(0.18, 4, 3), MAT.navR); nr.position.set(tipX, P.wing.o.y, tipZ); g.add(nr);
+      var ngn = new THREE.Mesh(new THREE.SphereGeometry(0.18, 4, 3), MAT.navG); ngn.position.set(-tipX, P.wing.o.y, tipZ); g.add(ngn);
+    }
+
+    // точки подвески
+    var hard = [];
+    if (P.wing && !P.flying) {
+      var w2 = P.wing, nH = L > 30 ? 3 : 4;
+      for (var i = 0; i < nH; i++) {
+        var f = 0.18 + i * (0.6 / nH);
+        var x = w2.o.x + w2.s * f, z = w2.o.z - w2.sw * f - (w2.r - (w2.r - w2.t) * f) * 0.35;
+        var y = w2.o.y + w2.s * f * Math.tan((w2.d || 0) * DEG) - w2.th * 0.5 - 0.35;
+        hard.push(V(x, y, z), V(-x, y, z));
+      }
+      hard.push(V(0, -(H || 1.5) * 0.55 - 0.35, P.zf(0.5)));
+    } else if (P.vg) {
+      hard.push(V(P.glove.o.x + P.glove.s * 0.5, P.glove.o.y - 0.8, P.zf(0.45)), V(-(P.glove.o.x + P.glove.s * 0.5), P.glove.o.y - 0.8, P.zf(0.45)));
+      hard.push(V(W * 0.3, -H * 0.55, P.zf(0.4)), V(-W * 0.3, -H * 0.55, P.zf(0.4)), V(W * 0.3, -H * 0.55, P.zf(0.6)), V(-W * 0.3, -H * 0.55, P.zf(0.6)));
+    }
+
+    // сборка основного меша
+    var geo = acc.build();
+    var body = new THREE.Mesh(geo, MAT.body);
+    body.castShadow = true; body.receiveShadow = false;
+    g.add(body);
+    if (dark.p.length) g.add(new THREE.Mesh(dark.build(), MAT.dark));
+    vgPiv.forEach(function (p) { p.children[0].castShadow = true; });
+
+    // опознавательные знаки
+    addInsignia(g, spec, P);
+
+    g.userData = {
+      P: P, body: body, flames: flames, gear: gear, gearH: gearH, props: propsArr, vg: vgPiv, bayDoors: bayDoors, bayOpen: 0,
+      hard: hard, radius: Math.max(L, m.span) * 0.5, spec: spec, stores: []
+    };
+    SF.paint(g, opts.skin || null, spec);
+    g.traverse(function (o) { if (o.isMesh && o !== body) o.castShadow = !!opts.shadow; });
+    if (opts.loadout) SF.attachStores(g, opts.loadout);
+    if (P.vg) SF.setSweep(g, 0.2);
+    return g;
+  };
+
+  // ---------- летающее крыло ----------
+  function buildFlyingWing(acc, P, m) {
+    var L = P.L, S = m.span / 2, H = P.H;
+    var pts;
+    if (P.flying === 'b2' && !m.pakda) {
+      pts = [[0, L * 0.5], [S, -L * 0.18], [S * 0.98, -L * 0.3], [S * 0.62, -L * 0.07], [S * 0.36, -L * 0.42], [S * 0.18, -L * 0.18], [0, -L * 0.5]];
+    } else if (m.pakda) {
+      pts = [[0, L * 0.5], [S, -L * 0.2], [S * 0.97, -L * 0.3], [S * 0.5, -L * 0.15], [S * 0.25, -L * 0.42], [0, -L * 0.3]];
+    } else {
+      pts = [[0, L * 0.5], [S, -L * 0.35], [S * 0.96, -L * 0.45], [S * 0.45, -L * 0.18], [S * 0.22, -L * 0.48], [0, -L * 0.32]];
+    }
+    var full = pts.slice();
+    for (var i = pts.length - 2; i >= 1; i--) full.push([-pts[i][0], pts[i][1]]);
+    // full — контур по часовой: правая сторона, затем левая
+    var contour = full.map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    var tris = THREE.ShapeUtils.triangulateShape(contour, []);
+    function hTop(x, z) { var fx = 1 - Math.abs(x) / S; return 0.25 + H * 0.55 * Math.pow(fx, 2.2) * (0.6 + 0.4 * Math.max(0, (z + L * 0.5) / L)); }
+    function hBot(x, z) { return -(0.15 + H * 0.22 * Math.pow(1 - Math.abs(x) / S, 2)); }
+    // добавим внутренние точки для объёма: центральный горб
+    tris.forEach(function (t) {
+      var a = contour[t[0]], b = contour[t[1]], c = contour[t[2]];
+      acc.tri(V(a.x, hTop(a.x, a.y), a.y), V(b.x, hTop(b.x, b.y), b.y), V(c.x, hTop(c.x, c.y), c.y), 'w');
+      acc.tri(V(a.x, hBot(a.x, a.y), a.y), V(c.x, hBot(c.x, c.y), c.y), V(b.x, hBot(b.x, b.y), b.y), 'w');
+    });
+    for (var i = 0; i < contour.length; i++) {
+      var a = contour[i], b = contour[(i + 1) % contour.length];
+      acc.quad(V(a.x, hTop(a.x, a.y) * 0.25, a.y), V(b.x, hTop(b.x, b.y) * 0.25, b.y), V(b.x, hBot(b.x, b.y) * 0.5, b.y), V(a.x, hBot(a.x, a.y) * 0.5, a.y), 'w');
+    }
+    // центральный горб (кабина + двигатели)
+    var hump = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    acc.geo(hump, mtx(V(0, hTop(0, 0) * 0.7, L * 0.05), null, V(L * 0.11, H * 0.5, L * 0.42)), 'b');
+    [1, -1].forEach(function (s) {
+      acc.geo(new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), mtx(V(s * L * 0.16, hTop(L * 0.16, -L * 0.05) * 0.7, -L * 0.05), null, V(L * 0.07, H * 0.32, L * 0.3)), 'b');
+    });
+  }
+
+  // ---------- покраска / камуфляж ----------
+  function hash3(x, y, z) {
+    var s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
+    return s - Math.floor(s);
+  }
+  function vnoise(x, z) {
+    var xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
+    var a = hash3(xi, 0, zi), b = hash3(xi + 1, 0, zi), c = hash3(xi, 0, zi + 1), d = hash3(xi + 1, 0, zi + 1);
+    var u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  SF.SKINS = [
+    { id: 'factory', name: 'Заводская', price: 0 },
+    { id: 'woodland', name: 'Лесной камуфляж', price: 1500, cols: [0x4b5a3a, 0x6f7b4c, 0x2f3a28], pat: 'camo' },
+    { id: 'desert', name: 'Пустынный камуфляж', price: 1500, cols: [0xc8a774, 0x9a7a4e, 0xdcc49a], pat: 'camo' },
+    { id: 'arctic', name: 'Арктический камуфляж', price: 1500, cols: [0xe9eef0, 0xb7c0c6, 0x8b969e], pat: 'camo' },
+    { id: 'ocean', name: 'Морской цифровой', price: 2000, cols: [0x3c6f9e, 0x5b8fbe, 0x2a4a6c], pat: 'digital' },
+    { id: 'black', name: 'Полночь', price: 2500, cols: [0x1d2024, 0x2a2e33], pat: 'split' },
+    { id: 'ghost', name: 'Серый призрак', price: 1200, cols: [0x9aa3ab, 0x6f7881], pat: 'split' },
+    { id: 'splinter', name: 'Осколочный', price: 2200, cols: [0x7c8a6a, 0x9da38a, 0x55604b], pat: 'digital' },
+    { id: 'redstar', name: 'Пилотажная группа', price: 3000, cols: [0xb52a2a, 0xeeeeee, 0x2a4aa6], pat: 'split' },
+    { id: 'tiger', name: 'Тигр (учения)', price: 3500, cols: [0xe39a2b, 0x1c1c1c], pat: 'stripes' }
+  ];
+  SF.paint = function (g, skinId, spec) {
+    var ud = g.userData; var body = ud.body; if (!body) return;
+    spec = spec || ud.spec;
+    var skin = null;
+    if (skinId && skinId !== 'factory') skin = SF.SKINS.filter(function (s) { return s.id === skinId; })[0];
+    var geo = body.geometry, pos = geo.attributes.position.array, col = geo.attributes.color.array, nrm = geo.attributes.normal.array;
+    var roles = geo.userData.roles;
+    var m = spec.m;
+    var c1 = new THREE.Color(m.col), c2 = new THREE.Color(m.col2 != null ? m.col2 : m.col).multiplyScalar(m.col2 != null ? 1 : 0.88);
+    var cN = new THREE.Color(m.col).multiplyScalar(0.55), cD = new THREE.Color(0x2a2d31);
+    var tmp = new THREE.Color();
+    var factoryCamo = !skin && m.camo;
+    var camoCols = factoryCamo ? [c1, c2, new THREE.Color(m.col).multiplyScalar(0.7)] : null;
+    if (factoryCamo === 1) camoCols = [new THREE.Color(0x7d8b6e), new THREE.Color(0x5d6b51), new THREE.Color(0xa39a74)];
+    if (factoryCamo === 2) camoCols = [new THREE.Color(0x3f6f9e), new THREE.Color(0x2c4f78), new THREE.Color(0x5e88b4)];
+    if (factoryCamo === 3) camoCols = [new THREE.Color(0xb8a684), new THREE.Color(0x8e7a57), new THREE.Color(0x6f6648)];
+    var sc = skin ? skin.cols.map(function (c) { return new THREE.Color(c); }) : null;
+    for (var t = 0; t < roles.length; t++) {
+      var i = t * 9;
+      var cx = (pos[i] + pos[i + 3] + pos[i + 6]) / 3, cy = (pos[i + 1] + pos[i + 4] + pos[i + 7]) / 3, cz = (pos[i + 2] + pos[i + 5] + pos[i + 8]) / 3;
+      var ny = nrm[i + 1];
+      var role = roles[t];
+      if (role === 'd') tmp.copy(cD);
+      else if (role === 'n' && !skin) tmp.copy(cN);
+      else if (sc) {
+        if (skin.pat === 'camo') { var v = vnoise(cx * 0.18 + 3, cz * 0.18 + cy * 0.1); tmp.copy(sc[v < 0.38 ? 0 : v < 0.66 ? 1 : 2]); }
+        else if (skin.pat === 'digital') { var v2 = hash3(Math.floor(cx * 0.8), Math.floor(cy * 0.8), Math.floor(cz * 0.8)); tmp.copy(sc[Math.floor(v2 * sc.length) % sc.length]); }
+        else if (skin.pat === 'stripes') { tmp.copy(sc[(Math.floor(cz * 0.6 + Math.abs(cx) * 0.3) % 2 + 2) % 2]); }
+        else { tmp.copy(ny < -0.2 ? sc[1] : sc[0]); if (skin.id === 'redstar' && role === 'w' && ny > 0) tmp.copy(Math.abs(cx) > 3 ? sc[1] : sc[0]); }
+      } else if (camoCols) { var v3 = vnoise(cx * 0.2 + 7, cz * 0.2); tmp.copy(camoCols[v3 < 0.4 ? 0 : v3 < 0.68 ? 1 : 2]); }
+      else { tmp.copy(role === 'w' ? c2 : c1); if (ny < -0.5) tmp.multiplyScalar(0.92); }
+      for (var k = 0; k < 3; k++) { col[i + k * 3] = tmp.r; col[i + k * 3 + 1] = tmp.g; col[i + k * 3 + 2] = tmp.b; }
+    }
+    geo.attributes.color.needsUpdate = true;
+    // перекраска стреловидных консолей
+    (ud.vg || []).forEach(function (p) {
+      var gg = p.children[0].geometry, cc = gg.attributes.color.array, pp = gg.attributes.position.array;
+      for (var i = 0; i < cc.length; i += 9) {
+        var px = pp[i], pz = pp[i + 2];
+        if (sc && skin.pat === 'camo') { var v = vnoise(px * 0.18 + 3, pz * 0.18); tmp.copy(sc[v < 0.38 ? 0 : v < 0.66 ? 1 : 2]); }
+        else if (sc) tmp.copy(sc[0]);
+        else if (camoCols) { var v3 = vnoise(px * 0.2 + 7, pz * 0.2); tmp.copy(camoCols[v3 < 0.4 ? 0 : v3 < 0.68 ? 1 : 2]); }
+        else tmp.copy(c2);
+        for (var k = 0; k < 3; k++) { cc[i + k * 3] = tmp.r; cc[i + k * 3 + 1] = tmp.g; cc[i + k * 3 + 2] = tmp.b; }
+      }
+      gg.attributes.color.needsUpdate = true;
+    });
+  };
+
+  // ---------- опознавательные знаки ----------
+  function star(r, color, ring) {
+    var s = new THREE.Shape();
+    for (var i = 0; i < 10; i++) {
+      var a = Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.4 : r;
+      var x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+      if (i === 0) s.moveTo(x, y); else s.lineTo(x, y);
+    }
+    var grp = new THREE.Group();
+    if (ring) { var bg = new THREE.Mesh(new THREE.CircleGeometry(r * 1.15, 12), new THREE.MeshBasicMaterial({ color: ring })); bg.position.z = -0.01; grp.add(bg); }
+    grp.add(new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshLambertMaterial({ color: color })));
+    return grp;
+  }
+  function roundel(r, cols) {
+    var grp = new THREE.Group();
+    cols.forEach(function (c, i) {
+      var d = new THREE.Mesh(new THREE.CircleGeometry(r * (1 - i / cols.length), 14), new THREE.MeshLambertMaterial({ color: c }));
+      d.position.z = i * 0.005; grp.add(d);
+    });
+    return grp;
+  }
+  function insignia(nation, r) {
+    switch (nation) {
+      case 'us': var g = roundel(r, [0x1f2d5a]); var s = star(r * 0.85, 0xffffff); s.position.z = 0.01; g.add(s); return g;
+      case 'ru': return star(r, 0xc8202a, 0xffffff);
+      case 'cn': return star(r, 0xc8202a, 0xe8c547);
+      case 'eu': return roundel(r, [0x1e3a8a, 0xffffff, 0xd2232a]);
+      case 'tr': return roundel(r, [0xd2232a, 0xffffff, 0xd2232a]);
+      case 'jp': return roundel(r, [0xffffff, 0xd2232a, 0xd2232a]);
+      case 'kr': return roundel(r, [0xffffff, 0x1e3a8a, 0xd2232a]);
+      case 'il': var g2 = roundel(r, [0xffffff]); var s2 = star(r * 0.7, 0x1e4fa8); s2.position.z = 0.01; g2.add(s2); return g2;
+    }
+    return null;
+  }
+  function addInsignia(g, spec, P) {
+    var nat = spec.nation; if (!SF.NATIONS[nat]) return;
+    var r = Math.max(0.35, (P.L || 15) * 0.03);
+    if (P.wing && !P.flying) {
+      var w = P.wing, f = 0.65;
+      var x = w.o.x + w.s * f, z = w.o.z - w.sw * f - (w.r - (w.r - w.t) * f) * 0.45;
+      var y = w.o.y + w.s * f * Math.tan((w.d || 0) * DEG) + w.th * 0.3 + 0.03;
+      [1, -1].forEach(function (s) {
+        var i = insignia(nat, r); if (!i) return; i.rotation.x = -Math.PI / 2; i.position.set(s * x, y, z); g.add(i);
+      });
+    } else if (P.flying) {
+      [1, -1].forEach(function (s) { var i = insignia(nat, r * 1.5); i.rotation.x = -Math.PI / 2; i.position.set(s * spec.m.span * 0.33, 0.5, -P.L * 0.1); g.add(i); });
+    }
+    if (P.vt.length) {
+      var v = P.vt[0];
+      var ty = v.o.y + v.h * 0.45, tz = v.o.z - v.sw * 0.45 - v.r * 0.4;
+      var xs = v.pair ? [v.o.x + Math.sin(v.cant * DEG) * v.h * 0.45] : [0];
+      xs.forEach(function (x0) {
+        [1, -1].forEach(function (s) {
+          var i = insignia(nat, r * 0.7); if (!i) return;
+          i.rotation.y = s > 0 ? Math.PI / 2 : -Math.PI / 2;
+          i.position.set((v.pair ? x0 : 0) * (v.pair ? 1 : 1) + s * 0.2, ty, tz); g.add(i);
+          if (v.pair) { var i2 = insignia(nat, r * 0.7); i2.rotation.y = i.rotation.y; i2.position.set(-x0 + s * 0.2, ty, tz); g.add(i2); }
+        });
+      });
+    }
+  }
+
+  // ---------- бортовой номер ----------
+  SF.setTailNumber = function (g, num) {
+    var ud = g.userData;
+    if (ud.tailNum) { ud.tailNum.forEach(function (m) { g.remove(m); }); }
+    ud.tailNum = [];
+    if (!num || !ud.P || !ud.P.vt.length) return;
+    var cv = document.createElement('canvas'); cv.width = 128; cv.height = 64;
+    var c = cv.getContext('2d'); c.clearRect(0, 0, 128, 64);
+    c.font = 'bold 44px Arial'; c.fillStyle = '#f4f4f4'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.strokeStyle = '#222'; c.lineWidth = 4; c.strokeText(num, 64, 34); c.fillText(num, 64, 34);
+    var tex = new THREE.CanvasTexture(cv);
+    var v = ud.P.vt[0];
+    var sz = Math.max(1, v.r * 0.6);
+    [1, -1].forEach(function (s) {
+      var mm = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz / 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+      mm.rotation.y = s > 0 ? Math.PI / 2 : -Math.PI / 2;
+      var x = v.pair ? v.o.x + Math.sin(v.cant * DEG) * v.h * 0.25 : 0;
+      mm.position.set(x + s * 0.22, v.o.y + v.h * 0.2, v.o.z - v.r * 0.45);
+      g.add(mm); ud.tailNum.push(mm);
+    });
+  };
+
+  // ---------- подвесное вооружение (визуально) ----------
+  SF.storeMesh = function (wid) {
+    mats();
+    var w = SF.WEAPONS[wid]; if (!w) return null;
+    var g = new THREE.Group();
+    var k = w.kind;
+    if (k === 'ir' || k === 'radar' || k === 'arm' || k === 'agm' || k === 'ship' || k === 'cruise') {
+      var len = k === 'ir' ? 2.9 : k === 'radar' ? 3.7 : k === 'cruise' ? 5.5 : k === 'ship' ? 4.4 : 3.5;
+      if (wid === 'aim54' || wid === 'r37m' || wid === 'r33' || wid === 'r40') len = 4.2;
+      if (wid === 'kh32' || wid === 'kinzhal') len = 7;
+      var r = k === 'ir' ? 0.07 : k === 'cruise' || k === 'ship' ? 0.22 : 0.11;
+      if (wid === 'kh32' || wid === 'kinzhal') r = 0.4;
+      var body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), MAT.missile); body.rotation.x = Math.PI / 2; g.add(body);
+      var nose = new THREE.Mesh(new THREE.ConeGeometry(r, r * 4, 6), k === 'ir' ? MAT.yellow : MAT.missile); nose.rotation.x = Math.PI / 2; nose.position.z = len / 2 + r * 2; g.add(nose);
+      var fin = new THREE.Mesh(new THREE.BoxGeometry(r * 6, 0.03, r * 4), MAT.missile); fin.position.z = -len / 2 + r * 2; g.add(fin);
+      var fin2 = fin.clone(); fin2.rotation.z = Math.PI / 2; g.add(fin2);
+      if (k === 'cruise' || k === 'ship') { var wg = new THREE.Mesh(new THREE.BoxGeometry(len * 0.6, 0.04, 0.4), MAT.missile); g.add(wg); }
+      g.userData.len = len;
+    } else if (k === 'bomb' || k === 'gbomb' || k === 'cluster') {
+      var r2 = Math.min(0.55, 0.12 + Math.cbrt(w.mass) * 0.025), len2 = r2 * 7;
+      var mb = new THREE.Mesh(new THREE.CylinderGeometry(r2, r2 * 0.7, len2, 8), k === 'gbomb' ? MAT.bombGray : MAT.bomb); mb.rotation.x = -Math.PI / 2; g.add(mb);
+      var nn = new THREE.Mesh(new THREE.SphereGeometry(r2, 8, 4), k === 'gbomb' ? MAT.bombGray : MAT.bomb); nn.position.z = len2 / 2; nn.scale.z = 1.6; g.add(nn);
+      var f1 = new THREE.Mesh(new THREE.BoxGeometry(r2 * 2.6, 0.03, r2 * 1.5), MAT.bomb); f1.position.z = -len2 / 2; g.add(f1);
+      var f2 = f1.clone(); f2.rotation.z = Math.PI / 2; g.add(f2);
+      if (k === 'gbomb') { var seek = new THREE.Mesh(new THREE.ConeGeometry(r2 * 0.6, r2 * 1.5, 6), MAT.metal); seek.rotation.x = Math.PI / 2; seek.position.z = len2 / 2 + r2 * 1.4; g.add(seek); }
+      g.userData.len = len2;
+    } else if (k === 'rocket') {
+      var pod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 2, 8), MAT.metal); pod.rotation.x = Math.PI / 2; g.add(pod);
+      var pc = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, 8), MAT.metal); pc.rotation.x = Math.PI / 2; pc.position.z = 1.3; g.add(pc);
+    } else if (k === 'tank') {
+      var tk = new THREE.Mesh(new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.38, 3, 2, 8) : new THREE.CylinderGeometry(0.38, 0.38, 3.6, 8), MAT.metal); tk.rotation.x = Math.PI / 2; g.add(tk);
+    } else if (k === 'pod') {
+      var pd = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 2.5, 6), MAT.dark); pd.rotation.x = Math.PI / 2; g.add(pd);
+    } else return null;
+    return g;
+  };
+
+  SF.attachStores = function (g, loadout) {
+    var ud = g.userData;
+    (ud.stores || []).forEach(function (s) { if (s.mesh.parent) s.mesh.parent.remove(s.mesh); });
+    ud.stores = [];
+    var spec = ud.spec;
+    var internal = spec.bay || spec.bayInt;
+    var hard = ud.hard.slice();
+    var bay = ud.P.bay;
+    var bayN = 0;
+    loadout.forEach(function (it) {
+      var w = SF.WEAPONS[it.id]; if (!w || it.count <= 0) return;
+      if (w.kind === 'gunship' || w.kind === 'cargo') return;
+      var internalThis = internal && w.kind !== 'tank' && w.kind !== 'pod' && !(spec.bayInt && (w.kind === 'tank'));
+      if (spec.id === 'b52h' && (w.kind === 'cruise' || w.kind === 'ship' || it.id === 'gbu31')) internalThis = false; // внешние пилоны B-52
+      if (spec.id === 'tu22m3' && w.kind === 'ship') internalThis = false;
+      var vis = Math.min(it.count, internalThis ? 12 : (w.kind === 'rocket' ? 4 : 6));
+      for (var i = 0; i < vis; i++) {
+        var mesh = SF.storeMesh(it.id); if (!mesh) break;
+        if (internalThis && bay) {
+          var cols = Math.max(1, Math.floor(bay.w / 0.9)), row = Math.floor(bayN / cols), col = bayN % cols;
+          var len = mesh.userData.len || 3;
+          mesh.position.set((col - (cols - 1) / 2) * 0.9, (bay.y != null ? bay.y : -(ud.P.H || 2) * 0.48) + 0.6 + (row % 2) * 0.7, bay.z + bay.l / 2 - len / 2 - 0.3 - Math.floor(row / 2) * (len + 0.3));
+          bayN++;
+          if (Math.abs(mesh.position.z - bay.z) > bay.l / 2) { mesh.visible = false; }
+          mesh.userData.internal = 1;
+        } else {
+          var h = hard.shift(); if (!h) { break; }
+          mesh.position.copy(h);
+          if (w.kind === 'bomb' || w.kind === 'gbomb' || w.kind === 'cluster') mesh.position.y -= 0.15;
+        }
+        g.add(mesh);
+        ud.stores.push({ id: it.id, mesh: mesh, total: it.count });
+      }
+    });
+  };
+  // скрыть израсходованное
+  SF.updateStores = function (g, ammo) {
+    var ud = g.userData; var groups = {};
+    ud.stores.forEach(function (s) { (groups[s.id] = groups[s.id] || []).push(s); });
+    Object.keys(groups).forEach(function (id) {
+      var arr = groups[id]; var left = ammo[id] || 0; var tot = arr[0].total;
+      var showN = Math.ceil(arr.length * left / Math.max(1, tot));
+      arr.forEach(function (s, i) { if (!s.mesh.userData.hiddenByBay) s.mesh.visible = i < showN; });
+    });
+  };
+  SF.setSweep = function (g, t) {
+    (g.userData.vg || []).forEach(function (p) { p.rotation.y = p.userData.side * (0.15 + t * 0.95) * 1; });
+  };
+  SF.setBay = function (g, t) {
+    var ud = g.userData; ud.bayOpen = t;
+    ud.bayDoors.forEach(function (p) { p.rotation.z = p.userData.side * t * 1.35; });
+  };
+  SF.setGear = function (g, t) {
+    var ud = g.userData; if (!ud.gear) return;
+    ud.gear.visible = t > 0.05; ud.gear.scale.y = Math.max(0.05, t);
+  };
+  SF.setFlame = function (g, thr, ab, t) {
+    var fl = g.userData.flames; if (!fl) return;
+    for (var i = 0; i < fl.length; i++) {
+      var f = fl[i];
+      f.visible = ab > 0.01 || thr > 0.85;
+      var s = ab > 0.01 ? (0.9 + ab * 0.6 + Math.sin(t * 60 + i) * 0.08) : (thr - 0.85) * 3;
+      f.scale.set(1, 1, Math.max(0.05, s));
+    }
+    var pr = g.userData.props;
+    if (pr) for (var j = 0; j < pr.length; j++) pr[j].rotation.z += (pr[j].userData.rev ? -1 : 1) * (0.4 + thr * 0.8);
+  };
+})();
