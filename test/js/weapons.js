@@ -20,6 +20,8 @@ SF.Game = SF.Game || {};
     // ---------------- ракеты ----------------
     fireMissile: function (owner, wid, target, opt) {
       var def = typeof wid === 'string' ? SF.WEAPONS[wid] : wid;
+      // начало боя: противник сближается и ещё не стреляет по игроку
+      if (target && target.isPlayer && owner && !owner.isPlayer && this.time < 20) return null;
       if (typeof wid === 'string') {
         if (!owner.ammo[wid]) return null;
         owner.ammo[wid]--;

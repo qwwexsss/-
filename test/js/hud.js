@@ -424,9 +424,16 @@ var SF = window.SF || (window.SF = {});
       var ralt = Math.round(p.altitude());
       // предупреждение срыва/земли
       if (!p.grounded && p.speed < (p.stallEff || p.stallU) * 1.05) { ctx.fillStyle = COL.red; ctx.font = '700 16px Rubik, Arial, sans-serif'; ctx.fillText('СВАЛИВАНИЕ', cx, cy + 90); }
-      else if (!p.grounded && p.aoaWarn) { ctx.fillStyle = COL.yel; ctx.font = '700 15px Rubik, Arial, sans-serif'; ctx.fillText('БОЛЬШОЙ УГОЛ АТАКИ', cx, cy + 90); }
+      else if (!p.grounded && p.aoaWarn) { ctx.fillStyle = COL.yel; ctx.font = '700 15px Rubik, Arial, sans-serif'; ctx.fillText(p.tvcOn ? 'УВТ · СВЕРХМАНЁВР' : 'БОЛЬШОЙ УГОЛ АТАКИ', cx, cy + 90); }
       else if (!p.grounded && p.gLimited && p.g > 2) { ctx.fillStyle = COL.yel; ctx.font = '700 14px Rubik, Arial, sans-serif'; ctx.fillText('ОГРАНИЧЕНИЕ ПЕРЕГРУЗКИ', cx, cy + 90); }
       if (!p.grounded && ralt < 150 && p.vel.y < -15 && !p.gearDown) { ctx.fillStyle = COL.red; ctx.font = '700 16px Rubik, Arial, sans-serif'; ctx.fillText('ЗЕМЛЯ! ВЫВОД!', cx, cy + 110); }
+      // состояние особенностей машины: стреловидность, суперкруиз, УВТ, сопла СВВП
+      var ft = p.feat || {}, fs = [];
+      if (ft.vg) fs.push('КРЫЛО ' + Math.round(20 + 48 * p.sweep) + '°');
+      if (p.superC) fs.push('СУПЕРКРУИЗ');
+      if (ft.tvc) fs.push(p.tvcOn ? 'УВТ ●' : 'УВТ');
+      if (ft.viff && p.flaps) fs.push('СОПЛА ↓');
+      if (fs.length && !p.grounded) { ctx.fillStyle = COL.hud; ctx.font = '700 12px Rubik, Arial, sans-serif'; ctx.fillText(fs.join('   '), cx, cy + 130); }
       // посадочная подсказка
       if (p.gearDown && !p.grounded) this.landingAid(g, ctx);
       // CCIP

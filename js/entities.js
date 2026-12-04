@@ -50,6 +50,11 @@ var SF = window.SF || (window.SF = {});
     this.fuelMax = (spec.fuel || 600) * mods.fuel; this.fuel = this.fuelMax;
     this.radar = (spec.radar || 15000) * mods.radar;
     this.rcs = spec.rcs || 1;
+    // особенности машины (УВТ, стреловидность, суперкруиз…)
+    var ft = this.feat = (SF.FEAT && SF.FEAT[spec.id]) || {};
+    if (ft.fbw) this.rollR *= 1.15;
+    if (ft.rng) { this.fuelMax *= 1.25; this.fuel = this.fuelMax; }
+    if (ft.alt) this.radar *= 1.25;
     this.radius = Math.max(spec.m.L, spec.m.span) * 0.45;
     this.alive = true; this.dead = false;
     this.pos = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.vel = new THREE.Vector3();
@@ -196,7 +201,7 @@ var SF = window.SF || (window.SF = {});
     if (this.speed < 0) this.speed = 0;
     // топливо
     var burn = (0.18 + 0.5 * this.throttle + this.ab * 1.6) * dt * (p.fuel < 50 ? 1 + (50 - p.fuel) / 25 : 1);
-    if (!this.game.infiniteFuel) this.fuel = Math.max(0, this.fuel - burn);
+    if (!this.game.infiniteFuel) this.fuel = Math.max(0, this.fuel - burn * (this.isPlayer ? 0.5 : 1));
     // скорость: по носу + проседание
     var sink = 0;
     if (vtolHover) {
@@ -242,6 +247,7 @@ var SF = window.SF || (window.SF = {});
     if (st) for (var si = 0; si < st.length; si++) { var so = st[si]; if (!so.mesh.visible || so.mesh.userData.hiddenByBay) continue; var wd = SF.WEAPONS[so.id]; if (wd) am += (wd.mass || 100) * so.mesh.position.x; }
     if (this.asymM0 == null) this.asymM0 = am; // стартовая загрузка сбалансирована триммером
     this.asymM = am - this.asymM0; // локальная ось x — влево: масса слева даёт am > 0 → крен влево (rr < 0 — влево)
+    this.ctlP = pitchIn; this.ctlY = yawIn;
     var n = dt > 0.026 ? 2 : 1, h = dt / n;
     for (var i = 0; i < n; i++) this.flightSub(h, c, rollIn, pitchIn, yawIn, eff, ctrlF, lost);
     // РУД и форсаж
@@ -250,7 +256,7 @@ var SF = window.SF || (window.SF = {});
     var abT = c.ab && spec.ab && this.fuel > 0 ? 1 : 0;
     this.ab += (abT - this.ab) * Math.min(1, dt * (abT ? 2.2 : 4)); // форсаж разгорается не мгновенно
     var p = this.parts, burn = (0.18 + 0.5 * (this.spool != null ? this.spool : this.throttle) + this.ab * 1.6) * dt * (p.fuel < 50 ? 1 + (50 - p.fuel) / 25 : 1);
-    if (!this.game.infiniteFuel) this.fuel = Math.max(0, this.fuel - burn);
+    if (!this.game.infiniteFuel) this.fuel = Math.max(0, this.fuel - burn * (this.isPlayer ? 0.5 : 1));
   };
   A.flightSub = function (h, c, rollIn, pitchIn, yawIn, eff, ctrlF, lost) {
     var spec = this.spec, p = this.parts, FM = FMC[spec.cls] || FMC.def, AE = AERO[spec.cls] || AERO.def, w = this.game.world;
@@ -260,8 +266,12 @@ var SF = window.SF || (window.SF = {});
     var right = fB.set(-1, 0, 0).applyQuaternion(this.q);
     var alpha = Math.atan2(-vdir.dot(this.up), vdir.dot(this.fwd)), beta = Math.atan2(vdir.dot(right), vdir.dot(this.fwd));
     // подъёмная сила: линейно до критического угла, дальше срыв
-    var aS = AE.aS * (this.flaps ? 1.1 : 1);
+    var ft = this.feat || {};
+    var aS = AE.aS * (this.flaps ? 1.1 : 1) * (ft.aoa ? 1.12 : 1) * (ft.can ? 1.04 : 1);
     var kL = G / (AE.aS * this.stallU * this.stallU) * (this.flaps ? 1.25 : 1) / this.massF * (1 - lost * 0.45) * (0.65 + 0.35 * Math.min(p.wingL, p.wingR) / 100);
+    // крыло изменяемой стреловидности: раскрыто — больше подъёмной силы и сопротивления, сложено — наоборот
+    var swp = ft.vg ? this.sweep : -1;
+    if (ft.vg) { kL *= 1.18 - 0.28 * swp; aS *= 1.12 - 0.12 * swp; }
     var aa = Math.abs(alpha), cl = aa <= aS ? alpha : Math.sign(alpha) * aS * Math.max(0.45, 1 - 0.55 * Math.min(1, (aa - aS) / aS));
     var agl = this.pos.y - w.ground(this.pos.x, this.pos.z), span = spec.m.span || 12;
     var ge = agl < span ? 1 + 0.12 * (1 - Math.max(0, agl) / span) : 1; // экранный эффект
@@ -272,13 +282,16 @@ var SF = window.SF || (window.SF = {});
     var engF = this.fuel > 0 ? p.engine / 100 : 0, tgt = this.throttle * engF;
     if (this.spool == null) this.spool = tgt;
     this.spool += (tgt - this.spool) * Math.min(1, h / (tgt > this.spool ? AE.spool : AE.spool * 0.6));
-    var thrust = this.thr * this.spool * (1 + (this.abMul - 1) * this.ab * engF) / this.massF * Math.pow(dens, 0.7);
-    // сопротивление: вредное, волновое (трансзвук), индуктивное, от скольжения и срыва
     var mach = v * 2 / 340, trans = mach > 0.88 && mach < 1.12 ? 0.22 * Math.sin(Math.PI * (mach - 0.88) / 0.24) : 0;
-    var drag = this.kDrag * v * v * Math.pow(dens, 0.85) * (1 + trans) * (1 + this.gearT * 0.6 + (this.flaps ? 0.35 : 0) + this.bayT * 0.08 + this.loadKg / 40000 + 3 * beta * beta);
+    var thrust = this.thr * this.spool * (1 + (this.abMul - 1) * this.ab * engF) / this.massF * Math.pow(dens, ft.alt ? 0.35 : 0.7);
+    // суперкруиз: без форсажа тяги хватает на сверхзвук, волновой «горб» меньше
+    this.superC = false;
+    if (ft.sc) { var dry = 1 - this.ab; thrust *= 1 + 0.3 * dry * Math.max(0, Math.min(1, (mach - 0.75) / 0.25)); trans *= 0.5; this.superC = mach > 1 && this.ab < 0.05 && this.spool > 0.85; }
+    // сопротивление: вредное, волновое (трансзвук), индуктивное, от скольжения и срыва
+    var drag = this.kDrag * v * v * Math.pow(dens, 0.85) * (ft.vg ? 1.1 - 0.22 * swp : 1) * (1 + trans) * (1 + this.gearT * 0.6 + (this.flaps ? 0.35 : 0) + this.bayT * 0.08 + this.loadKg / 40000 + 3 * beta * beta);
     var gl = L / G, vR = this.stallU * 2.2 / Math.max(20, v);
-    var induced = 0.0173 * this.thr * gl * gl * this.massF / ge * Math.max(0.3, Math.min(1.6, vR * vR)); // ~ n²/q: на большой скорости вираж почти бесплатен
-    if (aa > aS) drag += this.kDrag * v * v * dens * 6 * (aa - aS);
+    var induced = 0.0173 * this.thr * gl * gl * this.massF / ge * Math.max(0.3, Math.min(1.6, vR * vR)) * (ft.vg ? 0.8 + 0.35 * swp : 1); // ~ n²/q: на большой скорости вираж почти бесплатен
+    if (aa > aS) { drag += this.kDrag * v * v * dens * 6 * (aa - aS); var sa = Math.sin(Math.min(aa, 1.5)), s0 = Math.sin(aS); drag += kL * q2 * 1.2 * (sa * sa - s0 * s0); } // закритика: корпус «плитой» поперёк потока — резкое торможение
     // ускорение
     var liftDir = fC.copy(this.up).addScaledVector(vdir, -this.up.dot(vdir)); if (liftDir.lengthSq() > 1e-6) liftDir.normalize();
     var acc = fD.copy(this.fwd).multiplyScalar(thrust).addScaledVector(vdir, -(drag + induced)).addScaledVector(liftDir, L).addScaledVector(right, Y);
@@ -294,21 +307,31 @@ var SF = window.SF || (window.SF = {});
     alpha = Math.atan2(-vdir.dot(this.up), vdir.dot(this.fwd)); beta = Math.atan2(vdir.dot(right), vdir.dot(this.fwd));
     // ручка задаёт перегрузку (как система управления современного истребителя), педали — скольжение
     var sqm = Math.sqrt(this.massF);
-    var nCap = Math.min(FM.g * (p.controls < 30 ? 0.6 : 1), 1 + this.turnR * 1.15 * eff * ctrlF * (0.55 + 0.45 * p.tail / 100) * v / G / sqm);
+    var nCap = Math.min(FM.g * (p.controls < 30 ? 0.6 : 1), 1 + this.turnR * 1.15 * (ft.can ? 1.08 : 1) * (ft.vg ? 1.12 - 0.17 * swp : 1) * eff * ctrlF * (0.55 + 0.45 * p.tail / 100) * v / G / sqm);
     // ручка в нейтрали — держит траекторию (балансировка), отклонение — перегрузку
     var liftY = Math.max(-1, Math.min(1, fC.y)), n0 = Math.max(-FM.gn, Math.min(nCap, liftY));
     var nT = pitchIn >= 0 ? n0 + pitchIn * (nCap - n0) : n0 + pitchIn * (n0 + FM.gn);
     var aT = nT * G / Math.max(1e-4, kL * q2 * ge);
     var aLim = aS * AE.lim;
+    // УВТ: ручка до упора на скорости ниже «угловой» — закритические углы атаки (кобра, разворот на пятачке)
+    this.tvcOn = false;
+    if (ft.tvc && engF > 0) {
+      aLim = aS * Math.max(AE.lim, 1.15);
+      var nStall = kL * aS * q2 * ge / G;
+      if (pitchIn > 0.85 && nStall < FM.g * 0.9 && v > this.stallU * 0.5) { aLim = aS * 2.3; aT = Math.max(aT, aLim * (pitchIn - 0.85) / 0.15); this.tvcOn = true; }
+      if (aa > aS * 0.9) this.tvcOn = true;
+    }
     this.gLimited = aT > aLim && pitchIn > 0.3;
     aT = Math.max(-aS * 0.6, Math.min(aLim, aT));
-    var kA = Math.min(7, 0.75 / FM.tau);
+    var kA = Math.min(7, 0.75 / FM.tau) * (ft.can ? 1.25 : 1) * (ft.tvc ? 1.2 : 1);
+    // вектор тяги даёт управляемость и на малой скорости
+    if (ft.tvc && engF > 0) kA = Math.max(kA, 2.2 * this.spool);
     var pr = pathUp + kA * (aT - alpha);
-    var bT = -yawIn * AE.bMax * Math.max(0.3, eff);
+    var bT = -yawIn * AE.bMax * Math.max(ft.tvc ? 0.8 : 0.3, eff);
     var yr = pathRight + kA * 0.6 * (beta - bT);
     // крен: на больших углах атаки эффективность элеронов падает; скольжение кренит самолёт
     var hiA = Math.max(0, Math.min(1, (Math.abs(alpha) / aS - 0.6) / 0.4));
-    var rr = rollIn * this.rollR * eff * ctrlF * (0.5 + 0.5 * Math.min(p.wingL, p.wingR) / 100) / sqm * (1 - 0.55 * hiA) - beta * AE.dih;
+    var rr = rollIn * this.rollR * Math.max(eff, ft.tvc && engF > 0 ? 0.6 : 0) * ctrlF * (0.5 + 0.5 * Math.min(p.wingL, p.wingR) / 100) / sqm * (1 - (ft.tvc ? 0.2 : 0.55) * hiA) - beta * AE.dih;
     // несимметричная подвеска: тяжёлое крыло опускается (момент от массы подвесок, растёт с перегрузкой)
     rr -= (this.asymM || 0) * Math.max(0.5, Math.abs(L / G)) * 0.00004 / this.massF;
     // нос «гуляет» от очередей тяжёлой пушки
@@ -317,7 +340,7 @@ var SF = window.SF || (window.SF = {});
     rr = this.rrS;
     // срыв: тряска, сваливание на крыло
     this.aoaWarn = alpha > aS * 0.85;
-    if (alpha > aS * 0.98 && Math.random() < h * 1.2 && !this.rollKick) this.rollKick = (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 1.5);
+    if (!ft.tvc && alpha > aS * 0.98 && Math.random() < h * 1.2 && !this.rollKick) this.rollKick = (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 1.5);
     if (this.rollKick) { rr += this.rollKick; this.rollKick *= Math.exp(-h * 1.6); if (Math.abs(this.rollKick) < 0.05) this.rollKick = 0; }
     if (this.isPlayer && this.game.fx) {
       var buf = Math.max(0, Math.min(1, (Math.abs(alpha) / aS - 0.8) / 0.35));
@@ -345,11 +368,20 @@ var SF = window.SF || (window.SF = {});
     var bT = this.bayOpen ? 1 : 0;
     this.bayT += Math.sign(bT - this.bayT) * Math.min(Math.abs(bT - this.bayT), dt * 0.9);
     if (this.mesh.userData.bayDoors.length) SF.setBay(this.mesh, this.bayT);
-    if (this.mesh.userData.vg.length) {
+    if (this.mesh.userData.vg.length || (this.feat && this.feat.vg)) {
       var sw = Math.max(0, Math.min(1, (this.speed / this.vmaxU - 0.35) / 0.45));
       if (this.flaps || this.gearDown) sw = 0;
       this.sweep += (sw - this.sweep) * Math.min(1, dt * 0.6);
-      SF.setSweep(this.mesh, this.sweep);
+      if (this.mesh.userData.vg.length) SF.setSweep(this.mesh, this.sweep);
+    }
+    // отклонение сопел (УВТ): тангаж и рысканье
+    var np = this.mesh.userData.nozPiv;
+    if (np && np.length && this.feat && this.feat.tvc) {
+      // нос вверх — срез сопла уходит вниз (поворот вокруг x с минусом)
+      var tp = -Math.max(-1, Math.min(1, this.ctlP || 0)) * (this.tvcOn ? 0.35 : 0.12), ty = -Math.max(-1, Math.min(1, this.ctlY || 0)) * 0.1;
+      this.nozP = (this.nozP || 0) + (tp - (this.nozP || 0)) * Math.min(1, dt * 8);
+      this.nozY = (this.nozY || 0) + (ty - (this.nozY || 0)) * Math.min(1, dt * 8);
+      for (var ni = 0; ni < np.length; ni++) { np[ni].rotation.x = this.nozP; np[ni].rotation.y = this.nozY; }
     }
     // внутренние подвески видны только с открытым отсеком
     var st = this.mesh.userData.stores;
@@ -564,6 +596,7 @@ var SF = window.SF || (window.SF = {});
   A.damage = function (amt, attacker, cause) {
     if (!this.alive) return;
     if (this.game.godMode && this.isPlayer) amt *= 0.1;
+    if (this.feat && this.feat.arm) amt *= 0.6;
     this.hp -= amt;
     // видимые попадания: искры, куски обшивки
     var fx = this.game.fx;
@@ -1066,6 +1099,8 @@ var SF = window.SF || (window.SF = {});
       this.cd -= dt;
       if (this.cd < 0) {
         var tg = g.samTarget(this, def.sam.range);
+        // первые ~20 с боя ПВО ищет и сопровождает цель — по игроку не стреляет
+        if (tg && tg.isPlayer && g.time < 30) { tg = null; }
         if (tg) {
           g.launchSam(this, tg, def.sam.missile);
           this.ammo--; this.cd = def.sam.cd * (0.8 + Math.random() * 0.5) / g.difficulty;

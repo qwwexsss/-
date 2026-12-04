@@ -197,7 +197,7 @@ SF.Game = SF.Game || {};
     },
     // старт с авианосца: если цель далеко, авианосная группа подходит ближе (только по воде)
     shiftFleet: function () {
-      var c = this.playerCarrier, x = c.pos.x, z = c.pos.z, best = null, bd = 1e9, want = 16000, self = this;
+      var c = this.playerCarrier, x = c.pos.x, z = c.pos.z, best = null, bd = 1e9, want = 10000, self = this;
       SF.HUD._oaT = null;
       SF.HUD.objAreas(this).filter(function (o) { return o.primary; }).forEach(function (o) { var d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = o; } });
       SF.HUD._oaT = null;
@@ -206,7 +206,7 @@ SF.Game = SF.Game || {};
           if (!e.alive || e.side !== 'red' || e.kind !== 'air' || e.isMissileTarget) return;
           var d = Math.hypot(e.pos.x - x, e.pos.z - z); if (d < bd) { bd = d; best = { x: e.pos.x, z: e.pos.z }; }
         });
-        want = 26000;
+        want = 14000;
       }
       if (!best || bd < want + 2000) return;
       var fleet = this.entities.filter(function (e) { return e.side === 'blue' && (e.kind === 'ship' || (e.kind === 'air' && !e.isPlayer)) && Math.hypot(e.pos.x - x, e.pos.z - z) < 8000; });
@@ -218,7 +218,7 @@ SF.Game = SF.Game || {};
           if (e.kind !== 'ship') return true;
           for (var f = 0.1; f <= 1.001; f += 0.1) { var px = e.pos.x + dx * f, pz = e.pos.z + dz * f; if (self.world.height(px, pz) > -15) return false; }
           return true;
-        }) && sams.every(function (e) { return Math.hypot(e.pos.x - x - dx, e.pos.z - z - dz) > e.def.sam.range + 2000; });
+        }) && sams.every(function (e) { return Math.hypot(e.pos.x - x - dx, e.pos.z - z - dz) > e.def.sam.range * 0.6; });
       };
       while (k > 0 && !ok(k)) k -= 0.04;
       if (k <= 0) return;
@@ -227,6 +227,8 @@ SF.Game = SF.Game || {};
     },
     placePlayer: function (start, m) {
       var p = this.player, b = this.base('blue');
+      var fts = SF.FEAT && SF.FEAT[p.spec.id];
+      if (fts && SF.FEATS) this.killFeed('Особенности: ' + Object.keys(fts).map(function (k) { return SF.FEATS[k] ? SF.FEATS[k].n : k; }).join(', '));
       if (start === 'carrier' && this.playerCarrier) {
         var c = this.playerCarrier;
         p.onCarrier = c; p.grounded = true; p.gearDown = true; p.gearT = 1;
@@ -256,18 +258,18 @@ SF.Game = SF.Game || {};
           var oa = SF.HUD.objAreas(this).filter(function (o) { return o.primary; }), best = null, bd = 1e9;
           oa.forEach(function (o) { var d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; best = o; } });
           SF.HUD._oaT = null;
-          var want = Math.max(5000, Math.min(10000, p.vmaxU * 0.6 * 40));
+          var want = Math.max(5000, Math.min(7500, p.vmaxU * 0.6 * 30));
           if (!best) {
             this.entities.forEach(function (e) {
               if (!e.alive || e.side !== 'red' || e.kind !== 'air' || e.isMissileTarget) return;
               var d = Math.hypot(e.pos.x - x, e.pos.z - z); if (d < bd) { bd = d; best = { x: e.pos.x, z: e.pos.z }; }
             });
-            want = 22000;
+            want = 12000;
           }
           if (best && bd > want + 1500) {
             // не ставим игрока в зону ЗРК: отступаем по линии, пока до всех ПВО > дальность + 1,5 км
             var sams = this.entities.filter(function (e) { return e.side === 'red' && e.def && e.def.sam; });
-            var k = (bd - want) / bd, safe = function (t) { var px = x + (best.x - x) * t, pz = z + (best.z - z) * t; return sams.every(function (e) { return Math.hypot(e.pos.x - px, e.pos.z - pz) > e.def.sam.range + 1500; }); };
+            var k = (bd - want) / bd, safe = function (t) { var px = x + (best.x - x) * t, pz = z + (best.z - z) * t; return sams.every(function (e) { return Math.hypot(e.pos.x - px, e.pos.z - pz) > Math.min(e.def.sam.range * 0.5, 6000); }); };
             while (k > 0 && !safe(k)) k -= 0.03;
             k = Math.max(0, k);
             var mx = (best.x - x) * k, mz = (best.z - z) * k, ox = x, oz = z;
