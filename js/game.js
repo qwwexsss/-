@@ -635,7 +635,7 @@ SF.Game = SF.Game || {};
           if (p.bayT < 0.85) { this.hint(p.bayOpen ? 'Створки открываются…' : 'Откройте бомбовый отсек (B)'); return; }
         }
         var n = Math.min(p.salvo, w.n);
-        for (var i = 0; i < n; i++) this.releaseBomb(p, id, i * (p.spec.cls === 'strategic' || p.spec.cls === 'medium' ? 0.18 : 0.12), k === 'gbomb' ? t : null);
+        for (var i = 0; i < n; i++) this.releaseBomb(p, id, i * (p.spec.cls === 'strategic' || p.spec.cls === 'medium' ? 0.18 : 0.12), t && t.kind !== 'air' ? t : null);
         if (n > 1) this.hint('Сброс серии: ' + n);
         return;
       }
