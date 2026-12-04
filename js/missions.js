@@ -38,9 +38,9 @@ var SF = window.SF || (window.SF = {});
       var n = o.n || 1, list = [], at = o.at || { x: 0, z: 0 }, alt = o.alt || 4000;
       // реализм: противник, появившийся по ходу боя, не возникает рядом — он подходит издалека
       if (side === 'red' && g.time > 2 && g.player && !o.near && !(SF.AC[id] && SF.AC[id].cls === 'special')) {
-        var pp = g.player.pos, ddx = at.x - pp.x, ddz = at.z - pp.z, dd = Math.hypot(ddx, ddz) || 1, minD = o.minD || 15000;
+        var pp = g.player.pos, ddx = at.x - pp.x, ddz = at.z - pp.z, dd = Math.hypot(ddx, ddz) || 1, minD = o.minD || 9000;
         var rot = (Math.random() - 0.5) * 0.5, ca = Math.cos(rot), sa = Math.sin(rot), rx = ddx * ca - ddz * sa, rz = ddx * sa + ddz * ca;
-        var nd = Math.max(Math.min(dd, 22000), minD + Math.random() * 4000);
+        var nd = Math.max(Math.min(dd, 13000), minD + Math.random() * 3000);
         at = { x: pp.x + rx / dd * nd, z: pp.z + rz / dd * nd };
         if (o.ai && !o.hdg && !o.toward) o.toward = { x: pp.x, z: pp.z };
         if (o.ai && o.ai.mode === 'cap') o.ai = Object.assign({}, o.ai, { mode: 'intercept' });
@@ -185,7 +185,7 @@ var SF = window.SF || (window.SF = {});
       o = o || {};
       var alt = o.alt || 6000, route = [];
       // короче ожидание: налёт противника начинается не дальше ~22 км от цели
-      if (side === 'red' && !o.via && Math.hypot(from.x - target.x, from.z - target.z) > 22000) from = K.toward(target, from, 22000);
+      if (side === 'red' && !o.via && Math.hypot(from.x - target.x, from.z - target.z) > 14000) from = K.toward(target, from, 14000);
       (o.via || []).forEach(function (p) { route.push({ x: p.x, y: alt, z: p.z }); });
       route.push({ x: target.x, y: alt, z: target.z, cb: o.onTarget });
       if (o.back) route.push({ x: o.back.x, y: alt, z: o.back.z });
@@ -265,7 +265,7 @@ var SF = window.SF || (window.SF = {});
     win: 'Все наземные цели уничтожены', fail: 'Потеря самолёта',
     intro: [['tower', 'Борт 1, полоса свободна. Цель — РЛС на острове к северо-востоку, отметка A на карте.'], ['cmd', 'Наведение: R — захват, Enter — пуск, пробел — пушка.']],
     build: function (g) {
-      var a = K.land(g, K.toward(K.B(g, 'blue'), K.P(g, 'A'), 15000));
+      var a = K.land(g, K.toward(K.B(g, 'blue'), K.P(g, 'A'), 8000));
       K.unit(g, 'radar', 'red', a, { group: 'tgt' });
       K.scatter(g, 'aaa', 'red', a, 500, 2, { group: 'tgt' });
       K.scatter(g, 'truck', 'red', K.off(a, 600, 300), 200, 3, { group: 'trucks' });
@@ -485,8 +485,8 @@ var SF = window.SF || (window.SF = {});
     build: function (g) {
       var c = K.water(g, K.P(g, 'D', 8000, 12000), -40);
       K.fleet(g, 'blue', c, ['carrier', 'destroyer', 'frigate', 'cruiser'], { group: 'cvn', speed: 5, hdg: -0.5, carrierName: 'Авианосец «Атлантика»' });
-      g.radioText('carrier', 'ТРЕВОГА! Низколетящие цели в 30 километрах! Дежурный экипаж — немедленный взлёт!', 1);
-      var from = K.toward(c, K.P(g, 'C'), 28000);
+      g.radioText('carrier', 'ТРЕВОГА! Низколетящие цели в 15 километрах! Дежурный экипаж — немедленный взлёт!', 1);
+      var from = K.toward(c, K.P(g, 'C'), 16000);
       K.air(g, 'su24m', 'red', { at: from, alt: 300, n: 4, role: 'ship', ai: { mode: 'ship', targetGroup: 'cvn', cruise: 0.7 }, group: 'strike', label: 'Ударный самолёт' });
       K.air(g, 'mig29smt', 'red', { at: K.off(from, 1500, -1500), alt: 1200, n: 2, ai: { mode: 'escort' }, group: 'esc' });
       K.obj(g, { type: 'destroy', group: 'strike', text: 'Уничтожить ударные самолёты до пуска ракет' });
@@ -501,9 +501,9 @@ var SF = window.SF || (window.SF = {});
     ac: ['fa18e', 'fa18f', 'f35a', 'f15ex', 'f16c', 'ea18g'], rec: 'fa18f', map: 'pacific', time: 'day', weather: 'clear', start: 'carrier', reward: 3200,
     win: 'Крейсер и эсминцы потоплены', fail: 'Потеря самолёта',
     build: function (g) {
-      var c = K.P(g, 'D', -15000, 18000);
-      K.fleet(g, 'blue', c, ['carrier', 'destroyer'], { group: 'cvn', speed: 6, hdg: 0.9 });
       var e = K.P(g, 'A', 4000, -2000);
+      var c = K.water(g, K.toward(e, K.P(g, 'D', -15000, 18000), 17000), -40);
+      K.fleet(g, 'blue', c, ['carrier', 'destroyer'], { group: 'cvn', speed: 6, hdg: 0.9 });
       K.fleet(g, 'red', e, ['cruiser', 'destroyer', 'destroyer', 'frigate'], { group: 'efleet', to: K.P(g, 'D'), speed: 8 });
       K.fleet(g, 'red', K.off(e, 3000, 4000), ['transport', 'transport'], { group: 'conv', speed: 7, to: K.P(g, 'B') });
       K.wing(g, 'fa18e', 1, { role: 'ship' });
@@ -600,7 +600,7 @@ var SF = window.SF || (window.SF = {});
     ac: ['a10c', 'av8b', 'f16c', 'fa18e', 'f15e'], rec: 'a10c', map: 'north', time: 'day', weather: 'cloudy', start: 'air', reward: 2800,
     win: 'Колонна дошла до пункта назначения', fail: 'Потеряно больше половины колонны',
     build: function (g) {
-      var from = K.B(g, 'blue', 3000, -3000), to = K.P(g, 'D');
+      var from = K.B(g, 'blue', 3000, -3000), to = K.land(g, K.toward(from, K.P(g, 'D'), 7000));
       var mid = K.mid(from, to, 0.5);
       K.convoy(g, 'blue', from, mid, ['apc', 'truck', 'truck', 'tank', 'truck', 'truck'], { group: 'convoy', speed: 7, next: [to], onArrive: function () { K.flag(g, 'arrived', 1); }, fight: 0.6, hpMul: 3.5 });
       g.mission.playerStart = { x: from.x - 1500, z: from.z + 1500, alt: 1800, hdg: K.hdg(from, to) };
@@ -622,7 +622,7 @@ var SF = window.SF || (window.SF = {});
     win: 'C-130 долетел до точки сброса', fail: 'C-130 сбит',
     escortGroup: 'herc',
     build: function (g) {
-      var home = K.B(g, 'blue'), dz = K.P(g, 'D');
+      var home = K.B(g, 'blue'), dz = K.land(g, K.toward(home, K.P(g, 'D'), 13000));
       var start = K.toward(home, dz, 5000);
       var h = K.air(g, 'c130', 'blue', { at: start, alt: 2500, group: 'herc', label: 'C-130 «Пеликан»', ai: { mode: 'route', route: [{ x: dz.x, y: 1500, z: dz.z }], cruise: 0.85 }, hpMul: 1.2, objective: true });
       h[0].ai.onArrive = function () { K.flag(g, 'delivered', 1); g.radioText('lead', 'Груз сброшен! Разворачиваемся домой.'); for (var i = 0; i < 4; i++) g.fx.parachute(h[0].pos.clone().addScaledVector(h[0].fwd, -20), h[0].vel.clone().multiplyScalar(0.5), true); };
@@ -640,7 +640,7 @@ var SF = window.SF || (window.SF = {});
     ac: ['c130'], rec: 'c130', map: 'north', time: 'day', weather: 'wind', start: 'runway', reward: 2400,
     win: 'Не менее 4 грузов в зонах сброса', fail: 'Потеря самолёта',
     build: function (g) {
-      var hb = K.B(g, 'blue'), a = K.land(g, K.toward(hb, K.P(g, 'D'), 7000)), b = K.land(g, K.off(a, 2500, -2000)), c = K.land(g, K.toward(hb, K.P(g, 'C'), 12000));
+      var hb = K.B(g, 'blue'), a = K.land(g, K.toward(hb, K.P(g, 'D'), 7000)), b = K.land(g, K.off(a, 2500, -2000)), c = K.land(g, K.toward(hb, K.P(g, 'C'), 9000));
       [a, b, c].forEach(function (p) { K.unit(g, 'dropzone', 'blue', p, { group: 'dz' }); K.scatter(g, 'infantry', 'blue', p, 200, 2, { group: 'garrison' }); });
       K.scatter(g, 'aaa', 'red', K.mid(a, c, 0.5), 900, 2, { group: 'ad' });
       K.air(g, 'f16c', 'blue', { at: K.B(g, 'blue', 2000, -2000), alt: 3000, n: 2, ai: { mode: 'escort' }, group: 'esc' }).forEach(function (e) { e.ai.escort = g.player; });
@@ -743,7 +743,7 @@ var SF = window.SF || (window.SF = {});
       var from = K.toward(c, K.P(g, 'B'), 70000);
       K.raid(g, 'tu95ms', 'red', from, c, 3, { group: 'bears', alt: 8000, cruise: 0.8, role: 'cruise', label: 'Дальний бомбардировщик', onTarget: function () { K.flag(g, 'breach', 1); } });
       g.groupAll('bears').forEach(function (b) { b.ai.route[b.ai.route.length - 1] = { x: K.toward(c, from, 30000).x, y: 8000, z: K.toward(c, from, 30000).z, cb: function () { K.flag(g, 'breach', 1); } }; });
-      g.radioText('carrier', 'Неопознанная группа, 70 километров, курс на соединение. На запросы не отвечают.', 2);
+      g.radioText('carrier', 'Неопознанная группа, 15 километров, курс на соединение. На запросы не отвечают.', 2);
       K.obj(g, { type: 'destroy', group: 'bears', text: 'Перехватить бомбардировщики', failIf: function (g) { return K.flag(g, 'breach') && 'Бомбардировщик вышел на рубеж пуска'; } });
       K.obj(g, { type: 'protect', group: 'cvn', min: 1, text: 'Авианосец должен уцелеть', unit: 'carrier' });
       K.landObj(g, true, 'Посадка на авианосец');
@@ -839,9 +839,9 @@ var SF = window.SF || (window.SF = {});
     ac: ['su27sm', 'mig29smt', 'su30sm2', 'su35s', 'mig31bm'], rec: 'su27sm', map: 'north', time: 'day', weather: 'cloudy', start: 'runway', reward: 2000,
     win: 'Нарушители уничтожены', fail: 'Цели прорвались к району',
     build: function (g) {
-      var t = K.land(g, K.toward(K.B(g, 'blue'), K.P(g, 'D'), 14000));
+      var t = K.land(g, K.toward(K.B(g, 'blue'), K.P(g, 'D'), 7000));
       K.factory(g, 'blue', t, { group: 'site', ad: false });
-      var from = K.toward(t, K.P(g, 'B'), 22000);
+      var from = K.toward(t, K.P(g, 'B'), 14000);
       K.raid(g, 'f15e', 'red', from, t, 2, { group: 'intr', alt: 5000, role: 'strike', bombTargets: 'site', label: 'Нарушитель' });
       K.air(g, 'f16c', 'red', { at: K.off(from, 800, 800), alt: 5600, n: 2, ai: { mode: 'escort' }, group: 'esc' }).forEach(function (e) { e.ai.escort = g.groupAll('intr')[0]; });
       K.wing(g, null, 1);
@@ -907,7 +907,7 @@ var SF = window.SF || (window.SF = {});
     build: function (g) {
       var home = K.B(g, 'blue'), line = K.P(g, 'D'), tgt = K.P(g, 'A');
       K.airbase(g, 'red', tgt, { group: 'tgt' });
-      var start = K.toward(line, home, 15000);
+      var start = K.toward(line, home, 7000);
       var ps = K.toward(start, home, 700); g.mission.playerStart = { x: ps.x, z: ps.z, alt: 8300, hdg: K.hdg(start, line) };
       var b = K.raid(g, 'tu95ms', 'blue', start, line, 2, { group: 'bears', alt: 8000, role: 'cruise', back: home, label: 'Ту-95МС' });
       b.forEach(function (x) { x.ai.route[0].cb = function (ac) { if (K.flag(g, 'launch')) return; K.flag(g, 'launch', 1); g.radioText('bomber', 'Рубеж пуска. Пуск! Ракеты пошли.'); g.groupAlive('bears').forEach(function (bb) { for (var i = 0; i < 3; i++) { var c = g.spawnAir('cruiseT', 'blue', { pos: bb.pos.clone().add(V3(0, -40, 0)), hdg: K.hdg(bb.pos, tgt), group: 'cm', label: 'Крылатая ракета', ai: { mode: 'cruise', targetGroup: 'tgt', alt: 80 }, dmg: 400, speed: SF.toU(800) }); c.isMissileTarget = true; } }); }; });
@@ -940,10 +940,10 @@ var SF = window.SF || (window.SF = {});
     build: function (g) {
       var c = K.water(g, K.P(g, 'D', -12000, 10000), -40);
       K.fleet(g, 'blue', c, ['carrier', 'landing', 'landing', 'destroyer', 'frigate'], { group: 'conv', speed: 6, hdg: 0.3, carrierName: 'Тяжёлый авианесущий крейсер' });
-      var sub = K.unit(g, 'sub', 'red', K.water(g, K.off(c, 9000, 14000), -50), { group: 'sub', hdg: 2, speed: 4 });
+      var sub = K.unit(g, 'sub', 'red', K.water(g, K.off(c, 4500, 6000), -50), { group: 'sub', hdg: 2, speed: 4 });
       sub.hidden = true;
-      K.later(g, 60, function () { g.radioText('carrier', 'Акустики фиксируют подводную лодку к северу! Она всплывает на перископную глубину — атакуйте, пока видна!'); sub.hidden = false; sub.pos.y = 0; K.cruiseSalvo(g, 'red', sub.pos, 'conv', 2, { group: 'sm' }); });
-      K.later(g, 120, function () { g.radio('awacs', 'contact'); K.air(g, 'fa18e', 'red', { at: K.toward(c, K.B(g, 'red'), 40000), alt: 600, n: 2, role: 'ship', ai: { mode: 'ship', targetGroup: 'conv' }, group: 'strike' }); });
+      K.later(g, 30, function () { g.radioText('carrier', 'Акустики фиксируют подводную лодку к северу! Она всплывает на перископную глубину — атакуйте, пока видна!'); sub.hidden = false; sub.pos.y = 0; K.cruiseSalvo(g, 'red', sub.pos, 'conv', 2, { group: 'sm' }); });
+      K.later(g, 75, function () { g.radio('awacs', 'contact'); K.air(g, 'fa18e', 'red', { at: K.toward(c, K.B(g, 'red'), 40000), alt: 600, n: 2, role: 'ship', ai: { mode: 'ship', targetGroup: 'conv' }, group: 'strike' }); });
       K.obj(g, { type: 'protect', group: 'conv', min: 3, text: 'Сохранить минимум 3 корабля конвоя' });
       K.obj(g, { type: 'destroy', group: 'sub', text: 'Уничтожить подводную лодку (бомбы/ракеты по всплывшей лодке)' });
       K.obj(g, { type: 'destroy', group: 'strike', text: 'Сбить ударную группу', hidden: false });
@@ -959,7 +959,7 @@ var SF = window.SF || (window.SF = {});
       K.airbase(g, 'blue', K.off(b, 1500, 900), { group: 'home', ad: false, radar: false });
       K.scatter(g, 'aaa', 'blue', b, 900, 3, { group: 'homead' });
       var from = K.B(g, 'red');
-      g.radioText('tower', 'Воздушная тревога! Групповые цели с юго-востока, сорок километров! Взлёт немедленно!', 1);
+      g.radioText('tower', 'Воздушная тревога! Групповые цели с юго-востока, пятнадцать километров! Взлёт немедленно!', 1);
       K.raid(g, 'f15e', 'red', K.toward(b, from, 42000), K.off(b, 1500, 900), 2, { group: 'w1', alt: 3000, role: 'strike', bombTargets: 'home' });
       K.later(g, 90, function () { K.raid(g, 'tornado', 'red', K.toward(b, K.P(g, 'C'), 40000), K.off(b, 1500, 900), 3, { group: 'w2', alt: 900, role: 'strike', bombTargets: 'home' }); g.radio('awacs', 'contact'); });
       K.later(g, 170, function () { K.air(g, 'f16c', 'red', { at: K.toward(b, from, 30000), alt: 5000, n: 2, ai: { mode: 'intercept' }, group: 'w3' }); g.radioText('awacs', 'Истребители противника идут на зачистку!'); });
@@ -1074,7 +1074,7 @@ var SF = window.SF || (window.SF = {});
     ac: ['tu160m', 'tu95ms', 'tu22m3', 'pakda', 'm50'], rec: 'tu160m', map: 'pacific', time: 'night', weather: 'clear', start: 'runway', reward: 4200,
     win: 'База поражена и самолёт вернулся', fail: 'Потеря самолёта',
     build: function (g) {
-      var t = K.land(g, K.toward(K.B(g, 'blue'), K.B(g, 'red'), 30000));
+      var t = K.land(g, K.toward(K.B(g, 'blue'), K.B(g, 'red'), 10000));
       K.airbase(g, 'red', t, { group: 'tgt' });
       K.unit(g, 'cmd', 'red', K.off(t, 1200, -800), { group: 'tgt' });
       K.sams(g, 'red', K.off(t, -2500, 2500), { group: 'ad', long: true });
@@ -1109,8 +1109,8 @@ var SF = window.SF || (window.SF = {});
     win: 'Бомбардировщики сбиты, гражданский борт цел', fail: 'Сбит гражданский самолёт или прорыв',
     build: function (g) {
       var home = K.B(g, 'blue'), from = K.water(g, K.P(g, 'B'), -30);
-      var tgt = K.land(g, K.toward(home, K.P(g, 'city'), 15000));
-      from = K.toward(tgt, from, 22000);
+      var tgt = K.land(g, K.toward(home, K.P(g, 'city'), 7000));
+      from = K.toward(tgt, from, 14000);
       K.unit(g, 'factory', 'blue', tgt, { group: 'site', label: 'Порт и НПЗ' });
       K.raid(g, 'tu22m3', 'red', from, tgt, 2, { group: 'bmb', alt: 7000, role: 'bomber', bombTargets: 'site' });
       var civ = g.spawnAir('kc135', 'neutral', { pos: V3(from.x - 6000, 9000, from.z + 5000), hdg: K.hdg(from, home), group: 'civ', label: 'Гражданский борт', ai: { mode: 'route', route: [{ x: home.x, y: 9000, z: home.z }] } });
@@ -1142,7 +1142,7 @@ var SF = window.SF || (window.SF = {});
     win: 'Десантные корабли потоплены', fail: 'Десант высадился',
     build: function (g) {
       var e = K.water(g, K.P(g, 'C'), -40), beach = K.P(g, 'A');
-      g.mission.playerStart = (function () { var q = K.toward(e, K.B(g, 'blue'), 23000); return { x: q.x, z: q.z, alt: 3000, hdg: K.hdg(q, e) }; })();
+      g.mission.playerStart = (function () { var q = K.toward(e, K.B(g, 'blue'), 9000); return { x: q.x, z: q.z, alt: 3000, hdg: K.hdg(q, e) }; })();
       var f = K.fleet(g, 'red', e, ['landing', 'landing', 'destroyer', 'frigate', 'landing'], { group: 'amph', speed: 9, to: beach });
       f.forEach(function (s) { if (s.type === 'landing') s.onArrive = function () { K.flag(g, 'landed', 1); }; });
       g.groupAll('amph').forEach(function (s) { if (s.type === 'landing') { s.group = 'amph'; } });

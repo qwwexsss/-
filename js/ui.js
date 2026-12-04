@@ -383,6 +383,8 @@ var SF = window.SF || (window.SF = {});
       h += '</div><div class="hview"><div class="hint3d">Перетаскивайте для вращения · колесо — масштаб</div></div><div class="hinfo">';
       h += '<h1>' + esc(spec.name) + '</h1><div class="mtags"><span class="tag">' + SF.NATIONS[spec.nation].name + '</span><span class="tag">' + SF.CLASSES[spec.cls] + '</span><span class="tag">Ранг ' + spec.tier + '</span></div>';
       if (spec.hist) h += '<p class="small">' + esc(spec.hist) + '</p>';
+      var fts = SF.FEAT && SF.FEAT[acId];
+      if (fts) { h += '<div class="hsec feats"><b>Особенности</b>'; Object.keys(fts).forEach(function (k) { var f = SF.FEATS[k]; if (f) h += '<div class="small"><span class="tag">' + f.s + '</span> <b>' + esc(f.n) + '</b> — ' + esc(f.d) + '</div>'; }); h += '</div>'; }
       if (!unlocked) { var um = SF.MISSION[spec.unlock]; h += '<div class="lockbox">🔒 Откроется сразу после миссии «' + (um ? esc(um.name) + '» (' + SF.CAMPS[um.camp] + ')' : spec.unlock + '»') + '</div>'; }
       h += this.statBars(acId);
       var cmp = this.compareAc;

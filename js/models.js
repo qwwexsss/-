@@ -1182,8 +1182,12 @@ var SF = window.SF || (window.SF = {});
     });
     // сопла
     var flames = [];
+    var nozPiv = [];
     P.noz.forEach(function (n) {
       var len = n.r * (BB ? 1.15 : 1.6);
+      // всё сопло (с факелом) — в шарнире на срезе двигателя: так его можно отклонять (управляемый вектор тяги)
+      var gw = g; g = new THREE.Group(); g.position.set(n.x, n.y, n.z); gw.add(g); nozPiv.push(g);
+      n = { x: 0, y: 0, z: 0, r: n.r, sq: n.sq, small: n.small, w: n.w, h: n.h };
       var noz = nozzleMesh(g, n, len);
       noz.rotation.x = Math.PI / 2; if (n.sq) noz.rotation.y = Math.PI / 4;
       noz.position.set(n.x, n.y, n.z - len * 0.35); g.add(noz);
@@ -1203,6 +1207,7 @@ var SF = window.SF || (window.SF = {});
         fl.position.set(n.x, n.y, n.z - len * 0.85);
         fl.visible = false; g.add(fl); flames.push(fl);
       }
+      g = gw;
     });
     if (P.harrierNoz) {
       [1, -1].forEach(function (s) { [0.33, 0.5].forEach(function (f) { cyl(dark, s * W * 0.62, -H * 0.25, P.zf(f), W * 0.15, W * 0.4, 'd', 6); }); });
@@ -1387,7 +1392,7 @@ var SF = window.SF || (window.SF = {});
     addInsignia(g, spec, P);
 
     g.userData = {
-      P: P, body: body, flames: flames, gear: gear, gearH: gearH, props: propsArr, vg: vgPiv, bayDoors: bayDoors, bayOpen: 0,
+      P: P, body: body, flames: flames, nozPiv: nozPiv, gear: gear, gearH: gearH, props: propsArr, vg: vgPiv, bayDoors: bayDoors, bayOpen: 0,
       hard: hard, radius: Math.max(L, m.span) * 0.5, spec: spec, stores: []
     };
     SF.paint(g, opts.skin || null, spec);
