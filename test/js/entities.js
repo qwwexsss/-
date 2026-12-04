@@ -90,6 +90,7 @@ var SF = window.SF || (window.SF = {});
     this.smokeT = 0; this.killer = null;
     this.mesh = SF.buildAircraft(spec, { skin: o.skin, loadout: this.loadout, shadow: this.isPlayer, noGear: true, lod: !this.isPlayer });
     if (o.tail) SF.setTailNumber(this.mesh, o.tail);
+    else if (spec.nation === 'ru' && this.mesh.userData.P && this.mesh.userData.P.comps) SF.setTailNumber(this.mesh, ('0' + (o.player ? 1 : 2 + Math.floor(Math.random() * 97))).slice(-2));
     if (this.isPlayer && SF.Game.quality !== 'low') this.mesh.userData.body.castShadow = true;
     game.scene.add(this.mesh);
     this.ai = this.isPlayer ? null : new SF.AI(this, o.ai || {});

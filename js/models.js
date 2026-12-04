@@ -100,6 +100,12 @@ var SF = window.SF || (window.SF = {});
           ' vec3 op = vOP; vec3 an = abs(normalize(vON));\n' +
           ' if (vCF > 0.0) { float n1 = sfF(op.xz * vCF * 0.9 + vec2(7.0, 0.0) + op.y * vCF * 0.35); float e = fwidth(n1) * 1.2 + 0.006;\n' +
           '   vec3 c = mix(diffuseColor.rgb, vCA, smoothstep(0.44 - e, 0.44 + e, n1)); diffuseColor.rgb = mix(c, vCB, smoothstep(0.62 - e, 0.62 + e, n1)); }\n' +
+          ' else if (vCF < 0.0) { // «сплиттер»: угловатые пятна с прямыми границами (ячейки Вороного)\n' +
+          '   float sc = -vCF; vec2 p = op.xz * sc + vec2(op.y * sc * 0.6, op.y * sc * 0.25); vec2 i0 = floor(p); float d1 = 9.0, d2 = 9.0, h1 = 0.0, h2 = 0.0;\n' +
+          '   for (int yy = -1; yy <= 1; yy++) for (int xx = -1; xx <= 1; xx++) { vec2 cc = i0 + vec2(float(xx), float(yy)); vec2 pt = cc + vec2(sfH(cc), sfH(cc + 17.3)) * 0.85;\n' +
+          '     float d = dot(p - pt, p - pt); float h = sfH(cc + 3.1); if (d < d1) { d2 = d1; h2 = h1; d1 = d; h1 = h; } else if (d < d2) { d2 = d; h2 = h; } }\n' +
+          '   vec3 b0 = diffuseColor.rgb; vec3 k1 = h1 < 0.4 ? b0 : (h1 < 0.72 ? vCA : vCB); vec3 k2 = h2 < 0.4 ? b0 : (h2 < 0.72 ? vCA : vCB);\n' +
+          '   float g = sqrt(d2) - sqrt(d1); float e = fwidth(g) * 1.2 + 0.003; diffuseColor.rgb = mix(k2, k1, 0.5 + 0.5 * smoothstep(0.0, e, g)); }\n' +
           ' float L = sfLine(op.z / 1.35 + 0.17, 0.006) + sfLine(op.z / 0.45, 0.004) * 0.25 * step(0.6, sfH(floor(vec2(op.z / 1.35, op.x / 1.7))));\n' +
           ' L += sfLine(op.x / 1.7 + 0.5, 0.006) * smoothstep(0.5, 0.7, an.y) + sfLine(op.y / 0.95 + 0.3, 0.006) * smoothstep(0.5, 0.7, an.x);\n' +
           ' float rv = sfLine(op.z / 0.11, 0.08) * sfLine(op.z / 1.35 + 0.17 + 0.03, 0.03) * 0.5;\n' +
@@ -110,7 +116,7 @@ var SF = window.SF || (window.SF = {});
           '}')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.82 + 0.4 * sfGrime), 0.3, 0.95);');
     };
-    MAT.body.customProgramCacheKey = function () { return 'sfbody2'; };
+    MAT.body.customProgramCacheKey = function () { return 'sfbody3'; };
     // остекление: прозрачное, с отражением неба и радужным отливом напыления (как на настоящих фонарях)
     MAT.glass = new THREE.MeshPhysicalMaterial({ color: 0x34495e, metalness: 0.0, roughness: 0.04, transparent: true, opacity: 0.55, envMapIntensity: 2.2, clearcoat: 1, clearcoatRoughness: 0.03,
       iridescence: 0.8, iridescenceIOR: 1.6, iridescenceThicknessRange: [180, 520], side: THREE.DoubleSide, depthWrite: false });
@@ -454,7 +460,11 @@ var SF = window.SF || (window.SF = {});
         P.gearX = 1.4 * k; W = 2.4 * k; H = 1.3 * k; P.noseT = 0.13;
         break;
       case 'flanker':
-        C.push(comp(0, 2.2, 0, [[0, 0.02, -0.05, 0.02, 0.02], [0.04, 0.28, 0, 0.28, 0.28], [0.1, 0.5, 0.08, 0.5, 0.5], [0.17, 0.62, 0.15, 0.62, 0.6], [0.24, 0.7, 0.2, 0.74, 0.62],
+        if (m.su35) // Су-35: опущенный нос, высокий «горб» за кабиной, толстая хвостовая балка
+          C.push(comp(0, 2.2, 0, [[0, 0.03, -0.3, 0.03, 0.03], [0.03, 0.24, -0.22, 0.24, 0.24], [0.07, 0.4, -0.12, 0.4, 0.4], [0.12, 0.52, -0.02, 0.52, 0.52], [0.17, 0.62, 0.06, 0.64, 0.6],
+            [0.23, 0.7, 0.1, 0.82, 0.62], [0.3, 0.76, 0.12, 0.94, 0.6], [0.38, 0.77, 0.12, 0.9, 0.52], [0.48, 0.72, 0.12, 0.72, 0.46], [0.6, 0.62, 0.1, 0.54, 0.4], [0.72, 0.52, 0.08, 0.42, 0.36],
+            [0.86, 0.45, 0.05, 0.34, 0.32], [0.98, 0.4, 0.03, 0.3, 0.3], [1.07, 0.16, 0.03, 0.16, 0.16]]));
+        else C.push(comp(0, 2.2, 0, [[0, 0.02, -0.05, 0.02, 0.02], [0.04, 0.28, 0, 0.28, 0.28], [0.1, 0.5, 0.08, 0.5, 0.5], [0.17, 0.62, 0.15, 0.62, 0.6], [0.24, 0.7, 0.2, 0.74, 0.62],
           [0.32, 0.74, 0.2, 0.78, 0.6], [0.42, 0.72, 0.2, 0.68, 0.5], [0.55, 0.6, 0.2, 0.5, 0.4], [0.7, 0.5, 0.15, 0.36, 0.35], [0.85, 0.42, 0.1, 0.3, 0.3], [0.98, 0.34, 0.1, 0.25, 0.25], [1.06, 0.12, 0.1, 0.12, 0.12]]));
         C.push(comp(0, 3, 0.55, [[0.19, 0.55, 0.15, 0.1, 0.1], [0.27, 1.0, 0.12, 0.15, 0.12], [0.35, 1.6, 0.1, 0.2, 0.15], [0.44, 2.25, 0.08, 0.26, 0.2], [0.6, 2.3, 0.05, 0.3, 0.25], [0.78, 2.0, 0.05, 0.28, 0.25], [0.9, 1.5, 0.05, 0.2, 0.2], [0.97, 0.8, 0.05, 0.15, 0.15]]));
         C.push(comp(1.1, 2.8, 0, [[0.38, 0.46, -0.6, 0.52, 0.52], [0.395, 0.55, -0.6, 0.6, 0.6], [0.55, 0.58, -0.55, 0.62, 0.58], [0.75, 0.58, -0.45, 0.58, 0.55], [0.92, 0.55, -0.35, 0.52, 0.52], [0.97, 0.5, -0.33, 0.48, 0.48]]));
@@ -465,7 +475,8 @@ var SF = window.SF || (window.SF = {});
         P.ventral = [{ x: 1.4 * k, y: -0.95 * k, t: 0.72, h: 0.9 * k, r: 1.6 * k, tc: 0.7 * k, sw: 0.7 * k, cant: 15 }];
         P.noz.push({ x: 1.1 * k, y: -0.35 * k, z: zf(0.98), r: 0.48 * k }, { x: -1.1 * k, y: -0.35 * k, z: zf(0.98), r: 0.48 * k });
         P.intakes.push({ x: 1.1 * k, y: -0.6 * k, z: zf(0.38) - 0.1, l: 0.2, w: 0.95 * k, h: 1.0 * k, pair: 1, rect: 1 });
-        P.canopy = canopy(0.17, m.tandem ? 0.38 : 0.33, 0.95, 1.15);
+        P.canopy = m.su35 ? canopy(0.165, 0.32, 1.0, 1.25) : canopy(0.17, m.tandem ? 0.38 : 0.33, 0.95, 1.15);
+        if (m.su35) P.tipPods = { l: L * 0.16, r: 0.2 * k }; // контейнеры РЭБ «Хибины» на законцовках
         if (m.canard) P.cn = { o: V(0.75 * k, 0.15 * k, zf(0.3)), s: 1.65 * k, sw: 1.3 * k, r: 1.7 * k, t: 0.6 * k };
         P.irst = { x: 0.18 * k, z: zf(0.165), r: 0.17 * k };
         P.gearX = 2.0 * k; W = 1.5 * k; H = 1.4 * k; P.noseT = 0.12; P.nac = { x: 1.1 * k, w: 1.1 * k, h: 1.1 * k, y: -0.6 * k };
@@ -1502,6 +1513,8 @@ var SF = window.SF || (window.SF = {});
     if (factoryCamo === 3) camoCols = [new THREE.Color(0xb8a684), new THREE.Color(0x8e7a57), new THREE.Color(0x6f6648)];
     if (factoryCamo === 4) camoCols = [new THREE.Color(0xaabdd0), new THREE.Color(0x6c8aad), new THREE.Color(0xe0e8ef)]; // «голубой» камуфляж Су-27
     if (factoryCamo === 5) camoCols = [new THREE.Color(0xa9b3bc), new THREE.Color(0x6c7986), new THREE.Color(0x8b96a1)]; // двухтонный серый МиГ-29
+    if (factoryCamo === 6) camoCols = [new THREE.Color(0xb7c1ca), new THREE.Color(0x4d5b6b), new THREE.Color(0x7f8e9d)]; // угловатый «сплиттер» Су-35С: светло-серый, тёмно-сине-серый, средний
+    if (factoryCamo === 6) cN = new THREE.Color(0x52575c); // тёмный радиопрозрачный обтекатель
     var sc = skin ? skin.cols.map(function (c) { return new THREE.Color(c); }) : null;
     // низ/верх по геометрии (нормали разных частей ориентированы по-разному): грань ниже средней высоты своей ячейки — нижняя
     var cellY = {}, cellK = function (x, z) { return Math.floor(x / 0.7) + ',' + Math.floor(z / 0.7); };
@@ -1519,8 +1532,9 @@ var SF = window.SF || (window.SF = {});
         else if (skin.pat === 'stripes') { tmp.copy(sc[(Math.floor(cz * 0.6 + Math.abs(cx) * 0.3) % 2 + 2) % 2]); }
         else { tmp.copy(low ? sc[1] : sc[0]); if (skin.id === 'redstar' && role === 'w' && !low) tmp.copy(Math.abs(cx) > 3 ? sc[1] : sc[0]); }
       } else if (camoCols) {
-        tmp.copy(camoCols[0]); tA.copy(camoCols[1]); tB.copy(camoCols[2]); camo = camoF;
-        if (low && factoryCamo >= 4) { tmp.copy(camoCols[2]).lerp(c1, 0.3); camo = 0; }
+        tmp.copy(camoCols[0]); tA.copy(camoCols[1]); tB.copy(camoCols[2]); camo = factoryCamo === 6 ? -camoF * 1.7 : camoF;
+        if (low && factoryCamo === 6) { tmp.set(0xc3cbd2); camo = 0; }
+        else if (low && factoryCamo >= 4) { tmp.copy(camoCols[2]).lerp(c1, 0.3); camo = 0; }
         if (low && (factoryCamo === 1 || factoryCamo === 3)) { tmp.copy(belly); camo = 0; } // светло-голубое брюхо штурмовиков
       }
       else { tmp.copy(role === 'w' || role === 'f' ? c2 : c1); if (low) tmp.multiplyScalar(0.92); }
@@ -1629,9 +1643,21 @@ var SF = window.SF || (window.SF = {});
     if (!num || !ud.P || !ud.P.vt.length) return;
     var cv = document.createElement('canvas'); cv.width = 128; cv.height = 64;
     var c = cv.getContext('2d'); c.clearRect(0, 0, 128, 64);
-    c.font = 'bold 44px Arial'; c.fillStyle = '#f4f4f4'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.strokeStyle = '#222'; c.lineWidth = 4; c.strokeText(num, 64, 34); c.fillText(num, 64, 34);
+    var ru = ud.spec && ud.spec.nation === 'ru', c0 = ud.P.comps && ud.P.comps[0];
+    // ВВС России: красные цифры с белой окантовкой
+    c.font = 'bold 44px Arial'; c.fillStyle = ru ? '#c8202a' : '#f4f4f4'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.strokeStyle = ru ? '#f2f2f2' : '#222'; c.lineWidth = ru ? 6 : 4; c.strokeText(num, 64, 34); c.fillText(num, 64, 34);
     var tex = new THREE.CanvasTexture(cv);
+    if (ru && c0) { // у российских машин номер на носу, за обтекателем РЛС
+      var L = ud.P.L, tn = 0.165, sn = compAt(c0, tn), zn = L / 2 - tn * L, szn = sn.w * 2.1;
+      [1, -1].forEach(function (s) {
+        var mm = new THREE.Mesh(new THREE.PlaneGeometry(szn, szn / 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+        mm.rotation.y = s > 0 ? Math.PI / 2 : -Math.PI / 2;
+        mm.position.set(s * (sn.w * 1.0 + 0.03), sn.yc - sn.w * 0.2, zn);
+        g.add(mm); ud.tailNum.push(mm);
+      });
+      return;
+    }
     var v = ud.P.vt[0];
     var sz = Math.max(1, v.r * 0.6);
     [1, -1].forEach(function (s) {

@@ -155,7 +155,7 @@ SF.NATIONS = {
     vmax: 2500, thr: 35, ab: 1, turn: 27, roll: 230, hp: 140, radar: 40000, fuel: 700, stall: 210,
     gun: { name: 'ГШ-30-1 30 мм', ammo: 150 }, flares: 64, chaff: 64, load: 8000, slots: 4, rcs: 1.2,
     arm: { r73: 6, r77: 8, r37m: 2, r27er: 4, fab500: 8, kab500: 4, kab1500: 2, kh29: 4, kh38: 4, kh31p: 4, kh31a: 4, kh59: 2, ecm: 1 },
-    m: { a: 'flanker', L: 21.9, span: 15.3, col: 0x9aa9b8, col2: 0x66798c, su35: 1 , camo: 5 } });
+    m: { a: 'flanker', L: 21.9, span: 15.3, col: 0x9aa9b8, col2: 0x66798c, su35: 1, camo: 6 } });
   add({ id: 'su57', name: 'Су-57', nation: 'ru', cls: 'multirole', tier: 4, unlock: 'r_esc1',
     vmax: 2600, thr: 38, ab: 1, turn: 28, roll: 240, hp: 130, radar: 42000, fuel: 640, stall: 210,
     gun: { name: '9-А1-4071К 30 мм', ammo: 150 }, flares: 48, chaff: 48, load: 7500, slots: 4, rcs: 0.3, bayInt: 1,
