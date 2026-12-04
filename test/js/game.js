@@ -194,6 +194,7 @@ SF.Game = SF.Game || {};
       SF.HUD.begin(this);
       if (m.intro) m.intro.forEach(function (r, i) { this.radioText(r[0], r[1], 1 + i * 4.5); }, this);
       S.stats.flights++; SF.Save.save();
+      if (SF.Tricks) SF.Tricks.reset(this);
     },
     // старт с авианосца: если цель далеко, авианосная группа подходит ближе (только по воде)
     shiftFleet: function () {
@@ -848,6 +849,7 @@ SF.Game = SF.Game || {};
       for (var i = this.timers.length - 1; i >= 0; i--) { var tm = this.timers[i]; tm.t -= dt; if (tm.t <= 0) { this.timers.splice(i, 1); tm.fn(); } }
       this.airCollisions();
       this.jtac(dt);
+      if (p.alive && SF.Tricks && !this.gs) SF.Tricks.step(this, p, dt);
       // игрок
       if (p.alive) {
         if (this.gs && !p.grounded) {

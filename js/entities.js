@@ -261,7 +261,7 @@ var SF = window.SF || (window.SF = {});
   A.flightSub = function (h, c, rollIn, pitchIn, yawIn, eff, ctrlF, lost) {
     var spec = this.spec, p = this.parts, FM = FMC[spec.cls] || FMC.def, AE = AERO[spec.cls] || AERO.def, w = this.game.world;
     var alt = Math.max(0, this.pos.y), dens = Math.exp(-alt / 9000), dL = Math.pow(dens, 0.6);
-    if (this.vel.lengthSq() < 1) this.vel.copy(this.fwd).multiplyScalar(Math.max(this.speed, 30));
+    if (this.vel.lengthSq() < 1e-4) this.vel.set(0, -0.01, 0); // на «нулевой» скорости (колокол) самолёт просто начинает падать
     var v = this.vel.length(), vdir = fA.copy(this.vel).divideScalar(v);
     var right = fB.set(-1, 0, 0).applyQuaternion(this.q);
     var alpha = Math.atan2(-vdir.dot(this.up), vdir.dot(this.fwd)), beta = Math.atan2(vdir.dot(right), vdir.dot(this.fwd));
@@ -327,8 +327,15 @@ var SF = window.SF || (window.SF = {});
     // вектор тяги даёт управляемость и на малой скорости
     if (ft.tvc && engF > 0) kA = Math.max(kA, 2.2 * this.spool);
     var pr = pathUp + kA * (aT - alpha);
-    var bT = -yawIn * AE.bMax * Math.max(ft.tvc ? 0.8 : 0.3, eff);
-    var yr = pathRight + kA * 0.6 * (beta - bT);
+    // кульбит: с УВТ на малой скорости ручка до упора крутит нос через 360°
+    if (ft.tvc && engF > 0 && pitchIn > 0.95 && v < this.stallU * 1.8 && this.tvcOn) pr = Math.max(pr, 2.0 * pitchIn * this.spool);
+    // пилотажные машины: руль направления эффективнее — можно лететь «на ноже»
+    var agile = spec.cls === 'fighter' || spec.cls === 'multirole' || spec.cls === 'attacker';
+    var bT = -yawIn * AE.bMax * (agile ? 1.6 : 1) * Math.max(ft.tvc ? 0.8 : 0.3, eff);
+    // на почти нулевой скорости флюгерный момент слаб: нос можно развернуть педалью (хаммерхед), с УВТ — резко
+    var lowQ = Math.max(0, 1 - v / (this.stallU * 1.2));
+    var yr = pathRight + kA * 0.6 * (beta - bT) * (1 - 0.85 * lowQ * Math.min(1, Math.abs(yawIn) * 2));
+    yr += yawIn * lowQ * (ft.tvc ? 1.8 * Math.max(0.5, this.spool) : agile ? 1.3 : 0.4) * (engF > 0 ? 1 : 0.4);
     // крен: на больших углах атаки эффективность элеронов падает; скольжение кренит самолёт
     var hiA = Math.max(0, Math.min(1, (Math.abs(alpha) / aS - 0.6) / 0.4));
     var rr = rollIn * this.rollR * Math.max(eff, ft.tvc && engF > 0 ? 0.6 : 0) * ctrlF * (0.5 + 0.5 * Math.min(p.wingL, p.wingR) / 100) / sqm * (1 - (ft.tvc ? 0.2 : 0.55) * hiA) - beta * AE.dih;

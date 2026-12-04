@@ -68,8 +68,20 @@ var SF = window.SF || (window.SF = {});
     mig25bm: 'rold', mig27: 'rold', su24m: 'rold', su33: 'rold', mig31bm: 'rold', mig31k: 'rold',
     su27sm: 'rmod', mig29smt: 'rmod',
     su35s: 'rglass', su30sm2: 'rglass', mig35: 'rglass', su34: 'rglass', j16: 'rglass', su57: 'rglass',
-    su25sm3: 'su25'
+    su25sm3: 'su25',
+    // собственные компоновки отдельных машин
+    f14d: 'f14', f15c: 'f15c', typhoon: 'typhoon', rafale: 'rafale', rafalem: 'rafale', gripen: 'gripen', su57: 'su57',
+    mig31bm: 'mig31', mig31k: 'mig31', mig25bm: 'mig31', f117: 'f117', su24m: 'side', su34: 'side', f111: 'side', a10c: 'wmix', j10c: 'gripen', j16: 'rglass'
   };
+  // индивидуальные цвета доски у отдельных машин
+  var ACCOL = {
+    su57: [0x2a2d30, 0x1b1d1f], j20: [0x2f3438, 0x202427], j10c: [0x3a4248, 0x262c30], j16: [0x34393d, 0x23272a], j35a: [0x2f3438, 0x202427],
+    typhoon: [0x30353a, 0x202428], rafale: [0x2c3034, 0x1d2023], rafalem: [0x2c3034, 0x1d2023], gripen: [0x2e3236, 0x1f2225],
+    mig31bm: [0x4b9894, 0x2f6c69], mig25bm: [0x52a19c, 0x336f6c], su24m: [0x4b9894, 0x2f6c69], su34: [0x3a5a5c, 0x263e40],
+    f14d: [0x464a4e, 0x2e3134], f117: [0x2a2c2e, 0x1a1b1c], a10c: [0x40444a, 0x2a2d31], kaan: [0x2d3236, 0x1e2124], kf21: [0x2d3236, 0x1e2124]
+  };
+  // число двигателей у тяжёлых машин (столько указателей оборотов/температуры)
+  var ENG = { b52h: 8, b36: 6, b47: 6, xb70: 6, tu95ms: 4, tu160m: 4, b1b: 4, b2: 4, pakda: 4, m50: 4, c130: 4, ac130j: 4, kc135: 4, il78: 4, tu22m3: 2, b21: 2 };
   // цвет доски, рамы, ИЛС, ручка, фонарь
   var STY = {
     f16: { pan: 0x3b4045, edge: 0x2a2e32, hud: 'wide', stick: 'side', frame: 'bubble', ru: 0 },
@@ -82,6 +94,15 @@ var SF = window.SF || (window.SF = {});
     rmod: { pan: 0x4a9692, edge: 0x2e6a67, hud: 'ru', stick: 'center', frame: 'bow', ru: 1 },
     rglass: { pan: 0x2d3133, edge: 0x1e2022, hud: 'ru', stick: 'center', frame: 'bow', ru: 1 },
     su25: { pan: 0x4b9894, edge: 0x2f6c69, hud: 'ru', stick: 'center', frame: 'framed', ru: 1 },
+    f14: { pan: 0x464a4e, edge: 0x2e3134, hud: 'std', stick: 'center', frame: 'bow', ru: 0 },
+    f15c: { pan: 0x3a3e42, edge: 0x272a2d, hud: 'std', stick: 'center', frame: 'bubble', ru: 0 },
+    typhoon: { pan: 0x30353a, edge: 0x202428, hud: 'wide', stick: 'center', frame: 'bow', ru: 0 },
+    rafale: { pan: 0x2c3034, edge: 0x1d2023, hud: 'wide', stick: 'side', frame: 'bow', ru: 0 },
+    gripen: { pan: 0x2e3236, edge: 0x1f2225, hud: 'wide', stick: 'center', frame: 'bubble', ru: 0 },
+    su57: { pan: 0x2a2d30, edge: 0x1b1d1f, hud: 'ru', stick: 'center', frame: 'bubble', ru: 1 },
+    mig31: { pan: 0x4b9894, edge: 0x2f6c69, hud: 'ru', stick: 'center', frame: 'framed', ru: 1 },
+    f117: { pan: 0x2a2c2e, edge: 0x1a1b1c, hud: 'std', stick: 'center', frame: 'framed', ru: 0 },
+    side: { pan: 0x4b9894, edge: 0x2f6c69, hud: 'ru', stick: 'center', frame: 'bow', ru: 1 },
     heavy: { pan: 0x3a3e42, edge: 0x272a2d, hud: 'none', stick: 'yoke', frame: 'heavy', ru: 0 }
   };
   var SUIT = { us: 0x6f7255, ru: 0x8c7b58, eu: 0x5d6450, cn: 0x5b6650, tr: 0x6a6b52, jp: 0x6a6f58, kr: 0x67704f, il: 0x7c7a5c };
@@ -219,7 +240,99 @@ var SF = window.SF || (window.SF = {});
         { k: 'lamps', x: 0.03, y: 0.45, w: 0.16, h: 0.48 }
       ];
     },
-    heavy: function (ru, glass) {
+    f14: function () {
+      // F-14: аналоговая доска, крупный VDI в центре, под ним HSD, слева ряд «лент» скорости/угла атаки
+      return [
+        { k: 'mfd', f: 'adi', x: 0.37, y: 0.04, w: 0.26, h: 0.42 },
+        { k: 'mfd', f: 'map', x: 0.39, y: 0.52, w: 0.22, h: 0.44 },
+        { k: 'g', f: 'spd', x: 0.27, y: 0.2, r: 0.1 }, { k: 'g', f: 'aoa', x: 0.27, y: 0.48, r: 0.09 }, { k: 'g', f: 'g', x: 0.27, y: 0.74, r: 0.08 },
+        { k: 'g', f: 'alt', x: 0.73, y: 0.2, r: 0.1 }, { k: 'g', f: 'vvi', x: 0.73, y: 0.48, r: 0.09 }, { k: 'g', f: 'clock', x: 0.73, y: 0.74, r: 0.08 },
+        { k: 'g', f: 'rwr', x: 0.12, y: 0.2, r: 0.11 }, { k: 'lamps', x: 0.03, y: 0.42, w: 0.18, h: 0.3 },
+        { k: 'g', f: 'rpm', x: 0.84, y: 0.18, r: 0.075 }, { k: 'g', f: 'rpm', x: 0.94, y: 0.18, r: 0.075 },
+        { k: 'g', f: 'egt', x: 0.84, y: 0.42, r: 0.075 }, { k: 'g', f: 'egt', x: 0.94, y: 0.42, r: 0.075 },
+        { k: 'g', f: 'fuel', x: 0.89, y: 0.74, r: 0.11 }, { k: 'sw', x: 0.08, y: 0.88, w: 0.12, n: 4 }
+      ];
+    },
+    f15c: function () {
+      // F-15C: экран РЛС слева вверху, «шестёрка» аналоговых приборов, справа — двигатели
+      return [
+        { k: 'mfd', f: 'radar', x: 0.03, y: 0.04, w: 0.24, h: 0.55 },
+        { k: 'g', f: 'adi', x: 0.5, y: 0.38, r: 0.19 }, { k: 'g', f: 'hsi', x: 0.5, y: 0.82, r: 0.15 },
+        { k: 'g', f: 'spd', x: 0.34, y: 0.28, r: 0.11 }, { k: 'g', f: 'aoa', x: 0.34, y: 0.6, r: 0.09 },
+        { k: 'g', f: 'alt', x: 0.66, y: 0.28, r: 0.11 }, { k: 'g', f: 'vvi', x: 0.66, y: 0.6, r: 0.09 },
+        { k: 'mfd', f: 'stores', x: 0.76, y: 0.04, w: 0.2, h: 0.36 }, { k: 'g', f: 'rwr', x: 0.14, y: 0.8, r: 0.12 },
+        { k: 'g', f: 'rpm', x: 0.8, y: 0.6, r: 0.075 }, { k: 'g', f: 'rpm', x: 0.92, y: 0.6, r: 0.075 }, { k: 'g', f: 'fuel', x: 0.86, y: 0.86, r: 0.09 },
+        { k: 'g', f: 'g', x: 0.34, y: 0.86, r: 0.075 }, { k: 'g', f: 'clock', x: 0.66, y: 0.86, r: 0.075 }
+      ];
+    },
+    typhoon: function () {
+      // Typhoon: три одинаковых цветных МФИ в ряд, пульт ввода сверху
+      return [
+        { k: 'mfd', f: 'radar', x: 0.03, y: 0.3, w: 0.29, h: 0.66 }, { k: 'mfd', f: 'map', x: 0.355, y: 0.3, w: 0.29, h: 0.66 },
+        { k: 'mfd', f: 'stores', x: 0.68, y: 0.3, w: 0.29, h: 0.66 },
+        { k: 'ufc', x: 0.36, y: 0.01, w: 0.28, h: 0.25 }, { k: 'lamps', x: 0.05, y: 0.03, w: 0.25, h: 0.2 },
+        { k: 'scr', f: 'adi', x: 0.72, y: 0.02, w: 0.14, h: 0.24 }, { k: 'g', f: 'alt', x: 0.93, y: 0.14, r: 0.08 }
+      ];
+    },
+    rafale: function () {
+      // Rafale: большой центральный «головной» дисплей и два боковых сенсорных экрана
+      return [
+        { k: 'mfd', f: 'map', x: 0.3, y: 0.05, w: 0.4, h: 0.48 },
+        { k: 'mfd', f: 'radar', x: 0.03, y: 0.36, w: 0.25, h: 0.6 }, { k: 'mfd', f: 'stores', x: 0.72, y: 0.36, w: 0.25, h: 0.6 },
+        { k: 'scr', f: 'adi', x: 0.38, y: 0.6, w: 0.24, h: 0.36 }, { k: 'lamps', x: 0.03, y: 0.03, w: 0.24, h: 0.26 },
+        { k: 'g', f: 'spd', x: 0.8, y: 0.16, r: 0.09 }, { k: 'g', f: 'alt', x: 0.92, y: 0.16, r: 0.09 }
+      ];
+    },
+    gripen: function () {
+      // Gripen: три широких дисплея, резервные приборы — маленькие
+      return [
+        { k: 'mfd', f: 'adi', x: 0.03, y: 0.2, w: 0.3, h: 0.72 }, { k: 'mfd', f: 'map', x: 0.35, y: 0.2, w: 0.3, h: 0.72 },
+        { k: 'mfd', f: 'radar', x: 0.67, y: 0.2, w: 0.3, h: 0.72 },
+        { k: 'ufc', x: 0.38, y: 0.0, w: 0.24, h: 0.16 }, { k: 'g', f: 'spd', x: 0.08, y: 0.09, r: 0.07 }, { k: 'g', f: 'alt', x: 0.18, y: 0.09, r: 0.07 },
+        { k: 'g', f: 'rwr', x: 0.88, y: 0.09, r: 0.07 }
+      ];
+    },
+    su57: function () {
+      // Су-57: два больших широкоформатных индикатора и маленький резервный между ними
+      return [
+        { k: 'mfd', f: 'radar', x: 0.05, y: 0.12, w: 0.41, h: 0.84 }, { k: 'mfd', f: 'map', x: 0.54, y: 0.12, w: 0.41, h: 0.84 },
+        { k: 'scr', f: 'adi', x: 0.465, y: 0.3, w: 0.07, h: 0.3 }, { k: 'ufc', x: 0.4, y: 0.0, w: 0.2, h: 0.1 },
+        { k: 'lamps', x: 0.455, y: 0.66, w: 0.09, h: 0.3 }
+      ];
+    },
+    mig31: function () {
+      // МиГ-31: «бирюзовая» аналоговая доска, большой индикатор тактической обстановки, много двигательных приборов
+      return [
+        { k: 'g', f: 'adi', x: 0.46, y: 0.38, r: 0.2 }, { k: 'g', f: 'hsi', x: 0.46, y: 0.82, r: 0.15 },
+        { k: 'g', f: 'spd', x: 0.28, y: 0.26, r: 0.11 }, { k: 'g', f: 'aoa', x: 0.28, y: 0.56, r: 0.09 }, { k: 'g', f: 'g', x: 0.28, y: 0.84, r: 0.08 },
+        { k: 'g', f: 'alt', x: 0.64, y: 0.26, r: 0.11 }, { k: 'g', f: 'vvi', x: 0.64, y: 0.56, r: 0.09 }, { k: 'g', f: 'clock', x: 0.64, y: 0.84, r: 0.08 },
+        { k: 'mfd', f: 'radar', x: 0.75, y: 0.05, w: 0.22, h: 0.48 },
+        { k: 'g', f: 'rpm', x: 0.79, y: 0.66, r: 0.07 }, { k: 'g', f: 'rpm', x: 0.91, y: 0.66, r: 0.07 },
+        { k: 'g', f: 'egt', x: 0.79, y: 0.88, r: 0.06 }, { k: 'g', f: 'egt', x: 0.91, y: 0.88, r: 0.06 },
+        { k: 'g', f: 'rwr', x: 0.11, y: 0.22, r: 0.11 }, { k: 'lamps', x: 0.03, y: 0.45, w: 0.17, h: 0.48 }
+      ];
+    },
+    f117: function () {
+      // F-117: два больших монохромных экрана по бокам, аналоговые приборы в центре
+      return [
+        { k: 'mfd', f: 'tv', x: 0.03, y: 0.1, w: 0.29, h: 0.6 }, { k: 'mfd', f: 'map', x: 0.68, y: 0.1, w: 0.29, h: 0.6 },
+        { k: 'g', f: 'adi', x: 0.5, y: 0.4, r: 0.18 }, { k: 'g', f: 'hsi', x: 0.5, y: 0.82, r: 0.14 },
+        { k: 'g', f: 'spd', x: 0.37, y: 0.82, r: 0.08 }, { k: 'g', f: 'alt', x: 0.63, y: 0.82, r: 0.08 },
+        { k: 'ufc', x: 0.38, y: 0.0, w: 0.24, h: 0.14 }, { k: 'lamps', x: 0.06, y: 0.76, w: 0.24, h: 0.2 }, { k: 'g', f: 'rwr', x: 0.84, y: 0.84, r: 0.1 }
+      ];
+    },
+    side: function () {
+      // экипаж «плечом к плечу» (Су-24, Су-34, F-111): приборы лётчика слева, штурмана — справа
+      return [
+        { k: 'g', f: 'adi', x: 0.2, y: 0.38, r: 0.17 }, { k: 'g', f: 'hsi', x: 0.2, y: 0.8, r: 0.13 },
+        { k: 'g', f: 'spd', x: 0.07, y: 0.3, r: 0.09 }, { k: 'g', f: 'alt', x: 0.33, y: 0.3, r: 0.09 },
+        { k: 'g', f: 'aoa', x: 0.07, y: 0.62, r: 0.08 }, { k: 'g', f: 'vvi', x: 0.33, y: 0.62, r: 0.08 },
+        { k: 'mfd', f: 'radar', x: 0.42, y: 0.06, w: 0.16, h: 0.42 }, { k: 'lamps', x: 0.42, y: 0.56, w: 0.16, h: 0.4 },
+        { k: 'mfd', f: 'tv', x: 0.62, y: 0.06, w: 0.17, h: 0.5 }, { k: 'mfd', f: 'stores', x: 0.81, y: 0.06, w: 0.16, h: 0.5 },
+        { k: 'g', f: 'rpm', x: 0.68, y: 0.8, r: 0.08 }, { k: 'g', f: 'rpm', x: 0.79, y: 0.8, r: 0.08 }, { k: 'g', f: 'fuel', x: 0.91, y: 0.8, r: 0.09 }
+      ];
+    },
+    heavy: function (ru, glass, nE) {
       if (glass) return [
         { k: 'mfd', f: 'adi', x: 0.03, y: 0.15, w: 0.14, h: 0.75 }, { k: 'mfd', f: 'map', x: 0.18, y: 0.15, w: 0.14, h: 0.75 },
         { k: 'mfd', f: 'engine', x: 0.36, y: 0.1, w: 0.13, h: 0.6 }, { k: 'mfd', f: 'fuel', x: 0.51, y: 0.1, w: 0.13, h: 0.6 },
@@ -235,7 +348,8 @@ var SF = window.SF || (window.SF = {});
         { k: 'mfd', f: ru ? 'tv' : 'radar', x: 0.62, y: 0.6, w: 0.12, h: 0.36 },
         { k: 'lamps', x: 0.38, y: 0.74, w: 0.24, h: 0.22 }
       ];
-      for (var i = 0; i < 4; i++) { L.push({ k: 'g', f: 'rpm', x: 0.39 + i * 0.075, y: 0.17, r: 0.075 }); L.push({ k: 'g', f: 'egt', x: 0.39 + i * 0.075, y: 0.43, r: 0.065 }); }
+      nE = nE || 4; var sp = 0.28 / nE, er = Math.min(0.075, sp * 4.4 * 0.45);
+      for (var i = 0; i < nE; i++) { L.push({ k: 'g', f: 'rpm', x: 0.36 + sp * (i + 0.5), y: 0.17, r: er }); L.push({ k: 'g', f: 'egt', x: 0.36 + sp * (i + 0.5), y: 0.43, r: er * 0.87 }); }
       L.push({ k: 'g', f: 'fuel', x: 0.43, y: 0.62, r: 0.08 }, { k: 'g', f: 'fuel', x: 0.57, y: 0.62, r: 0.08 });
       return L;
     }
@@ -257,8 +371,10 @@ var SF = window.SF || (window.SF = {});
       var fam = this.famOf(spec, heavy), S = STY[fam];
       var ru = S.ru || (heavy && spec.nation === 'ru');
       var glass = heavy && HEAVY_GLASS[spec.id];
-      var items = fam === 'heavy' ? LAY.heavy(ru, glass) : LAY[fam]();
+      var items = fam === 'heavy' ? LAY.heavy(ru, glass, ENG[spec.id]) : LAY[fam]();
       var panCol = heavy && ru && !glass ? 0x4b9894 : S.pan, edgeCol = heavy && ru && !glass ? 0x2f6c69 : S.edge;
+      if (ACCOL[spec.id]) { panCol = ACCOL[spec.id][0]; edgeCol = ACCOL[spec.id][1]; }
+      this.acName = spec.name;
       var mg = new Mg();
       // приборная доска
       var PW = heavy ? 2.2 : fam === 'pano' || fam === 'rglass' ? 1.1 : 1.04, PH = heavy ? 0.5 : 0.42;
@@ -583,7 +699,14 @@ var SF = window.SF || (window.SF = {});
           for (var s = 0; s < it.n; s++) { var swx = (it.x + s * it.w / it.n) * W; c.fillStyle = '#222'; c.beginPath(); c.arc(swx, it.y * H, 6, 0, 7); c.fill(); c.fillStyle = '#ddd'; c.font = '9px monospace'; c.textAlign = 'center'; c.fillText(ru ? 'ВКЛ' : 'ON', swx, it.y * H - 16); }
         }
       });
-      // таблички
+      // таблички: название машины на доске
+      if (this.acName) {
+        var fs = Math.max(10, Math.round(H * 0.035)); c.font = 'bold ' + fs + 'px monospace';
+        var tw = c.measureText(this.acName).width + fs, px = W - tw - 10, py = H - fs * 1.55;
+        c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(px, py, tw, fs * 1.4);
+        c.strokeStyle = 'rgba(200,200,200,0.35)'; c.lineWidth = 1; c.strokeRect(px + 1.5, py + 1.5, tw - 3, fs * 1.4 - 3);
+        c.fillStyle = '#d9d9d0'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(this.acName, px + tw / 2, py + fs * 0.72);
+      }
       // потёртости краски у краёв и под руками
       for (var q = 0; q < 160; q++) { var wx = Math.random() * W, wy = Math.random() < 0.6 ? H - Math.random() * H * 0.2 : Math.random() * H; c.fillStyle = 'rgba(' + (Math.random() < 0.5 ? '255,255,255,0.05' : '0,0,0,0.12') + ')'; c.fillRect(wx, wy, 2 + Math.random() * 10, 1 + Math.random() * 2); }
     },
