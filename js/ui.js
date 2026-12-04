@@ -114,7 +114,7 @@ var SF = window.SF || (window.SF = {});
       if (this.pmesh) { this.pscene.remove(this.pmesh); this.pmesh.traverse(function (o) { if (o.geometry) o.geometry.dispose(); }); }
       var S = SF.Save.data;
       var g = SF.buildAircraft(spec, { skin: skin || S.skinSel[acId] || 'factory', loadout: loadout || this.currentLoadout(acId) });
-      if (S.tail[acId]) SF.setTailNumber(g, S.tail[acId]);
+      if (S.tail[acId]) SF.setTailNumber(g, S.tail[acId]); else if (SF.AC[acId] && SF.AC[acId].nation === 'ru') SF.setTailNumber(g, '01');
       SF.setGear(g, 1);
       g.position.y = g.userData.gearH;
       this.pscene.add(g); this.pmesh = g; this.pspec = spec;
