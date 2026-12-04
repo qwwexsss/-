@@ -359,6 +359,7 @@ var SF = window.SF || (window.SF = {});
       var S = SF.Save.data, cur = S.skinSel[acId] || 'factory';
       var h = '<h3>Окраска</h3><div class="skins">';
       SF.SKINS.forEach(function (s) {
+        if (s.ac && s.ac.indexOf(acId) < 0) return; // именные окраски — только для своего самолёта
         var own = SF.Save.ownsSkin(acId, s.id);
         h += '<button class="skin' + (s.id === cur ? ' on' : '') + (own ? '' : ' buy') + '" data-skin="' + s.id + '" title="' + esc(s.name) + '"><i style="background:' + (s.swatch || '#888') + '"></i>' + esc(s.name) + (own ? '' : ' · ' + fmt(s.price) + ' ₡') + '</button>';
       });
