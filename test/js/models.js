@@ -467,19 +467,23 @@ var SF = window.SF || (window.SF = {});
         else C.push(comp(0, 2.2, 0, [[0, 0.02, -0.05, 0.02, 0.02], [0.04, 0.28, 0, 0.28, 0.28], [0.1, 0.5, 0.08, 0.5, 0.5], [0.17, 0.62, 0.15, 0.62, 0.6], [0.24, 0.7, 0.2, 0.74, 0.62],
           [0.32, 0.74, 0.2, 0.78, 0.6], [0.42, 0.72, 0.2, 0.68, 0.5], [0.55, 0.6, 0.2, 0.5, 0.4], [0.7, 0.5, 0.15, 0.36, 0.35], [0.85, 0.42, 0.1, 0.3, 0.3], [0.98, 0.34, 0.1, 0.25, 0.25], [1.06, 0.12, 0.1, 0.12, 0.12]]));
         C.push(comp(0, 3, 0.55, [[0.19, 0.55, 0.15, 0.1, 0.1], [0.27, 1.0, 0.12, 0.15, 0.12], [0.35, 1.6, 0.1, 0.2, 0.15], [0.44, 2.25, 0.08, 0.26, 0.2], [0.6, 2.3, 0.05, 0.3, 0.25], [0.78, 2.0, 0.05, 0.28, 0.25], [0.9, 1.5, 0.05, 0.2, 0.2], [0.97, 0.8, 0.05, 0.15, 0.15]]));
-        C.push(comp(1.1, 2.8, 0, [[0.38, 0.46, -0.6, 0.52, 0.52], [0.395, 0.55, -0.6, 0.6, 0.6], [0.55, 0.58, -0.55, 0.62, 0.58], [0.75, 0.58, -0.45, 0.58, 0.55], [0.92, 0.55, -0.35, 0.52, 0.52], [0.97, 0.5, -0.33, 0.48, 0.48]]));
+        var nx = m.su35 ? 1.38 : 1.1;
+        if (m.su35) C.push(comp(nx, 2.8, 0, [[0.355, 0.5, -0.62, 0.58, 0.58], [0.37, 0.6, -0.62, 0.66, 0.64], [0.52, 0.64, -0.56, 0.66, 0.6], [0.72, 0.64, -0.46, 0.62, 0.58], [0.9, 0.62, -0.36, 0.58, 0.58], [0.97, 0.58, -0.34, 0.56, 0.56]]));
+        else C.push(comp(1.1, 2.8, 0, [[0.38, 0.46, -0.6, 0.52, 0.52], [0.395, 0.55, -0.6, 0.6, 0.6], [0.55, 0.58, -0.55, 0.62, 0.58], [0.75, 0.58, -0.45, 0.58, 0.55], [0.92, 0.55, -0.35, 0.52, 0.52], [0.97, 0.5, -0.33, 0.48, 0.48]]));
         C.push(comp(1.95, 2.4, 0, [[0.6, 0.06, 0.05, 0.06, 0.06], [0.68, 0.22, 0.05, 0.22, 0.25], [0.95, 0.2, 0.05, 0.2, 0.2], [1.02, 0.05, 0.05, 0.06, 0.06]]));
         P.wing = wing(2.3, 0.05, 0.42, 4.6, 1.3, 42, -2.5, 0.05);
-        P.ht = tail(2.05, 0, 0.84, 3.0, 3.0, 1.0, 45, -2);
-        P.vt.push(fin(1.65, 0.3, 0.70, 3.1, 2.8, 1.2, 40, 0, 1));
-        P.ventral = [{ x: 1.4 * k, y: -0.95 * k, t: 0.72, h: 0.9 * k, r: 1.6 * k, tc: 0.7 * k, sw: 0.7 * k, cant: 15 }];
-        P.noz.push({ x: 1.1 * k, y: -0.35 * k, z: zf(0.98), r: 0.48 * k }, { x: -1.1 * k, y: -0.35 * k, z: zf(0.98), r: 0.48 * k });
-        P.intakes.push({ x: 1.1 * k, y: -0.6 * k, z: zf(0.38) - 0.1, l: 0.2, w: 0.95 * k, h: 1.0 * k, pair: 1, rect: 1 });
+        var bo = m.su35 ? 0.3 : 0; // Су-35: двигатели разнесены шире, кили и стабилизаторы на балках снаружи гондол
+        P.ht = tail(2.05 + bo, 0, 0.84, 3.0 - bo * 0.5, 3.0, 1.0, 45, -2);
+        P.vt.push(fin(1.65 + bo, 0.3, 0.70, 3.1, 2.8, 1.2, 40, 0, 1));
+        P.ventral = [{ x: (1.4 + bo) * k, y: -0.95 * k, t: 0.72, h: 0.9 * k, r: 1.6 * k, tc: 0.7 * k, sw: 0.7 * k, cant: 15 }];
+        var nr = m.su35 ? 0.56 : 0.48;
+        P.noz.push({ x: nx * k, y: -0.35 * k, z: zf(0.98), r: nr * k }, { x: -nx * k, y: -0.35 * k, z: zf(0.98), r: nr * k });
+        P.intakes.push({ x: nx * k, y: -0.62 * k, z: zf(m.su35 ? 0.355 : 0.38) - 0.1, l: 0.2, w: (m.su35 ? 1.1 : 0.95) * k, h: (m.su35 ? 1.18 : 1.0) * k, pair: 1, rect: 1 });
         P.canopy = m.su35 ? canopy(0.165, 0.32, 1.0, 1.25) : canopy(0.17, m.tandem ? 0.38 : 0.33, 0.95, 1.15);
         if (m.su35) P.tipPods = { l: L * 0.16, r: 0.2 * k }; // контейнеры РЭБ «Хибины» на законцовках
         if (m.canard) P.cn = { o: V(0.75 * k, 0.15 * k, zf(0.3)), s: 1.65 * k, sw: 1.3 * k, r: 1.7 * k, t: 0.6 * k };
         P.irst = { x: 0.18 * k, z: zf(0.165), r: 0.17 * k };
-        P.gearX = 2.0 * k; W = 1.5 * k; H = 1.4 * k; P.noseT = 0.12; P.nac = { x: 1.1 * k, w: 1.1 * k, h: 1.1 * k, y: -0.6 * k };
+        P.gearX = (2.0 + bo) * k; W = 1.5 * k; H = 1.4 * k; P.noseT = 0.12; P.nac = { x: nx * k, w: 1.1 * k, h: 1.1 * k, y: -0.6 * k };
         break;
       case 'raptor':
         C.push(comp(0, 1.5, 0, [[0, 0.02, 0, 0.02, 0.02], [0.05, 0.3, 0, 0.2, 0.2], [0.12, 0.55, 0.02, 0.38, 0.32], [0.2, 0.72, 0.05, 0.55, 0.4], [0.3, 0.8, 0.08, 0.66, 0.45],
@@ -1513,8 +1517,8 @@ var SF = window.SF || (window.SF = {});
     if (factoryCamo === 3) camoCols = [new THREE.Color(0xb8a684), new THREE.Color(0x8e7a57), new THREE.Color(0x6f6648)];
     if (factoryCamo === 4) camoCols = [new THREE.Color(0xaabdd0), new THREE.Color(0x6c8aad), new THREE.Color(0xe0e8ef)]; // «голубой» камуфляж Су-27
     if (factoryCamo === 5) camoCols = [new THREE.Color(0xa9b3bc), new THREE.Color(0x6c7986), new THREE.Color(0x8b96a1)]; // двухтонный серый МиГ-29
-    if (factoryCamo === 6) camoCols = [new THREE.Color(0xb7c1ca), new THREE.Color(0x4d5b6b), new THREE.Color(0x7f8e9d)]; // угловатый «сплиттер» Су-35С: светло-серый, тёмно-сине-серый, средний
-    if (factoryCamo === 6) cN = new THREE.Color(0x52575c); // тёмный радиопрозрачный обтекатель
+    if (factoryCamo === 6) camoCols = [new THREE.Color(0xdedcd8), new THREE.Color(0x4d5156), new THREE.Color(0x989b9c)]; // угловатый «сплиттер» Су-35С: светло-серый, тёмно-сине-серый, средний
+    if (factoryCamo === 6) { cN = new THREE.Color(0x8d9398); cSoot = new THREE.Color(0x7a5f44); } // светло-серый радиопрозрачный обтекатель, бронзовый титан у сопел // тёмный радиопрозрачный обтекатель
     var sc = skin ? skin.cols.map(function (c) { return new THREE.Color(c); }) : null;
     // низ/верх по геометрии (нормали разных частей ориентированы по-разному): грань ниже средней высоты своей ячейки — нижняя
     var cellY = {}, cellK = function (x, z) { return Math.floor(x / 0.7) + ',' + Math.floor(z / 0.7); };
@@ -1532,8 +1536,8 @@ var SF = window.SF || (window.SF = {});
         else if (skin.pat === 'stripes') { tmp.copy(sc[(Math.floor(cz * 0.6 + Math.abs(cx) * 0.3) % 2 + 2) % 2]); }
         else { tmp.copy(low ? sc[1] : sc[0]); if (skin.id === 'redstar' && role === 'w' && !low) tmp.copy(Math.abs(cx) > 3 ? sc[1] : sc[0]); }
       } else if (camoCols) {
-        tmp.copy(camoCols[0]); tA.copy(camoCols[1]); tB.copy(camoCols[2]); camo = factoryCamo === 6 ? -camoF * 1.7 : camoF;
-        if (low && factoryCamo === 6) { tmp.set(0xc3cbd2); camo = 0; }
+        tmp.copy(camoCols[0]); tA.copy(camoCols[1]); tB.copy(camoCols[2]); camo = factoryCamo === 6 ? -camoF * 1.45 : camoF;
+        if (low && factoryCamo === 6) { tmp.set(0xc6ccd1); camo = 0; }
         else if (low && factoryCamo >= 4) { tmp.copy(camoCols[2]).lerp(c1, 0.3); camo = 0; }
         if (low && (factoryCamo === 1 || factoryCamo === 3)) { tmp.copy(belly); camo = 0; } // светло-голубое брюхо штурмовиков
       }
@@ -1542,7 +1546,8 @@ var SF = window.SF || (window.SF = {});
       // антибликовая панель перед фонарём
       if (cv && role === 'b' && ny > 0.45 && cz > cv.z + cv.l * 0.45 && cz < cv.z + cv.l * 0.5 + L * 0.075 && Math.abs(cx) < (cv.w || 1) * 0.42) { tmp.copy(cGlare); camo = 0; }
       // копоть и металл у сопел
-      if (jet && role === 'b' && cz < zSoot) { var sk = Math.min(0.75, (zSoot - cz) / (L * 0.1) * 0.75); tmp.lerp(cSoot, sk); tA.lerp(cSoot, sk); tB.lerp(cSoot, sk); }
+      if (factoryCamo === 6 && role === 'b' && cz < L / 2 - L * 0.8 && Math.abs(cx) > 0.75) { var sk6 = Math.min(0.92, (L / 2 - L * 0.8 - cz) / (L * 0.04)); tmp.lerp(cSoot, sk6); tA.lerp(cSoot, sk6); tB.lerp(cSoot, sk6); } // неокрашенный титан мотогондол Су-35
+      else if (jet && role === 'b' && cz < zSoot) { var sk = Math.min(0.75, (zSoot - cz) / (L * 0.1) * 0.75); tmp.lerp(cSoot, sk); tA.lerp(cSoot, sk); tB.lerp(cSoot, sk); }
       for (var k = 0; k < 3; k++) {
         // мягкая светотень окраски: низ светлее, верх чуть темнее — форма читается лучше
         var sh = 1;

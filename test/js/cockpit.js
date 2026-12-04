@@ -67,7 +67,7 @@ var SF = window.SF || (window.SF = {});
     f35a: 'pano', kaan: 'pano', j20: 'pano', j35a: 'pano', kf21: 'pano',
     mig25bm: 'rold', mig27: 'rold', su24m: 'rold', su33: 'rold', mig31bm: 'rold', mig31k: 'rold',
     su27sm: 'rmod', mig29smt: 'rmod',
-    su35s: 'rglass', su30sm2: 'rglass', mig35: 'rglass', su34: 'rglass', j16: 'rglass', su57: 'rglass',
+    su35s: 'su35', su30sm2: 'rglass', mig35: 'rglass', su34: 'rglass', j16: 'rglass', su57: 'rglass',
     su25sm3: 'su25',
     // собственные компоновки отдельных машин
     f14d: 'f14', f15c: 'f15c', typhoon: 'typhoon', rafale: 'rafale', rafalem: 'rafale', gripen: 'gripen', su57: 'su57',
@@ -102,6 +102,7 @@ var SF = window.SF || (window.SF = {});
     su57: { pan: 0x2a2d30, edge: 0x1b1d1f, hud: 'ru', stick: 'center', frame: 'bubble', ru: 1 },
     mig31: { pan: 0x4b9894, edge: 0x2f6c69, hud: 'ru', stick: 'center', frame: 'framed', ru: 1 },
     f117: { pan: 0x2a2c2e, edge: 0x1a1b1c, hud: 'std', stick: 'center', frame: 'framed', ru: 0 },
+    su35: { pan: 0x7b94a1, edge: 0x5b717d, hud: 'ru', stick: 'center', frame: 'bow', ru: 1 },
     side: { pan: 0x4b9894, edge: 0x2f6c69, hud: 'ru', stick: 'center', frame: 'bow', ru: 1 },
     heavy: { pan: 0x3a3e42, edge: 0x272a2d, hud: 'none', stick: 'yoke', frame: 'heavy', ru: 0 }
   };
@@ -321,6 +322,14 @@ var SF = window.SF || (window.SF = {});
         { k: 'ufc', x: 0.38, y: 0.0, w: 0.24, h: 0.14 }, { k: 'lamps', x: 0.06, y: 0.76, w: 0.24, h: 0.2 }, { k: 'g', f: 'rwr', x: 0.84, y: 0.84, r: 0.1 }
       ];
     },
+    su35: function () {
+      // Су-35С: два больших МФИ-35 вплотную, пульт управления индикацией под ИЛС, маленький резервный индикатор справа
+      return [
+        { k: 'mfd', f: 'radar', x: 0.17, y: 0.33, w: 0.32, h: 0.62 }, { k: 'mfd', f: 'map', x: 0.51, y: 0.33, w: 0.32, h: 0.62 },
+        { k: 'ufc', x: 0.375, y: 0.0, w: 0.25, h: 0.28 }, { k: 'scr', f: 'adi', x: 0.68, y: 0.06, w: 0.1, h: 0.2 },
+        { k: 'lamps', x: 0.2, y: 0.08, w: 0.14, h: 0.17 }, { k: 'sw', x: 0.85, y: 0.12, w: 0.1, n: 3 }
+      ];
+    },
     side: function () {
       // экипаж «плечом к плечу» (Су-24, Су-34, F-111): приборы лётчика слева, штурмана — справа
       return [
@@ -377,7 +386,7 @@ var SF = window.SF || (window.SF = {});
       this.acName = spec.name;
       var mg = new Mg();
       // приборная доска
-      var PW = heavy ? 2.2 : fam === 'pano' || fam === 'rglass' ? 1.1 : 1.04, PH = heavy ? 0.5 : 0.42;
+      var PW = heavy ? 2.2 : fam === 'pano' || fam === 'rglass' || fam === 'su35' ? 1.1 : 1.04, PH = heavy ? 0.5 : 0.42;
       var panY = heavy ? -0.4 : -0.37, panZ = heavy ? -0.95 : -0.82, panX = heavy ? 0.55 : 0, tilt = heavy ? -0.3 : -0.38;
       var face = new THREE.Object3D(); face.position.set(panX, panY, panZ); face.rotation.x = tilt; face.updateMatrix();
       var FM = face.matrix;
@@ -468,9 +477,11 @@ var SF = window.SF || (window.SF = {});
         else mg.box(0x4b5238, 0.09, 0.03, 0.12, seatX + sd * 0.12, -0.735, -0.22, -0.35, 0, 0);
       });
       // ручка катапультирования между коленей (жёлто-чёрная)
-      if (!heavy) { mg.box(0xd8b020, 0.1, 0.022, 0.03, seatX, -0.86, -0.08); mg.box(0x111111, 0.03, 0.023, 0.031, seatX, -0.86, -0.08); }
+      if (!heavy && ru) { // К-36Д: красная П-образная ручка катапультирования
+        mg.box(0xc8262a, 0.16, 0.02, 0.022, seatX, -0.84, -0.1); mg.box(0xc8262a, 0.022, 0.07, 0.022, seatX - 0.07, -0.88, -0.1); mg.box(0xc8262a, 0.022, 0.07, 0.022, seatX + 0.07, -0.88, -0.1);
+      } else if (!heavy) { mg.box(0xd8b020, 0.1, 0.022, 0.03, seatX, -0.86, -0.08); mg.box(0x111111, 0.03, 0.023, 0.031, seatX, -0.86, -0.08); }
       // каркас фонаря
-      var F = S.frame, fc = ru ? 0x2a4f4d : 0x26292c, A = new THREE.Vector3(), B = new THREE.Vector3();
+      var F = S.frame, fc = fam === 'su35' ? 0x8aa3af : ru ? 0x2a4f4d : 0x26292c, A = new THREE.Vector3(), B = new THREE.Vector3();
       var topY = panY + PH * 0.5 * Math.cos(tilt) + 0.035;
       if (F === 'heavy') {
         for (var w = -2; w <= 2; w++) mg.strut(0x34383c, A.set(panX + w * 0.5, topY, panZ + 0.05), B.set(panX + w * 0.42, 0.6, -0.5), 0.022);
