@@ -1504,6 +1504,12 @@ var SF = window.SF || (window.SF = {});
       var okSortie = success && p.alive && !g.ejected && !m.free;
       if (okSortie && pil.streak > 0) { var sb = Math.min(0.5, pil.streak * 0.1); credits = Math.round(credits * (1 + sb) / 10) * 10; notes.push('Серия вылетов без потерь: ' + pil.streak + ' — бонус +' + Math.round(sb * 100) + '%.'); }
       if (hard && !m.free) { credits = Math.round(credits * 1.5 / 10) * 10; }
+      // фигуры пилотажа: бонус за стиль (не больше 1500 ₡)
+      var tr = g.tricks;
+      if (tr && tr.pts > 0 && !capt) {
+        var tb = Math.min(1500, Math.round(tr.pts * 0.5 / 10) * 10); credits += tb; xp += Math.round(tr.pts * 0.2);
+        notes.push('Пилотаж: ' + Object.keys(tr.list).map(function (k) { return SF.TRICKS[k][0].toLowerCase() + (tr.list[k] > 1 ? ' ×' + tr.list[k] : ''); }).join(', ') + ' — ' + tr.pts + ' очков стиля, +' + tb + ' ₡.');
+      }
       if (!m.free) { pil.sorties++; pil.streak = okSortie ? pil.streak + 1 : 0; pil.best = Math.max(pil.best, pil.streak); }
       if (hard && (kia || capt) && !m.free) {
         sv.credits = Math.round(sv.credits * 0.5); pil.careers++; pil.sorties = 0;
