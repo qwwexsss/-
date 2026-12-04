@@ -98,15 +98,24 @@ var SF = window.SF || (window.SF = {});
           'float sfGrime = 0.5;')
         .replace('#include <color_fragment>', '#include <color_fragment>\n{\n' +
           ' vec3 op = vOP; vec3 an = abs(normalize(vON));\n' +
+          ' vec3 ng = cross(dFdx(vOP), dFdy(vOP)); vec3 nO = normalize(vON); if (dot(nO, ng) < 0.0) nO = -nO; // нормаль наружу, даже если у зеркальной части она развёрнута\n' +
           ' if (vCF > 0.0) { float n1 = sfF(op.xz * vCF * 0.9 + vec2(7.0, 0.0) + op.y * vCF * 0.35); float e = fwidth(n1) * 1.2 + 0.006;\n' +
           '   vec3 c = mix(diffuseColor.rgb, vCA, smoothstep(0.44 - e, 0.44 + e, n1)); diffuseColor.rgb = mix(c, vCB, smoothstep(0.62 - e, 0.62 + e, n1)); }\n' +
+          ' else if (vCF <= -100.0) { // «Русские витязи»: шевроны вдоль передней кромки крыла\n' +
+          '   float d = (-vCF - 150.0) - abs(op.x) * 0.9 - op.z, w = fwidth(d) * 0.7 + 0.01;\n' +
+          '   vec3 kW = vec3(0.86), kR = vec3(0.62, 0.016, 0.024), kB = vec3(0.016, 0.08, 0.33), kL = vec3(0.045, 0.3, 0.64);\n' +
+          '   vec3 c = kW; c = mix(c, kR, smoothstep(-1.15 - w, -1.15 + w, d)); c = mix(c, kB, smoothstep(-0.9 - w, -0.9 + w, d)); c = mix(c, kW, smoothstep(-0.18 - w, -0.18 + w, d));\n' +
+          '   c = mix(c, kR, smoothstep(-w, w, d)); c = mix(c, kW, smoothstep(1.6 - w, 1.6 + w, d)); c = mix(c, kB, smoothstep(1.85 - w, 1.85 + w, d));\n' +
+          '   float ny = nO.y; c = mix(c, kL, (1.0 - smoothstep(-0.5, -0.2, ny)) * step(-1.6, d));\n' +
+          '   c = mix(c, kL, (1.0 - smoothstep(-0.55, -0.4, op.y)) * (1.0 - smoothstep(0.4, 0.6, an.y)) * step(-0.18, d));\n' +
+          '   diffuseColor.rgb = c; }\n' +
           ' else if (vCF < 0.0) { // «сплиттер»: угловатые пятна с прямыми границами (ячейки Вороного)\n' +
-          '   float sc = -vCF; vec2 p = op.xz * sc + vec2(op.y * sc * 0.6, op.y * sc * 0.25); vec2 i0 = floor(p); float d1 = 9.0, d2 = 9.0, h1 = 0.0, h2 = 0.0;\n' +
+          '   float sc = -vCF; float fb = step(50.0, sc); sc -= fb * 50.0; vec2 p = an.x > 0.93 ? vec2(op.z * sc + 11.0, op.y * sc * 1.3) : op.xz * sc + vec2(op.y * sc * 0.6, op.y * sc * 0.25); vec2 i0 = floor(p); float d1 = 9.0, d2 = 9.0, h1 = 0.0, h2 = 0.0;\n' +
           '   for (int yy = -1; yy <= 1; yy++) for (int xx = -1; xx <= 1; xx++) { vec2 cc = i0 + vec2(float(xx), float(yy)); vec2 pt = cc + vec2(sfH(cc), sfH(cc + 17.3)) * 0.85;\n' +
           '     float d = dot(p - pt, p - pt); float h = sfH(cc + 3.1); if (d < d1) { d2 = d1; h2 = h1; d1 = d; h1 = h; } else if (d < d2) { d2 = d; h2 = h; } }\n' +
           '   vec3 b0 = diffuseColor.rgb; vec3 k1 = h1 < 0.4 ? b0 : (h1 < 0.72 ? vCA : vCB); vec3 k2 = h2 < 0.4 ? b0 : (h2 < 0.72 ? vCA : vCB);\n' +
           '   float g = sqrt(d2) - sqrt(d1); float e = fwidth(g) * 1.2 + 0.003; diffuseColor.rgb = mix(k2, k1, 0.5 + 0.5 * smoothstep(0.0, e, g));\n' +
-          '   float bl = 1.0 - smoothstep(-0.5, -0.22, normalize(vON).y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.565, 0.604, 0.637) * b0 / vec3(0.73, 0.716, 0.686), bl); }\n' +
+          '   float bl = 1.0 - smoothstep(-0.5, -0.22, nO.y); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.565, 0.604, 0.637) * b0 / vec3(0.73, 0.716, 0.686), vec3(0.527, 0.604, 0.672), fb), bl); }\n' +
           ' float L = sfLine(op.z / 1.35 + 0.17, 0.006) + sfLine(op.z / 0.45, 0.004) * 0.25 * step(0.6, sfH(floor(vec2(op.z / 1.35, op.x / 1.7))));\n' +
           ' L += sfLine(op.x / 1.7 + 0.5, 0.006) * smoothstep(0.5, 0.7, an.y) + sfLine(op.y / 0.95 + 0.3, 0.006) * smoothstep(0.5, 0.7, an.x);\n' +
           ' float rv = sfLine(op.z / 0.11, 0.08) * sfLine(op.z / 1.35 + 0.17 + 0.03, 0.03) * 0.5;\n' +
@@ -117,7 +126,7 @@ var SF = window.SF || (window.SF = {});
           '}')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (0.82 + 0.4 * sfGrime), 0.3, 0.95);');
     };
-    MAT.body.customProgramCacheKey = function () { return 'sfbody4'; };
+    MAT.body.customProgramCacheKey = function () { return 'sfbody7'; };
     // остекление: прозрачное, с отражением неба и радужным отливом напыления (как на настоящих фонарях)
     MAT.glass = new THREE.MeshPhysicalMaterial({ color: 0x34495e, metalness: 0.0, roughness: 0.04, transparent: true, opacity: 0.55, envMapIntensity: 2.2, clearcoat: 1, clearcoatRoughness: 0.03,
       iridescence: 0.8, iridescenceIOR: 1.6, iridescenceThicknessRange: [180, 520], side: THREE.DoubleSide, depthWrite: false });
@@ -464,23 +473,24 @@ var SF = window.SF || (window.SF = {});
         if (m.su35) {
           // Су-35С по проекциям: длина 21,9 м (балка — до самого конца), крыло большой хорды с корнем у мотогондол,
           // сопла на 92% длины, стабилизаторы на балках рядом с соплами — почти вплотную за крылом
-          C.push(comp(0, 2.2, 0, [[0, 0.03, -0.3, 0.03, 0.03], [0.03, 0.24, -0.22, 0.24, 0.24], [0.07, 0.4, -0.12, 0.4, 0.4], [0.12, 0.52, -0.02, 0.52, 0.52], [0.17, 0.62, 0.05, 0.62, 0.6],
-            [0.23, 0.7, 0.08, 0.76, 0.62], [0.3, 0.75, 0.1, 0.84, 0.6], [0.38, 0.76, 0.1, 0.82, 0.52], [0.48, 0.7, 0.1, 0.64, 0.45], [0.6, 0.6, 0.08, 0.5, 0.4], [0.72, 0.5, 0.06, 0.4, 0.36],
+          C.push(comp(0, 2.2, 0, [[0, 0.03, -0.3, 0.03, 0.03], [0.03, 0.24, -0.22, 0.24, 0.24], [0.07, 0.4, -0.12, 0.4, 0.4], [0.12, 0.52, -0.03, 0.53, 0.56], [0.17, 0.63, 0.03, 0.64, 0.68],
+            [0.23, 0.71, 0.06, 0.8, 0.72], [0.3, 0.78, 0.08, 0.92, 0.7], [0.38, 0.8, 0.09, 0.91, 0.6], [0.48, 0.76, 0.1, 0.76, 0.48], [0.6, 0.66, 0.08, 0.6, 0.4], [0.72, 0.54, 0.06, 0.46, 0.36],
             [0.84, 0.42, 0.04, 0.33, 0.32], [0.93, 0.34, 0.03, 0.27, 0.27], [1.0, 0.13, 0.03, 0.13, 0.13]]));
           C.push(comp(0, 3, 0.55, [[0.19, 0.55, 0.12, 0.1, 0.1], [0.27, 1.0, 0.1, 0.15, 0.12], [0.35, 1.6, 0.08, 0.2, 0.15], [0.44, 2.3, 0.06, 0.26, 0.2], [0.6, 2.45, 0.04, 0.3, 0.25],
             [0.73, 2.3, 0.04, 0.28, 0.25], [0.83, 1.8, 0.04, 0.2, 0.2], [0.9, 1.0, 0.04, 0.15, 0.15]]));
-          C.push(comp(1.38, 2.8, 0, [[0.39, 0.5, -0.62, 0.58, 0.58], [0.405, 0.6, -0.62, 0.66, 0.64], [0.55, 0.64, -0.56, 0.66, 0.6], [0.72, 0.64, -0.46, 0.62, 0.58], [0.86, 0.6, -0.38, 0.58, 0.58], [0.915, 0.57, -0.36, 0.56, 0.56]]));
+          C.push(comp(1.38, 2.8, 0, [[0.39, 0.44, -0.55, 0.5, 0.5], [0.405, 0.5, -0.55, 0.56, 0.52], [0.55, 0.55, -0.5, 0.58, 0.52], [0.72, 0.56, -0.44, 0.56, 0.52], [0.86, 0.56, -0.38, 0.54, 0.54], [0.915, 0.55, -0.36, 0.53, 0.53]]));
           C.push(comp(2.12, 2.4, 0, [[0.57, 0.06, 0.04, 0.06, 0.06], [0.65, 0.22, 0.04, 0.22, 0.25], [0.88, 0.2, 0.04, 0.2, 0.2], [0.94, 0.05, 0.04, 0.06, 0.06]]));
           P.wing = wing(2.0, 0.05, 0.48, 5.3, 2.0, 42, -2.5, 0.05);
           P.ht = tail(2.15, 0, 0.775, 2.9, 2.9, 1.0, 52, -2);
-          P.vt.push(fin(1.95, 0.3, 0.665, 3.2, 3.1, 1.2, 40, 0, 1));
+          P.vt.push(fin(2.15, 0.3, 0.665, 3.2, 3.1, 1.2, 40, 0, 1));
           P.ventral = [{ x: 1.8 * k, y: -0.95 * k, t: 0.69, h: 0.9 * k, r: 1.6 * k, tc: 0.7 * k, sw: 0.7 * k, cant: 15 }];
-          P.noz.push({ x: 1.38 * k, y: -0.36 * k, z: zf(0.925), r: 0.56 * k }, { x: -1.38 * k, y: -0.36 * k, z: zf(0.925), r: 0.56 * k });
-          P.intakes.push({ x: 1.38 * k, y: -0.62 * k, z: zf(0.39) - 0.1, l: 0.2, w: 1.1 * k, h: 1.18 * k, pair: 1, rect: 1 });
+          P.noz.push({ x: 1.38 * k, y: -0.36 * k, z: zf(0.925), r: 0.53 * k }, { x: -1.38 * k, y: -0.36 * k, z: zf(0.925), r: 0.53 * k });
+          P.intakes.push({ x: 1.38 * k, y: -0.55 * k, z: zf(0.39) - 0.1, l: 0.2, w: 0.92 * k, h: 1.0 * k, pair: 1, rect: 1 });
           P.canopy = canopy(0.165, 0.315, 1.0, 1.0); P.canopy.dome = 1.05; P.canopy.flow = 1; // фонарь плавно переходит в гаргрот
           P.tipPods = { l: L * 0.16, r: 0.2 * k }; // контейнеры РЭБ «Хибины» на законцовках
           P.irst = { x: 0.18 * k, z: zf(0.16), r: 0.17 * k };
-          P.gearX = 2.3 * k; W = 1.5 * k; H = 1.4 * k; P.noseT = 0.12; P.nac = { x: 1.38 * k, w: 1.1 * k, h: 1.1 * k, y: -0.6 * k };
+          P.gearX = 2.3 * k; W = 1.5 * k; H = 1.4 * k; P.noseT = 0.12; P.nac = { x: 1.38 * k, w: 0.95 * k, h: 1.0 * k, y: -0.55 * k };
+          P.noPitot = 1; // у Су-35С нет носовой штанги ПВД — радар «Ирбис» под чистым обтекателем
           break;
         }
         if (m.su35) // Су-35: опущенный нос, высокий «горб» за кабиной, толстая хвостовая балка
@@ -1314,7 +1324,7 @@ var SF = window.SF || (window.SF = {});
       }
     }
     // приёмник воздушного давления (ПВД) на носу
-    if (!P.flying && !P.stealth && L < 26 && BB && !LOD) {
+    if (!P.flying && !P.stealth && !P.noPitot && L < 26 && BB && !LOD) {
       var pl = Math.max(0.8, L * 0.055), ny = P.st[0].y;
       var pv = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.045, pl, 8), MAT.noz); pv.rotation.x = Math.PI / 2; pv.position.set(0, ny, L / 2 + pl / 2 - 0.05); g.add(pv);
       var pv2 = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, pl * 0.25, 8), MAT.noz); pv2.rotation.x = Math.PI / 2; pv2.position.set(0, ny, L / 2 + pl * 0.9); g.add(pv2);
@@ -1536,7 +1546,11 @@ var SF = window.SF || (window.SF = {});
     { id: 'crimson', name: 'Багровый камуфляж', price: 2800, cols: [0xb0302c, 0x7e1d1d, 0xd2554a], pat: 'camo' },
     { id: 'snow', name: 'Белый', price: 1800, cols: [0xf1f3f5, 0xc9d1d8], pat: 'split' },
     { id: 'sand', name: 'Песчаный', price: 2000, cols: [0xd8bf8e, 0xb3935f, 0x8f7a55], pat: 'camo' },
-    { id: 'flankerblue', name: 'Голубая волна', price: 2400, cols: [0xb3c6d8, 0x7f9cbb, 0xe2e9f0], pat: 'camo' }
+    { id: 'flankerblue', name: 'Голубая волна', price: 2400, cols: [0xb3c6d8, 0x7f9cbb, 0xe2e9f0], pat: 'camo' },
+    // окраски Су-35 по чертежам
+    { id: 'su35desert', name: 'Су-35: пустынный «сплиттер»', price: 2600, cols: [0xcdb36a, 0x6d5a48, 0x6f9a52], pat: 'splinter', ac: ['su35s'] },
+    { id: 'su35blue', name: 'Су-35: голубой «Красная 31»', price: 2600, cols: [0xc9d6e0, 0x8fb0cf, 0x6a8fb8], pat: 'splinter', ac: ['su35s'] },
+    { id: 'knights', name: 'Русские витязи', price: 4000, cols: [0x1f4f9e, 0xd0202a, 0xf2f2f2], pat: 'knights', ac: ['su35s'] }
   ];
   SF.SKINS.forEach(function (s) { if (s.cols) s.swatch = '#' + ('00000' + s.cols[0].toString(16)).slice(-6); });
   SF.paint = function (g, skinId, spec) {
@@ -1577,6 +1591,8 @@ var SF = window.SF || (window.SF = {});
       else if (role === 'n' && !skin) tmp.copy(cN);
       else if (sc) {
         if (skin.pat === 'camo') { tmp.copy(sc[0]); tA.copy(sc[1 % sc.length]); tB.copy(sc[2 % sc.length]); camo = camoF; }
+        else if (skin.pat === 'splinter') { tmp.copy(sc[0]); tA.copy(sc[1]); tB.copy(sc[2]); camo = -(50 + camoF * 2.7); }
+        else if (skin.pat === 'knights') { tmp.copy(sc[2]); camo = -(150 + L / 2 - 0.48 * L + 1.8 * (P.kk || 0.32) / 0.32); }
         else if (skin.pat === 'digital') { var v2 = hash3(Math.floor(cx * 0.8), Math.floor(cy * 0.8), Math.floor(cz * 0.8)); tmp.copy(sc[Math.floor(v2 * sc.length) % sc.length]); }
         else if (skin.pat === 'stripes') { tmp.copy(sc[(Math.floor(cz * 0.6 + Math.abs(cx) * 0.3) % 2 + 2) % 2]); }
         else { tmp.copy(low ? sc[1] : sc[0]); if (skin.id === 'redstar' && role === 'w' && !low) tmp.copy(Math.abs(cx) > 3 ? sc[1] : sc[0]); }
@@ -1591,7 +1607,7 @@ var SF = window.SF || (window.SF = {});
       // антибликовая панель перед фонарём
       if (cv && role === 'b' && ny > 0.45 && cz > cv.z + cv.l * 0.45 && cz < cv.z + cv.l * 0.5 + L * 0.075 && Math.abs(cx) < (cv.w || 1) * 0.42) { tmp.copy(cGlare); camo = 0; }
       // копоть и металл у сопел
-      if (factoryCamo === 6 && role === 'b' && cz < L / 2 - L * 0.745 && Math.abs(cx) > 0.75) { var sk6 = Math.min(0.92, (L / 2 - L * 0.745 - cz) / (L * 0.04)); tmp.lerp(cSoot, sk6); tA.lerp(cSoot, sk6); tB.lerp(cSoot, sk6); } // неокрашенный титан мотогондол Су-35
+      if (factoryCamo === 6 && role === 'b' && cz < L / 2 - L * 0.745 && Math.abs(cx) > 0.75 && cy < 0.25) { var sk6 = Math.min(0.92, (L / 2 - L * 0.745 - cz) / (L * 0.04)); tmp.lerp(cSoot, sk6); tA.lerp(cSoot, sk6); tB.lerp(cSoot, sk6); } // неокрашенный титан мотогондол Су-35
       else if (jet && role === 'b' && cz < zSoot) { var sk = Math.min(0.75, (zSoot - cz) / (L * 0.1) * 0.75); tmp.lerp(cSoot, sk); tA.lerp(cSoot, sk); tB.lerp(cSoot, sk); }
       for (var k = 0; k < 3; k++) {
         // мягкая светотень окраски: низ светлее, верх чуть темнее — форма читается лучше
