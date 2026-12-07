@@ -102,10 +102,10 @@ SF.Save = {
     return r;
   },
   weaponAllowed: function (acId, wid) {
-    if (!SF.ADV_WEAPONS[wid]) return true;
+    if (SF.TEST || !SF.ADV_WEAPONS[wid]) return true;
     return this.upInstalled(acId, 'arms') >= 1;
   },
-  ownsSkin: function (acId, skin) { if (skin === 'factory') return true; var s = this.data.skins[acId]; return s && s.indexOf(skin) >= 0; },
+  ownsSkin: function (acId, skin) { if (skin === 'factory' || SF.TEST) return true; var s = this.data.skins[acId]; return s && s.indexOf(skin) >= 0; },
   buySkin: function (acId, skin) {
     var sk = SF.SKINS.filter(function (s) { return s.id === skin; })[0]; if (!sk) return { ok: false };
     if (this.ownsSkin(acId, skin)) return { ok: true };
